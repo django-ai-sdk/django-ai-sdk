@@ -10,10 +10,12 @@ from django_ai_sdk.adapters.base import Run
 from django_ai_sdk.adapters import base
 from django_ai_sdk.adapters.base import Run, Stream
 from django_ai_sdk.agents.base import Agent
+from django_ai_sdk.agents.utils import task_runner
 from django_ai_sdk.generators import (
     anthropic_chat,
     azure_openai_chat,
     azure_openai_responses_chat,
+    groq_chat,
     huggingface_api_chat,
     mistral_chat,
     ollama_chat,
@@ -310,3 +312,43 @@ class TestAgentHook:
 
         with pytest.raises(TypeError, match="must be a generator factory"):
             InstanceAgent().get_llm()
+
+class TestGroqFactory:
+    """Groq is OpenAI Chat Completions compatible; no extra package."""
+
+    @override_settings(GROQ_API_KEY="gsk-test", GROQ_API_URL=None)
+    def test_defaults_to_the_groq_base_url(self):
+        generator = groq_chat(model="llama-3.3-70b-versatile")
+
+        assert isinstance(generator, OpenAIChatGenerator)
+        assert generator.api_key.resolve_value() == "gsk-test"
+        assert generator.api_base_url == "https://api.groq.com/openai/v1"
+
+    @override_settings(GROQ_API_KEY="gsk-test", GROQ_API_URL="https://proxy.test/v1")
+    def test_reads_vendor_settings(self):
+        assert groq_chat().api_base_url == "https://proxy.test/v1"
+
+    @override_settings(GROQ_API_KEY="gsk-test")
+    def test_explicit_kwargs_win(self):
+        generator = groq_chat(api_base_url="https://override.test/v1")
+
+        assert generator.api_base_url == "https://override.test/v1"
+
+
+class TestTaskRunner:
+    """task_runner picks AI_SDK_TASK_LLM, else OpenAI Responses."""
+
+    @override_settings(AI_SDK_TASK_MODEL=None)
+    def test_returns_none_without_a_model(self):
+        assert task_runner() is None
+
+    @override_settings(AI_SDK_TASK_MODEL="gpt-4o-mini", AI_SDK_TASK_LLM=None, OPENAI_API_KEY="sk-test")
+    def test_defaults_to_openai_responses(self):
+        assert isinstance(task_runner().generator, OpenAIResponsesChatGenerator)
+
+    @override_settings(
+        AI_SDK_TASK_MODEL="gpt-4o-mini",
+        AI_SDK_TASK_LLM="django_ai_sdk.generators.openai_chat",
+    )
+    def test_uses_the_configured_factory(self):
+        assert isinstance(task_runner().generator, OpenAIChatGenerator)
