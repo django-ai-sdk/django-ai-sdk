@@ -15,7 +15,9 @@ generator = openai_responses_chat(model="gpt-5-mini")
 ```
 
 Each factory name is the Haystack class name without `Generator`, in snake case. For example,
-`OpenAIResponsesChatGenerator` becomes `openai_responses_chat`.
+`OpenAIResponsesChatGenerator` becomes `openai_responses_chat`. `groq_chat` is the
+exception: Groq ships no Haystack integration of its own, so the factory returns an
+`OpenAIChatGenerator` pointed at Groq's OpenAI-compatible endpoint.
 
 ## Available factories
 
@@ -23,6 +25,7 @@ Each factory name is the Haystack class name without `Generator`, in snake case.
 | --- | --- | --- |
 | `openai_chat` | `OpenAIChatGenerator` | included |
 | `openai_responses_chat` | `OpenAIResponsesChatGenerator` | included |
+| `groq_chat` | `OpenAIChatGenerator` | included |
 | `azure_openai_chat` | `AzureOpenAIChatGenerator` | included |
 | `azure_openai_responses_chat` | `AzureOpenAIResponsesChatGenerator` | included |
 | `anthropic_chat` | `AnthropicChatGenerator` | `django-ai-sdk[anthropic]` |
