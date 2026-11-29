@@ -40,3 +40,13 @@ def test_a_setting_that_is_not_a_dict_is_reported_not_raised(settings):
     settings.AI_SDK_OVERSIGHT_AUTHORING = ["security"]
     assert ids(check_authoring()) == ["ai_sdk.oversight.authoring.E012"]
     assert check_authoring_deploy() == []
+
+
+def test_a_must_extend_that_is_not_a_name_list_is_an_error(settings):
+    settings.AI_SDK_OVERSIGHT_AUTHORING = {"MUST_EXTEND": "security"}
+    found = check_authoring()
+    assert ids(found) == ["ai_sdk.oversight.authoring.E012"]
+    assert found[0].msg == (
+        "AI_SDK_OVERSIGHT_AUTHORING['MUST_EXTEND'] must be a list of policy names, "
+        "such as ['security']."
+    )

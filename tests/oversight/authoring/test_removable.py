@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from tests.removable import run_without
 
 SCRIPT = """
@@ -41,3 +43,15 @@ def test_the_app_adds_its_loader_on_start():
 
 def test_everything_else_runs_without_the_app(tmp_path):
     run_without(tmp_path, ["django_ai_sdk.oversight.authoring"], SCRIPT)
+
+
+def test_the_app_refuses_to_start_without_oversight(monkeypatch):
+    from django.apps import apps
+    from django.core.exceptions import ImproperlyConfigured
+
+    monkeypatch.setattr(apps, "is_installed", lambda name: name != "django_ai_sdk.oversight")
+    with pytest.raises(ImproperlyConfigured) as raised:
+        apps.get_app_config("django_ai_sdk_oversight_authoring").ready()
+    assert str(raised.value) == (
+        "django_ai_sdk.oversight.authoring needs django_ai_sdk.oversight in INSTALLED_APPS"
+    )

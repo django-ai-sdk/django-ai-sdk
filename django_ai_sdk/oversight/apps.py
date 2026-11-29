@@ -6,7 +6,6 @@ from django.apps import AppConfig
 from django.conf import settings
 from django.core.checks import Tags
 from django.core.checks import register as register_check
-from django.core.exceptions import ImproperlyConfigured
 from django.core.signals import setting_changed
 from django.db import transaction
 from django.db.models.signals import post_delete
@@ -91,14 +90,6 @@ def drop_cached_policies(setting: str, **kwargs: Any) -> None:
         from django_ai_sdk.oversight.registry import invalidate_policy
 
         invalidate_policy()
-
-
-def require_apps(app_name: str, *needed: str) -> None:
-    from django.apps import apps
-
-    for name in needed:
-        if not apps.is_installed(name):
-            raise ImproperlyConfigured(f"{app_name} needs {name} in INSTALLED_APPS")
 
 
 MODEL_PERMISSIONS: dict[Any, str] = {}
