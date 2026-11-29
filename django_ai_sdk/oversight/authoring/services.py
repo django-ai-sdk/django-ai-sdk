@@ -87,16 +87,15 @@ class AuthoringService(OversightAccess):
     @classmethod
     async def save_policy(cls, name: str, change: PolicyIn, *, user: UserType) -> PolicyOut:
         """Create or replace `name`'s definition. UserError if invalid."""
-        await cls.has_perms(user, AUTHOR)
         definition = change.model_dump()
 
         def replace(row: AuthoredPolicy) -> None:
             for key, value in definition.items():
                 setattr(row, key, value)
 
-        row = await sync_to_async(_save_definition)(name, replace, user, create=True)
-        assert row is not None
-        return _policy_out(row)
+        saved = await _change_policy(name, user, replace, create=True)
+        assert saved is not None
+        return saved
 
     @classmethod
     async def set_active(cls, name: str, active: bool, *, user: UserType) -> PolicyOut | None:
@@ -107,20 +106,13 @@ class AuthoringService(OversightAccess):
         cls, name: str, rule: str, mode: Mode, *, user: UserType
     ) -> PolicyOut | None:
         """Only the policy's own rules; an inherited one raises UserError."""
-
-        def change(row: AuthoredPolicy) -> None:
-            row.rules = _set_values(row.rules, rule, "rule", {"mode": str(mode)})
-
-        return await _change_policy(name, user, change)
+        return await _set_own_item(name, user, "rules", rule, "rule", {"mode": str(mode)})
 
     @classmethod
     async def set_lens_enabled(
         cls, name: str, lens: str, enabled: bool, *, user: UserType
     ) -> PolicyOut | None:
-        def change(row: AuthoredPolicy) -> None:
-            row.lenses = _set_values(row.lenses, lens, "lens", {"enabled": enabled})
-
-        return await _change_policy(name, user, change)
+        return await _set_own_item(name, user, "lenses", lens, "lens", {"enabled": enabled})
 
     @classmethod
     async def delete_policy(cls, name: str, *, user: UserType) -> bool:
@@ -169,11 +161,20 @@ class AuthoringService(OversightAccess):
 
 
 async def _change_policy(
-    name: str, user: UserType, change: Callable[[AuthoredPolicy], None]
+    name: str, user: UserType, change: Callable[[AuthoredPolicy], None], *, create: bool = False
 ) -> PolicyOut | None:
     await AuthoringService.has_perms(user, AUTHOR)
-    row = await sync_to_async(_save_definition)(name, change, user)
+    row = await sync_to_async(_save_definition)(name, change, user, create=create)
     return _policy_out(row) if row else None
+
+
+async def _set_own_item(
+    name: str, user: UserType, field: str, item: str, what: str, values: dict[str, Any]
+) -> PolicyOut | None:
+    def change(row: AuthoredPolicy) -> None:
+        setattr(row, field, _set_values(getattr(row, field), item, what, values))
+
+    return await _change_policy(name, user, change)
 
 
 def _save_definition(

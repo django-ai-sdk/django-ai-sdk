@@ -55,20 +55,12 @@ class TryIn(BaseModel):
     tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
-class PolicyOut(BaseModel):
+class PolicyOut(PolicyIn):
     """An authored policy, and whether this process has it loaded."""
 
+    model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
+
     name: str
-    label: str
-    description: str
-    extends: list[str]
-    lenses: list[dict[str, Any]]
-    rules: list[dict[str, Any]]
-    rule_mode: str
-    capture: str
-    stream_mode: str
-    fail_mode: str
-    retention: dict[str, Any]
     active: bool
     loaded: bool
     error: str = ""

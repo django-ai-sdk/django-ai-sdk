@@ -24,6 +24,20 @@ class AuthoredPolicy(models.Model):
     updated_by_id = models.CharField(max_length=64, blank=True)
     updated_at = models.DateTimeField(auto_now=True, db_index=True)
 
+    # PolicyIn's fields: what a save replaces and what the loader builds the policy from.
+    DEFINITION_FIELDS = (
+        "label",
+        "description",
+        "extends",
+        "lenses",
+        "rules",
+        "rule_mode",
+        "capture",
+        "stream_mode",
+        "fail_mode",
+        "retention",
+    )
+
     class Meta:
         db_table = "django_ai_sdk_oversight_authored_policies"
         ordering = ["name"]
@@ -34,15 +48,4 @@ class AuthoredPolicy(models.Model):
         return f"{self.name}{'' if self.active else ' (off)'}"
 
     def definition(self) -> dict:
-        return {
-            "label": self.label,
-            "description": self.description,
-            "extends": list(self.extends or []),
-            "lenses": list(self.lenses or []),
-            "rules": list(self.rules or []),
-            "rule_mode": self.rule_mode,
-            "capture": self.capture,
-            "stream_mode": self.stream_mode,
-            "fail_mode": self.fail_mode,
-            "retention": dict(self.retention or {}),
-        }
+        return {key: getattr(self, key) for key in self.DEFINITION_FIELDS}

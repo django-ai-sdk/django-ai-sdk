@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from django.test import AsyncClient
 
+from django_ai_sdk.oversight.authoring.models import AuthoredPolicy
 from tests.oversight.authoring.helpers import AUTHOR, VIEW, refunds
 from tests.oversight.helpers import browser
 
@@ -22,6 +23,10 @@ class TestRoutes:
         )
         assert saved.status_code == 200, saved.content
         assert saved.json()["loaded"] is True
+        assert set(saved.json()) == {
+            *AuthoredPolicy.DEFINITION_FIELDS,
+            *("name", "active", "loaded", "error", "updated_by", "updated_at"),
+        }
 
         listed = await client.get(f"{BASE}/policies/")
         assert [p["name"] for p in listed.json()] == ["refunds"]
