@@ -15,7 +15,7 @@ from django_ai_sdk.oversight.authoring.definitions import (
     check_definition,
     is_authored,
 )
-from django_ai_sdk.oversight.authoring.loader import loader
+from django_ai_sdk.oversight.authoring.loader import load_authored_policies, loaded_policies
 from django_ai_sdk.oversight.authoring.schemas import (
     CatalogOut,
     PolicyIn,
@@ -192,7 +192,7 @@ def _save_definition(
                 return None
             row = row or AuthoredPolicy(name=name)
             mutate(row)
-            loader.load_sync()
+            load_authored_policies()
             try:
                 check_definition(name, row.definition())
             except DefinitionError as exc:
@@ -201,7 +201,7 @@ def _save_definition(
             row.save()
     except IntegrityError:
         raise ConflictError(f"Policy {name!r} was created at the same time. Try again.") from None
-    loader.load_sync()
+    load_authored_policies()
     return row
 
 
@@ -216,7 +216,7 @@ def _delete_unused_policy(name: str) -> bool:
         if users:
             raise UserError(f"{name!r} is still used: {'; '.join(users)}.")
         row.delete()
-    loader.load_sync()
+    load_authored_policies()
     return True
 
 
@@ -247,9 +247,9 @@ def _policy_out(row: AuthoredPolicy) -> PolicyOut:
         name=row.name,
         **row.definition(),
         active=row.active,
-        loaded=loader.loaded.get(row.name) == row.updated_at
+        loaded=loaded_policies.loaded.get(row.name) == row.updated_at
         and is_authored(get_policy_class(row.name)),
-        error=loader.broken.get(row.name, ""),
+        error=loaded_policies.broken.get(row.name, ""),
         updated_by=row.updated_by_id,
         updated_at=row.updated_at,
     )

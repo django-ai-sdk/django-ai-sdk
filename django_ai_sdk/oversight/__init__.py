@@ -7,7 +7,6 @@ import typing
 
 from django_ai_sdk.oversight.judges.base import Maybe
 from django_ai_sdk.oversight.judges.llm import LLMJudge
-from django_ai_sdk.oversight.judges.patterns import PatternJudge
 from django_ai_sdk.oversight.lenses import (
     CheckLens,
     Choice,
@@ -27,6 +26,7 @@ from django_ai_sdk.oversight.lenses import (
     Violation,
     register_validator,
 )
+from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, RulePack
 from django_ai_sdk.oversight.registry import (
     add_policy_loader,

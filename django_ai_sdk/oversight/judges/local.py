@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import threading
 import time
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -11,15 +10,13 @@ from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import TOO_LONG, UNAVAILABLE, modules_installed
 from django_ai_sdk.oversight.judges.classifier import Classifier, ranked_rationale, yes_answer
 from django_ai_sdk.oversight.lenses import Flag, JudgeLens
+from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER
 from django_ai_sdk.oversight.types import Answer, Subject
 
 if TYPE_CHECKING:
     from django_ai_sdk.oversight.lenses import Lens
 
 logger = get_logger(__name__)
-
-# "[SLACK_TOKEN]" becomes "(slack token)": a small model reads bracketed capitals as markup.
-_MASK = re.compile(r"\[([A-Z][A-Z0-9_]*)\]")
 
 ENGLISH = "MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33"
 MULTILINGUAL = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
@@ -103,7 +100,8 @@ class LocalClassifier(Classifier):
         return None
 
     def text(self, text: str, limit: int) -> str:
-        return _MASK.sub(
+        # "[SLACK_TOKEN]" becomes "(slack token)": a small model reads bracketed capitals as markup.
+        return MASK_PLACEHOLDER.sub(
             lambda m: f"({m.group(1).lower().replace('_', ' ')})", super().text(text, limit)
         )
 

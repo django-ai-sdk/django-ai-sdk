@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from functools import cache
 from itertools import batched
 from typing import TYPE_CHECKING, Any
@@ -9,7 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from django_ai_sdk.oversight.lenses import PIILens, SecretsLens
-from django_ai_sdk.oversight.patterns import PII_PATTERNS, mask_all, mask_json
+from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER, PII_PATTERNS, mask_all, mask_json
 from django_ai_sdk.oversight.types import (
     Answer,
     Capture,
@@ -75,11 +76,11 @@ def capture_content(
     assert keep is not None
     full = capture is Capture.FULL
     located = full or _all_located(guard.answered)
-    said = keep.text(guard.original_output if located and guard.original_output else context.output)
-    shown = keep.text(context.output)
+    said = keep(guard.original_output if located and guard.original_output else context.output)
+    shown = keep(context.output)
     return {
         **base,
-        "input": guard.original_input if full else keep.text(context.input),
+        "input": guard.original_input if full else keep(context.input),
         "output": said,
         "shown_input": context.input if full and context.input != guard.original_input else None,
         "shown_output": shown if shown != said else None,
@@ -89,44 +90,53 @@ def capture_content(
     }
 
 
-class Masker:
-    def __init__(self, found: Mapping[str, str] | None = None, *, active: bool = True) -> None:
-        self.active = active
-        self.found = {
-            literal: label
-            for literal, label in (found or {}).items()
-            if len(literal.strip()) >= MIN_LITERAL
-        }
-        ordered = sorted(self.found, key=len, reverse=True)
-        self._pattern = re.compile("|".join(map(re.escape, ordered))) if ordered else None
+Masker = Callable[[Any], Any]
+"""Masks a text, or every text in a JSON value, as the capture keeps it."""
 
-    def text(self, text: str) -> str:
-        if not self.active or not text:
+
+def build_masker(found: Mapping[str, str] | None = None) -> Masker:
+    """Masks the literals the turn's lenses found, then what the PII and secrets lenses find."""
+    labels = {
+        literal: label
+        for literal, label in (found or {}).items()
+        if len(literal.strip()) >= MIN_LITERAL
+    }
+    ordered = sorted(labels, key=len, reverse=True)
+    literals = re.compile("|".join(map(re.escape, ordered))) if ordered else None
+
+    def mask_text(text: str) -> str:
+        if not text:
             return text
-        if self._pattern is not None:
-            text = self._pattern.sub(
-                lambda m: f"[{(self.found[m.group()] or 'masked').upper()}]", text
-            )
+        if literals is not None:
+            text = literals.sub(lambda m: f"[{(labels[m.group()] or 'masked').upper()}]", text)
         spans = [span for lens in _detectors() for span in lens.finder.find(text, lens.name)]
         return mask_all(text, [(spans, "[{label}]")]) if spans else text
 
-    def __call__(self, value: Any) -> Any:
-        return mask_json(value, self.text) if self.active else value
+    def mask_value(value: Any) -> Any:
+        return mask_json(value, mask_text)
 
-    def keys(self, value: dict[str, float]) -> dict[str, float]:
-        masked: dict[str, float] = {}
-        for key, score in value.items():
-            name = self.text(key)
-            masked[name] = max(score, masked.get(name, score))
-        return masked
+    return mask_value
+
+
+def keep_unmasked(value: Any) -> Any:
+    return value
 
 
 def capture_masker(capture: Capture | str, found: Mapping[str, str] | None = None) -> Masker | None:
     if capture == Capture.FULL:
-        return Masker(active=False)
+        return keep_unmasked
     if capture == Capture.MASKED:
-        return Masker(found)
+        return build_masker(found)
     return None
+
+
+def mask_item_labels(items: dict[str, float], keep: Masker) -> dict[str, float]:
+    """Labels that mask alike merge, keeping the higher score."""
+    masked: dict[str, float] = {}
+    for label, score in items.items():
+        kept = keep(label)
+        masked[kept] = max(score, masked.get(kept, score))
+    return masked
 
 
 def turn_literals(guard: TurnGuard) -> dict[str, str]:
@@ -142,7 +152,7 @@ def turn_literals(guard: TurnGuard) -> dict[str, str]:
 
 
 def unmasked_literals(masked: str, shown: str) -> dict[str, str]:
-    parts = _MASK.split(masked)
+    parts = MASK_PLACEHOLDER.split(masked)
     if len(parts) == 1:
         return {}
     pattern = "".join(re.escape(p) if i % 2 == 0 else "(.+?)" for i, p in enumerate(parts))
@@ -155,9 +165,6 @@ def unmasked_literals(masked: str, shown: str) -> dict[str, str]:
         for text, label in zip(match.groups(), labels, strict=True)
         if text != f"[{label}]"
     }
-
-
-_MASK = re.compile(r"\[([A-Z][A-Z0-9_]*)\]")
 
 
 def found_literals(answered: Iterable[Answered], texts: Mapping[Subject, str]) -> dict[str, str]:

@@ -18,7 +18,6 @@ from django_ai_sdk.oversight.judges.base import (
     alias_defined,
     judge_from_json,
 )
-from django_ai_sdk.oversight.judges.patterns import PatternJudge
 from django_ai_sdk.oversight.patterns import (
     DEFAULT_PII_KINDS,
     PII_NOT_AFTER,
@@ -27,6 +26,7 @@ from django_ai_sdk.oversight.patterns import (
     REFUSAL_PATTERNS,
     SECRET_PATTERNS,
     WORD,
+    PatternJudge,
 )
 from django_ai_sdk.oversight.rules import build_from_kind
 from django_ai_sdk.oversight.types import Answer, Stage, Subject

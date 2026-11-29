@@ -3,8 +3,8 @@ from __future__ import annotations
 from django.utils.translation import gettext_lazy as _
 
 from django_ai_sdk.oversight.judges.base import Maybe
-from django_ai_sdk.oversight.judges.patterns import PatternJudge
 from django_ai_sdk.oversight.lenses import JudgeLens, PatternLens, PIILens, SecretsLens
+from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
 from django_ai_sdk.oversight.rules import Alert, Block, L, Mask, Rule

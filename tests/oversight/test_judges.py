@@ -173,7 +173,7 @@ class TestSecretsStayHome:
         assert TypeSafe().state(tool, call)["tool_call"]["arguments"] == {"a": ["[API_KEY]"]}
 
     def test_a_password_split_over_a_key_and_its_value_is_masked(self):
-        from django_ai_sdk.oversight.content import Masker
+        from django_ai_sdk.oversight.content import build_masker
         from django_ai_sdk.oversight.types import ToolCall
 
         tool = JudgeLens(name="t", question="?", subject=Subject.TOOL_CALL, judges=[])
@@ -183,7 +183,7 @@ class TestSecretsStayHome:
         )
         assert "correct horse" not in render_turn(tool, call)
         assert "correct horse" not in str(TypeSafe().state(tool, call))
-        kept = Masker()(arguments)
+        kept = build_masker()(arguments)
         assert kept["user"] == "ann"
         assert "correct horse" not in str(kept)
 

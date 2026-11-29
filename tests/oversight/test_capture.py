@@ -318,7 +318,7 @@ class TestTheRecordsValue:
 
     def test_a_found_name_is_masked_before_the_detectors_cut_it_apart(self):
         keep = capture_masker("masked", {f"Jan Jansen <{EMAIL}>": "person"})
-        assert keep.text(f"Mail Jan Jansen <{EMAIL}> today.") == "Mail [PERSON] today."
+        assert keep(f"Mail Jan Jansen <{EMAIL}> today.") == "Mail [PERSON] today."
 
     def test_an_earlier_answerers_names_stay_out_of_the_trail(self):
         lens = JudgeLens(name="who", answer=Entities)

@@ -54,6 +54,7 @@ LAYERS = {
         modules=(f"{OVERSIGHT}.authoring",),
         may_import=("core", "review"),
         why="Policies written at runtime, registered beside code's.",
+        avoids=(f"{OVERSIGHT}.checks",),
     ),
     "authoring routes": Layer(
         modules=("django_ai_sdk.contrib.ninja.oversight_authoring",),

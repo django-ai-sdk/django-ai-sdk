@@ -14,6 +14,7 @@ from django_ai_sdk.oversight.content import (
     capture_content,
     capture_masker,
     found_literals,
+    mask_item_labels,
     stored_value,
     turn_literals,
     without_nul,
@@ -194,9 +195,9 @@ def split_answer(
     if said is not None and said != value:
         kept["value"] = keep(said)
     if answer.rationale:
-        kept["rationale"] = keep.text(answer.rationale)
+        kept["rationale"] = keep(answer.rationale)
     if answer.items:
-        kept["items"] = keep.keys(answer.items)
+        kept["items"] = mask_item_labels(answer.items, keep)
     said_trail = [serialize(a.value) for a in answer.trail]
     if said_trail != [step["value"] for step in trail]:
         kept["trail"] = keep(said_trail)

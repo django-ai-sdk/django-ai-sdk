@@ -34,9 +34,9 @@ assert not authoring, authoring
 
 def test_the_app_adds_its_loader_on_start():
     from django_ai_sdk.oversight import registry as resolve
-    from django_ai_sdk.oversight.authoring.loader import loader
+    from django_ai_sdk.oversight.authoring.loader import aload_authored_policies
 
-    assert loader.load in resolve._loaders
+    assert aload_authored_policies in resolve._loaders
 
 
 def test_everything_else_runs_without_the_app(tmp_path):

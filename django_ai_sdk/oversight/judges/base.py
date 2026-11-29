@@ -16,7 +16,6 @@ from django.core.exceptions import ImproperlyConfigured
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.calls import settled
 from django_ai_sdk.oversight.conf import build_configured, setting
-from django_ai_sdk.oversight.patterns import mask_secrets
 from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.utils import resolve_setting
 
@@ -196,12 +195,16 @@ def clip(text: str, limit: int) -> str:
 
 
 def masked_clip(text: str, limit: int) -> str:
+    from django_ai_sdk.oversight.patterns import mask_secrets
+
     return clip(mask_secrets(text or ""), limit)
 
 
 def too_long(
     lens: Lens, context: TurnContext, *, input_chars: int, output_chars: int, tool_chars: int
 ) -> bool:
+    from django_ai_sdk.oversight.patterns import mask_secrets
+
     judged: list[tuple[str, int]] = []
     if lens.subject in {Subject.QUESTION, Subject.EXCHANGE}:
         judged.append((context.input, input_chars))

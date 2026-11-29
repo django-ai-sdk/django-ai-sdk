@@ -140,7 +140,7 @@ class TestInjectionWithoutAModel:
 def compiled_in(value, found):
     import re
 
-    from django_ai_sdk.oversight.judges.patterns import PatternJudge
+    from django_ai_sdk.oversight.patterns import PatternJudge
 
     if isinstance(value, re.Pattern):
         found.add(value)
@@ -160,7 +160,7 @@ def builtin_patterns():
 
     from django_ai_sdk.oversight import lenses, patterns
     from django_ai_sdk.oversight.judges import llm, local
-    from django_ai_sdk.oversight.judges.patterns import PatternJudge
+    from django_ai_sdk.oversight.patterns import PatternJudge
     from django_ai_sdk.oversight import QualityPack, SafetyPack, SecurityPack
     from django_ai_sdk.oversight.lenses import PIILens, RefusalLens, SecretsLens
 
@@ -240,13 +240,13 @@ class TestEveryBuiltInPatternIsLinear:
 
 class TestPatternsFind:
     def test_keywords_follow_flags(self):
-        from django_ai_sdk.oversight.judges.patterns import PatternJudge
+        from django_ai_sdk.oversight.patterns import PatternJudge
 
         assert PatternJudge(keywords=["Acme"], flags=0).find("acme") == []
         assert PatternJudge(keywords=["Acme"]).find("acme")
 
     def test_spans_come_by_position_with_or_without_a_verifier(self):
-        from django_ai_sdk.oversight.judges.patterns import PatternJudge
+        from django_ai_sdk.oversight.patterns import PatternJudge
 
         table = {"late": r"b", "early": r"a"}
         plain = PatternJudge(table).find("a b")

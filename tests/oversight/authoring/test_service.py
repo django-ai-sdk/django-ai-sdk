@@ -102,17 +102,16 @@ class TestSaving:
     async def test_two_creates_of_one_name_at_once_conflict(self):
         from unittest.mock import patch
 
-        from django_ai_sdk.oversight.authoring.loader import loader
-
-        load = loader.load_sync
+        from django_ai_sdk.oversight.authoring import services
+        from django_ai_sdk.oversight.authoring.loader import load_authored_policies
 
         def other_request_creates_it_first() -> None:
             if not AuthoredPolicy.objects.filter(name="refunds").exists():
                 AuthoredPolicy.objects.create(name="refunds")
-            load()
+            load_authored_policies()
 
         with (
-            patch.object(loader, "load_sync", other_request_creates_it_first),
+            patch.object(services, "load_authored_policies", other_request_creates_it_first),
             pytest.raises(ConflictError),
         ):
             await save()
@@ -288,53 +287,64 @@ class TestTrying:
 @pytest.mark.django_db(transaction=True)
 class TestOtherProcesses:
     async def test_another_process_follows_and_unregisters(self, fresh_loader):
-        from django_ai_sdk.oversight.authoring.loader import AuthoredPolicyLoader
+        from django_ai_sdk.oversight.authoring.loader import (
+            LoadedPolicies,
+            aload_authored_policies,
+        )
 
         await save()
-        other = AuthoredPolicyLoader()
+        other = LoadedPolicies()
         from django_ai_sdk.oversight.registry import unregister_policy
 
         unregister_policy("refunds")
-        await other.load()
+        await aload_authored_policies(other)
         assert get_policy_class("refunds") is not None
         await AuthoringService.delete_policy("refunds", user=await author())
-        await other.load()
+        await aload_authored_policies(other)
         assert get_policy_class("refunds") is None
 
     async def test_a_save_that_commits_out_of_order_is_seen(self):
         from datetime import timedelta
 
-        from django_ai_sdk.oversight.authoring.loader import AuthoredPolicyLoader
+        from django_ai_sdk.oversight.authoring.loader import (
+            LoadedPolicies,
+            aload_authored_policies,
+        )
 
         first = await save()
         await save("later", extends=["au-base"], lenses=[], rules=[])
-        other = AuthoredPolicyLoader()
-        await other.load()
+        other = LoadedPolicies()
+        await aload_authored_policies(other)
         rules = [{**refunds()["rules"][0], "mode": "report"}]
         assert first.updated_at is not None
         await AuthoredPolicy.objects.filter(name="refunds").aupdate(
             rules=rules, updated_at=first.updated_at - timedelta(seconds=1)
         )
-        await other.load()
+        await aload_authored_policies(other)
         cls = get_policy_class("refunds")
         assert cls is not None and cls.rules[0].mode == "report"
 
     async def test_a_policy_that_no_longer_loads_is_refused_not_skipped(self):
         await save()
-        from django_ai_sdk.oversight.authoring.loader import loader
+        from django_ai_sdk.oversight.authoring.loader import (
+            aload_authored_policies,
+            loaded_policies,
+        )
         from django_ai_sdk.oversight.registry import unregister_policy
 
         unregister_policy("au-base")
-        loader.stamp = None
-        await loader.load()
+        loaded_policies.stamp = None
+        await aload_authored_policies()
         assert get_policy_class("refunds") is None
-        assert "au-base" in loader.broken["refunds"]
+        assert "au-base" in loaded_policies.broken["refunds"]
         assert (await gate("refunds", "hello")).blocked
 
     async def test_a_row_extending_an_authored_policy_does_not_load(self, fresh_loader):
+        from django_ai_sdk.oversight.authoring.loader import aload_authored_policies
+
         await save()
         await AuthoredPolicy.objects.acreate(name="refunds-eu", extends=["refunds"])
-        await fresh_loader.load()
+        await aload_authored_policies(fresh_loader)
         assert get_policy_class("refunds-eu") is None
         assert "authored" in fresh_loader.broken["refunds-eu"]
 
@@ -395,12 +405,12 @@ async def test_a_code_policy_that_does_not_load_cannot_be_stood_in_for(registry_
     with pytest.raises(UserError, match="declared in code that does not load"):
         await save("care", extends=["au-base"], lenses=[], rules=[])
     assert "care" in get_invalid_policies()
-    from django_ai_sdk.oversight.authoring.loader import loader
+    from django_ai_sdk.oversight.authoring.loader import aload_authored_policies, loaded_policies
 
     await AuthoredPolicy.objects.acreate(name="care", extends=["au-base"])
-    await loader.load()
-    loader.stamp = None
-    await loader.load()
+    await aload_authored_policies()
+    loaded_policies.stamp = None
+    await aload_authored_policies()
     assert get_policy_class("care") is None
     assert "care" in get_invalid_policies()
 
