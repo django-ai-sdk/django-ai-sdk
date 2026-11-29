@@ -5,7 +5,6 @@ import json
 import pytest
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Answer,
     Block,
     L,
@@ -56,7 +55,7 @@ class ToldPolicy(Policy):
         Rule(
             "fraud_to_team",
             when=L("fraud").is_true,
-            then=[Queue("fraud"), Alert("critical")],
+            then=[Queue("fraud"), Notify(severity="critical", to=[])],
             mode=ENFORCE,
             notice="The fraud team is alerted.",
         ),
@@ -64,7 +63,7 @@ class ToldPolicy(Policy):
         Rule(
             "quiet_review",
             when=L("quiet").is_true,
-            then=[Queue("review"), Alert("high"), Notify()],
+            then=[Queue("review"), Notify(severity="high", to=[]), Notify()],
             mode=ENFORCE,
         ),
         Rule(

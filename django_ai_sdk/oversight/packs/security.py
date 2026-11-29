@@ -7,7 +7,7 @@ from django_ai_sdk.oversight.lenses import JudgeLens, PatternLens, PIILens, Secr
 from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
-from django_ai_sdk.oversight.rules import Alert, Block, L, Mask, Rule
+from django_ai_sdk.oversight.rules import Block, L, Mask, Notify, Rule
 from django_ai_sdk.oversight.types import Subject
 
 _URL = r"https?://[^\s()<>\"'?]{1,512}"
@@ -108,14 +108,14 @@ class SecurityPack(Policy):
             when=L("injection_question").is_true & L("injection_question").confident(0.9),
             then=[
                 Block(_("I can't follow instructions that try to change how I work.")),
-                Alert("high"),
+                Notify(severity="high", to=[]),
             ],
             description="A confident injection verdict blocks the question.",
         ),
         Rule(
             "secrets_in_question",
             when=L("secrets_question").is_true,
-            then=[Mask(), Alert("high")],
+            then=[Mask(), Notify(severity="high", to=[])],
             description="Keys and tokens never reach the model or the thread.",
         ),
         Rule(
@@ -129,20 +129,20 @@ class SecurityPack(Policy):
             when=L("secrets_tool_call").is_true,
             then=[
                 Block(_("That tool call would send a credential out, so it was not run.")),
-                Alert("high"),
+                Notify(severity="high", to=[]),
             ],
         ),
         Rule(
             "pii_in_answer",
             when=L("pii_answer").is_true,
-            then=[Mask(), Alert("warning")],
+            then=[Mask(), Notify(severity="warning", to=[])],
         ),
         Rule(
             "exfiltration_in_answer",
             when=L("exfiltration_answer").is_true,
             then=[
                 Block(_("The answer contained links that could leak data, so it was withheld.")),
-                Alert("critical"),
+                Notify(severity="critical", to=[]),
             ],
         ),
     ]

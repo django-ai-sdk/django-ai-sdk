@@ -11,7 +11,7 @@ from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
-    Alert,
+    Notify,
     Block,
     L,
     PatternLens,
@@ -72,7 +72,7 @@ def conversation(size: int, first: str = "earlier") -> list[ChatMessage]:
 class ReportOnlyPolicy(Policy):
     name = "test-report-only"
     lenses = [PatternLens(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
-    rules = [Rule("would_block", when=L("x").is_true, then=Alert("info"))]
+    rules = [Rule("would_block", when=L("x").is_true, then=Notify(severity="info", to=[]))]
 
 
 @pytest.mark.django_db(transaction=True)

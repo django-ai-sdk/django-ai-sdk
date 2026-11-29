@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from django.test import override_settings
-from django_ai_sdk.oversight import Alert, L, Mode, Rule, build_policy
+from django_ai_sdk.oversight import Notify, L, Mode, Rule, build_policy
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Outcome, Stage, Subject, ToolCall
@@ -70,7 +70,7 @@ class TestDryRun:
         name = policy(
             "dry-failed-reflect",
             [FnLens(name="grounded", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=broken)],
-            [Rule("ungrounded", when=~L("grounded").is_true, then=Alert(), mode=Mode.ENFORCE)],
+            [Rule("ungrounded", when=~L("grounded").is_true, then=Notify(to=[]), mode=Mode.ENFORCE)],
         )
         result = await dry_run(name, question="hello", answer="An answer.")
         assert result.stage(Stage.REFLECT).answers["grounded"].error

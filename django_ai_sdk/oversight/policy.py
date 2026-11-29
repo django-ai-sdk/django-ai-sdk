@@ -37,6 +37,7 @@ class Policy:
     extends: list[str] = []  # noqa: RUF012
     lenses: Sequence[Lens | type[Lens] | Sequence[Any]] = []  # noqa: RUF012
     rules: Sequence[Rule | Sequence[Any]] = []  # noqa: RUF012
+    rule_mode: Mode | str | None = None
     capture: Capture | None = None
     stream_mode: str | None = None
     fail_mode: str | None = None
@@ -129,6 +130,10 @@ MASKABLE = frozenset({"input", "output", "exchange"})
 def validate_policy(cls: type[Policy]) -> None:
     if not cls.name:
         raise ImproperlyConfigured(f"{cls.__name__} must set a non-empty `name`.")
+    if cls.rule_mode is not None and cls.rule_mode not in set(Mode):
+        raise ImproperlyConfigured(
+            f"Policy {cls.name!r}: rule_mode {cls.rule_mode!r} is not one of {[str(m) for m in Mode]}"
+        )
     lenses: dict[str, Lens] = {}
     for lens in policy_lenses(cls):
         lens.validate()

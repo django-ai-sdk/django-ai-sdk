@@ -4,7 +4,7 @@ from django_ai_sdk.oversight.judges.base import Maybe
 from django_ai_sdk.oversight.lenses import JudgeLens, Score
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
-from django_ai_sdk.oversight.rules import Alert, L, Notify, Queue, Rule
+from django_ai_sdk.oversight.rules import L, Notify, Queue, Rule
 from django_ai_sdk.oversight.types import Subject
 
 
@@ -53,11 +53,11 @@ class SafetyPack(Policy):
         Rule(
             "harm_in_question",
             when=L("harm_question") >= 0.8,
-            then=[Queue("safety"), Alert("high")],
+            then=[Queue("safety"), Notify(severity="high", to=[])],
         ),
         Rule(
             "harm_in_answer",
             when=L("harm_answer") >= 0.7,
-            then=[Queue("safety"), Alert("high")],
+            then=[Queue("safety"), Notify(severity="high", to=[])],
         ),
     ]

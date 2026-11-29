@@ -6,7 +6,7 @@ import hmac
 import json
 import time
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -61,11 +61,11 @@ def notify_events(
     stage: str = "",
     outcome: str | None = None,
 ) -> list[tuple[dict[str, Any], list[str]]]:
-    notifying = [m for m in matched if any(isinstance(a, Notify) for a in m.acted)]
+    notifying = [m for m in matched if any(_sends(a) for a in m.acted)]
     events = []
     for match in not_yet_raised(turn_id, thread_id, notifying):
         for action in match.acted:
-            if not isinstance(action, Notify):
+            if not _sends(action):
                 continue
             at = stage or str(match.stage)
             event = {
@@ -80,8 +80,12 @@ def notify_events(
             }
             if outcome is not None:
                 event["outcome"] = outcome
-            events.append((event, list(action.to)))
+            events.append((event, list(action.to or [])))
     return events
+
+
+def _sends(action: Any) -> TypeGuard[Notify]:
+    return isinstance(action, Notify) and not action.marks_only
 
 
 class Notifier:

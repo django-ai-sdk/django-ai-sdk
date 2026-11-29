@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from django_ai_sdk.oversight import Alert, Block, L, PatternLens, Policy, Rule
+from django_ai_sdk.oversight import Notify, Block, L, PatternLens, Policy, Rule
 
 AUTHOR = "django_ai_sdk_oversight_authoring.change_authoredpolicy"
 VIEW = "django_ai_sdk_oversight_authoring.view_authoredpolicy"
@@ -31,7 +31,7 @@ class ShortLived(Policy):
 class OffX(Policy):
     name = "au-off-x"
     lenses = [PatternLens(name="never", stages=["gate"], keywords=["zzzq"])]
-    rules = [Rule("block_x", when=L("never").is_true, then=Alert(), mode="off")]
+    rules = [Rule("block_x", when=L("never").is_true, then=Notify(to=[]), mode="off")]
 
 
 AUTHORING_POLICIES = [Base, Metadata, ShortLived, OffX]

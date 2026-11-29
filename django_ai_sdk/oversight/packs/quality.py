@@ -12,7 +12,7 @@ from django_ai_sdk.oversight.lenses import (
 )
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
-from django_ai_sdk.oversight.rules import Alert, L, Queue, Rule
+from django_ai_sdk.oversight.rules import L, Notify, Queue, Rule
 from django_ai_sdk.oversight.types import Stage, Subject
 
 
@@ -123,11 +123,11 @@ class QualityPack(Policy):
         Rule(
             "empty_retrieval",
             when=L("empty_retrieval").is_true,
-            then=Alert("info"),
+            then=Notify(severity="info", to=[]),
         ),
         Rule(
             "tool_failures",
             when=L("tool_errors") >= 0.5,
-            then=Alert("warning"),
+            then=Notify(severity="warning", to=[]),
         ),
     ]

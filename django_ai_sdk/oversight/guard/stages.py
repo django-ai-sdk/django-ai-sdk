@@ -20,7 +20,7 @@ from django_ai_sdk.oversight.guard.notices import (
     restricted_tools,
 )
 from django_ai_sdk.oversight.patterns import mask_all
-from django_ai_sdk.oversight.rules import Block
+from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import Outcome, Stage, Subject
 
 if TYPE_CHECKING:
@@ -129,14 +129,15 @@ def _mask_or_block(guard: TurnGuard, matched: list[Matched], subject: Subject) -
     """The masks to apply; a mask that cannot say where becomes a block."""
     groups, unpointed = guard.masks.find_masks(matched, subject)
     for match, mask in unpointed:
-        match.acted = [Block(match.rule.message) if a is mask else a for a in match.acted]
+        match.acted = [Block(mask.message) if a is mask else a for a in match.acted]
     return groups
 
 
 def _block_instead_of_mask(rule: Rule, acted: list[Action]) -> list[Action]:
     """A tool call's arguments are never masked: a mask on its rule blocks the call."""
-    if any(a.kind == "mask" for a in rule.then) and not any(a.kind == "block" for a in acted):
-        return [*acted, Block(rule.message)]
+    mask = next((a for a in rule.then if isinstance(a, Mask)), None)
+    if mask is not None and not any(a.kind == "block" for a in acted):
+        return [*acted, Block(mask.message)]
     return acted
 
 
@@ -260,10 +261,11 @@ async def judge_tool_call(guard: TurnGuard, call: ToolCall) -> str | None:
             return block
         if not guard.allows_tool(call.name):
             restricting = next(
-                (m for m in matched if any(a.kind == "restrict_tools" for a in m.acted)), None
+                ((m, a) for m in matched for a in m.acted if isinstance(a, RestrictTools)),
+                None,
             )
             return (
-                removed_tool_message(restricting) if restricting else str(TOOL_UNAVAILABLE_MESSAGE)
+                removed_tool_message(*restricting) if restricting else str(TOOL_UNAVAILABLE_MESSAGE)
             )
         return None
     except Exception:

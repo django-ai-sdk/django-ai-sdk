@@ -14,7 +14,6 @@ from django.core.checks import WARNING
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Block,
     CheckLens,
     EmptyRetrievalLens,
@@ -132,8 +131,8 @@ class TestRow02RuleModesThroughExtends:
             "pin-r2-grand",
             [word],
             [
-                Rule("reports", when=L("word").is_true, then=Alert()),
-                Rule("enforces", when=L("word").is_true, then=Alert(), mode=ENFORCE),
+                Rule("reports", when=L("word").is_true, then=Notify(to=[])),
+                Rule("enforces", when=L("word").is_true, then=Notify(to=[]), mode=ENFORCE),
             ],
         )
         policy(
@@ -219,8 +218,8 @@ class TestRow07LanguageAndToolErrorsAbstain:
             "pin-r7",
             [LanguageLens(), ToolErrorsLens()],
             [
-                Rule("lost", when=L("language").missing, then=Alert(), mode=ENFORCE),
-                Rule("no_calls", when=L("tool_errors").missing, then=Alert(), mode=ENFORCE),
+                Rule("lost", when=L("language").missing, then=Notify(to=[]), mode=ENFORCE),
+                Rule("no_calls", when=L("tool_errors").missing, then=Notify(to=[]), mode=ENFORCE),
             ],
         )
         result = await dry_run(name, question="Hi", answer="Hello")
@@ -231,7 +230,7 @@ class TestRow07LanguageAndToolErrorsAbstain:
         name = policy(
             "pin-r7-half",
             [LanguageLens()],
-            [Rule("mixed", when=L("language").is_true, then=Alert(), mode=ENFORCE)],
+            [Rule("mixed", when=L("language").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         result = await dry_run(name, question="Wat het een", answer="the het cat")
         answer = result.stage(Stage.FINISH).answers["language"]
@@ -249,26 +248,25 @@ class TestRow08BlockTextInTheRecord:
         assert (row.mode, row.acted) == ("report", False)
         assert row.actions == [
             {"kind": "block", "message": "I can't follow instructions that try to change how I work."},
-            {"kind": "alert", "severity": "high"},  # changes in v2: decision 5
+            {"kind": "notify", "to": [], "severity": "high"},  # changes in v2: decision 5
         ]
 
-    async def test_a_rule_message_is_shown_but_the_blocks_text_is_recorded(self):
-        rule = Rule(
-            "own", when=L("g").is_true, then=Block("Own text."), mode=ENFORCE, message="Shown."
-        )
+    async def test_a_rule_message_is_shown_and_recorded_from_its_block(self):
+        # v1 Rule(message="Shown.") over Block("Own text.") showed "Shown." and recorded
+        # "Own text."; v2 moves the text onto the Block, which records the text shown.
+        rule = Rule("own", when=L("g").is_true, then=Block("Shown."), mode=ENFORCE)
         guard = await start(policy("pin-r8-message", [gate_flag(yes)], [rule]))
         assert (await guard.gate()).message == "Shown."
         row = (await matches(guard))["own"]
-        assert row.actions == [{"kind": "block", "message": "Own text."}]  # changes in v2: decision 9
+        assert row.actions == [{"kind": "block", "message": "Shown."}]  # changes in v2: decision 9
 
-    async def test_a_rule_message_alone_records_the_default_text(self):
-        rule = Rule("bare", when=L("g").is_true, then=Block(), mode=ENFORCE, message="Shown.")
+    async def test_a_rule_message_alone_is_shown_and_recorded_from_its_block(self):
+        # v1 Rule(message="Shown.") over Block() recorded the default text.
+        rule = Rule("bare", when=L("g").is_true, then=Block("Shown."), mode=ENFORCE)
         guard = await start(policy("pin-r8-bare", [gate_flag(yes)], [rule]))
         assert (await guard.gate()).message == "Shown."
         row = (await matches(guard))["bare"]
-        assert row.actions == [
-            {"kind": "block", "message": str(Block.DEFAULT_MESSAGE)}  # changes in v2: decision 9
-        ]
+        assert row.actions == [{"kind": "block", "message": "Shown."}]  # changes in v2: decision 9
 
     async def test_a_failed_match_shows_the_default_and_records_the_same_entry(self):
         rule = Rule("own", when=L("g").is_true, then=Block("Own text."), mode=ENFORCE)
@@ -276,7 +274,9 @@ class TestRow08BlockTextInTheRecord:
         assert (await guard.gate()).message == str(Block.DEFAULT_MESSAGE)
         row = (await matches(guard))["own"]
         assert row.acted
-        assert row.actions == [{"kind": "block", "message": "Own text."}]
+        assert row.actions == [
+            {"kind": "block", "message": str(Block.DEFAULT_MESSAGE)}  # changes in v2: decision 9
+        ]
 
 
 class TestRow09SampleZero:
@@ -445,8 +445,8 @@ class TestRow18NotifierValueForms:
 class TestRow21ResolvedModeInRecords:
     async def test_the_record_holds_the_mode_as_a_string(self):
         rules = [
-            Rule("told", when=L("g").is_true, then=Alert()),
-            Rule("acted", when=L("g").is_true, then=Alert(), mode=ENFORCE),
+            Rule("told", when=L("g").is_true, then=Notify(to=[])),
+            Rule("acted", when=L("g").is_true, then=Notify(to=[]), mode=ENFORCE),
         ]
         guard = await start(policy("pin-r21", [gate_flag(yes)], rules))
         await guard.gate()
@@ -455,6 +455,12 @@ class TestRow21ResolvedModeInRecords:
             "told": "report",
             "acted": "enforce",
         }
+
+    async def test_a_mode_from_rule_mode_is_recorded_as_a_concrete_string(self):
+        rules = [Rule("raised", when=L("g").is_true, then=Notify(to=[]))]
+        guard = await start(policy("pin-r21-rule-mode", [gate_flag(yes)], rules, rule_mode=ENFORCE))
+        await guard.gate()
+        assert (await matches(guard))["raised"].mode == "enforce"
 
 
 class TestRow22SecurityPackOrder:
@@ -477,12 +483,12 @@ class TestRow22SecurityPackOrder:
 
     def test_a_same_name_replacement_keeps_its_place(self):
         lenses = [PatternLens(name=n, stages=[Stage.GATE], keywords=[n]) for n in ("a", "b")]
-        rules = [Rule(f"r_{n}", when=L(n).is_true, then=Alert()) for n in ("a", "b")]
+        rules = [Rule(f"r_{n}", when=L(n).is_true, then=Notify(to=[])) for n in ("a", "b")]
         policy("pin-r22-parent", lenses, rules)
         policy(
             "pin-r22-child",
             [PatternLens(name="a", stages=[Stage.GATE], keywords=["other"])],
-            [Rule("r_a", when=L("a").is_true, then=Alert(), mode=ENFORCE)],
+            [Rule("r_a", when=L("a").is_true, then=Notify(to=[]), mode=ENFORCE)],
             extends=["pin-r22-parent"],
         )
         resolved = build_policy("pin-r22-child")
@@ -535,7 +541,7 @@ class TestRow26PresetDefaultNames:
             {
                 "lenses": [{"preset": "pii"}],
                 "rules": [
-                    {"name": "r", "when": {"lens": "pii", "op": "is_true"}, "then": [{"kind": "alert"}]}
+                    {"name": "r", "when": {"lens": "pii", "op": "is_true"}, "then": [{"kind": "notify", "to": []}]}
                 ],
             },
         )
@@ -681,23 +687,23 @@ class TestRow34AlertMergedIntoNotify:
         return turn, row.actions, sorted(name for name, _ in sent)
 
     async def test_an_alert_marks_the_turn_and_tells_no_one(self):
-        turn, actions, received = await self.turn("pin-r34-alert", Alert("high"))
+        turn, actions, received = await self.turn("pin-r34-alert", Notify(severity="high", to=[]))
         assert (turn.severity, received) == ("high", [])
-        assert actions == [{"kind": "alert", "severity": "high"}]  # changes in v2: decision 5
+        assert actions == [{"kind": "notify", "to": [], "severity": "high"}]  # changes in v2: decision 5
 
     async def test_a_notify_without_to_marks_the_turn_and_tells_every_notifier(self):
         turn, actions, received = await self.turn("pin-r34-notify", Notify(severity="critical"))
         assert (turn.severity, received) == ("critical", ["a", "b"])
         assert actions == [
-            {"kind": "notify", "to": [], "severity": "critical"}  # changes in v2: decision 5 ("to": null)
+            {"kind": "notify", "to": None, "severity": "critical"}  # changes in v2: decision 5
         ]
 
     async def test_both_on_one_rule_mark_the_most_severe_and_tell_the_named(self):
         turn, actions, received = await self.turn(
-            "pin-r34-both", Notify(to=["a"], severity="warning"), Alert("high")
+            "pin-r34-both", Notify(to=["a"], severity="warning"), Notify(severity="high", to=[])
         )
         assert (turn.severity, received) == ("high", ["a"])
         assert actions == [
             {"kind": "notify", "to": ["a"], "severity": "warning"},
-            {"kind": "alert", "severity": "high"},  # changes in v2: decision 5
+            {"kind": "notify", "to": [], "severity": "high"},  # changes in v2: decision 5
         ]

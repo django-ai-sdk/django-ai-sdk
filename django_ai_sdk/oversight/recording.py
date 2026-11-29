@@ -19,7 +19,7 @@ from django_ai_sdk.oversight.content import (
     turn_literals,
     without_nul,
 )
-from django_ai_sdk.oversight.rules import Alert, Notify, Queue
+from django_ai_sdk.oversight.rules import Notify, Queue, with_default_text
 from django_ai_sdk.oversight.types import (
     Answer,
     Capture,
@@ -269,7 +269,9 @@ def _record_judgments(
             rule=match.rule.name,
             stage=str(match.stage),
             mode=str(match.rule.mode),
-            actions=[a.to_dict() for a in match.rule.then],
+            actions=[
+                (with_default_text(a) if match.failed else a).to_dict() for a in match.rule.then
+            ],
             acted=bool(match.acted),
             condition=match.rule.when.to_dict(),
         )
@@ -289,6 +291,6 @@ def _record_judgments(
             if item.answer.ok and item.about_turn
         },
     }
-    alerts = (a.severity for m, a in acted if isinstance(a, Alert | Notify))
+    alerts = (a.severity for m, a in acted if isinstance(a, Notify))
     locked.severity = most_severe(locked.severity, floor, *alerts)
     Turn.objects.filter(pk=turn.pk).update(labels=locked.labels, severity=locked.severity)

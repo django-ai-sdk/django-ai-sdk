@@ -174,7 +174,7 @@ class TestReflect:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_reflect_either():
-    from django_ai_sdk.oversight import Alert, Judge, JudgeLens
+    from django_ai_sdk.oversight import Notify, Judge, JudgeLens
     from django_ai_sdk.oversight.reflection import judge_reflect_stage
     from django_ai_sdk.oversight.registry import build_policy
 
@@ -196,7 +196,7 @@ async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_refl
         stages=[Stage.REFLECT],
         judges=[unsure, Said(broken, "down")],
     )
-    rule = Rule("r", when=L("risky").is_true, then=Alert("critical"), mode=ENFORCE)
+    rule = Rule("r", when=L("risky").is_true, then=Notify(severity="critical", to=[]), mode=ENFORCE)
     name = policy("test-reflect-kept", [lens], [rule])
     context = TurnContext(turn_id="t", input="q", output="a")
     answered, matched, _ = await judge_reflect_stage(
@@ -208,14 +208,14 @@ async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_refl
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_lens_that_failed_earlier_is_asked_again_at_reflect():
-    from django_ai_sdk.oversight import Alert
+    from django_ai_sdk.oversight import Notify
     from django_ai_sdk.oversight.reflection import judge_reflect_stage
     from django_ai_sdk.oversight.registry import build_policy
 
     from django_ai_sdk.oversight.types import TurnContext
 
     lens = FnLens(name="risky", stages=[Stage.GATE], fn=lambda text, context: True)
-    rule = Rule("r", when=L("risky").is_true, then=Alert("critical"), mode=ENFORCE)
+    rule = Rule("r", when=L("risky").is_true, then=Notify(severity="critical", to=[]), mode=ENFORCE)
     resolved = build_policy(policy("test-reflect-retry", [lens], [rule]))
 
     async def judged(retry: set[str]) -> Any:

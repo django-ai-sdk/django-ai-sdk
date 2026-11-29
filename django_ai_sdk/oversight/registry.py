@@ -24,7 +24,7 @@ from django_ai_sdk.oversight.policy import (
     validate_rule,
 )
 from django_ai_sdk.oversight.rules import Mask
-from django_ai_sdk.oversight.types import Capture, rank
+from django_ai_sdk.oversight.types import Capture, Mode, rank
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -122,6 +122,9 @@ def build_policy(name: str, *, policy_class: type[Policy] | None = None) -> Reso
     Raises LookupError for an unknown policy and ImproperlyConfigured for a cycle.
     """
     resolved = _from_code(name, (), policy_class=policy_class)
+    for rule in resolved.rules.values():
+        if rule.mode is None:
+            rule.mode = Mode.REPORT
     ceiling = Capture(setting("CAPTURE"))
     if rank(tuple(Capture), resolved.capture) > rank(tuple(Capture), ceiling):
         resolved.capture = ceiling
@@ -168,6 +171,11 @@ def _from_code(
     for rule in policy_rules(cls):
         resolved.rules[rule.name] = copy.copy(rule)
         resolved.sources[f"rule:{rule.name}"] = name
+    if policy.rule_mode is not None:
+        # The declarer wins: a rule a parent already gave a mode keeps it.
+        for rule in resolved.rules.values():
+            if rule.mode is None:
+                rule.mode = Mode(policy.rule_mode)
     for rule in resolved.rules.values():
         masked = {
             lens for action in rule.then if isinstance(action, Mask) for lens in action.lenses

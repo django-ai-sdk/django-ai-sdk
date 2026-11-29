@@ -34,7 +34,7 @@ from django_ai_sdk.oversight.registry import (
     register_policy,
     unregister_policy,
 )
-from django_ai_sdk.oversight.rules import Alert, Block, L, Mask, Notify, Queue, RestrictTools, Rule
+from django_ai_sdk.oversight.rules import Block, L, Mask, Notify, Queue, RestrictTools, Rule
 from django_ai_sdk.oversight.types import (
     Answer,
     Capture,

@@ -6,7 +6,6 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Block,
     Choice,
     Entities,
@@ -72,7 +71,7 @@ class ChildPolicy(Policy):
             judges=[PatternJudge(keywords={"a": ["a"]})],
         )
     ]
-    rules = [Rule("note_b", when=L("topic") == "b", then=Alert(), mode=Mode.ENFORCE)]
+    rules = [Rule("note_b", when=L("topic") == "b", then=Notify(to=[]), mode=Mode.ENFORCE)]
 
 
 @register_policy
@@ -152,9 +151,9 @@ class TestConditions:
         score = JudgeLens(name="tox", answer=Score, judges=["judge"])
         topic = JudgeLens(name="topic", answer=Choice, labels=["hr", "other"], judges=["judge"])
         lenses = {"tox": score, "topic": topic}
-        validate_rule(Rule("r", when=L("topic").disputed, then=Alert()), lenses)
+        validate_rule(Rule("r", when=L("topic").disputed, then=Notify(to=[])), lenses)
         with pytest.raises(ImproperlyConfigured, match="only a yes/no or a label"):
-            validate_rule(Rule("r", when=L("tox").disputed, then=Alert()), lenses)
+            validate_rule(Rule("r", when=L("tox").disputed, then=Notify(to=[])), lenses)
 
     def test_a_missing_answer_matches_nothing_but_missing(self):
         answers = {"broken": ans(None, error="timeout")}
@@ -181,10 +180,11 @@ class TestConditions:
         assert again.lenses() == {"a", "b", "c"}
 
     def test_rule_round_trip(self):
-        rule = Rule("r", when=L("a").is_true, then=[Block("no"), Alert("high")], mode="enforce")
+        then = [Notify(severity="high", to=[]), Block("no")]
+        rule = Rule("r", when=L("a").is_true, then=then, mode="enforce")
         again = Rule.from_dict(rule.to_dict())
         assert again.to_dict() == rule.to_dict()
-        assert [a.kind for a in again.ordered_actions()] == ["block", "alert"]
+        assert [a.kind for a in again.ordered_actions()] == ["block", "notify"]
 
 
 class TestPolicies:
@@ -227,7 +227,8 @@ class TestPolicies:
 
     def test_picking_leaves_the_pack_alone(self):
         pack = {rule.name: rule for rule in SecurityPack.rules}
-        assert pack["secrets_in_question"].mode is Mode.REPORT
+        assert pack["secrets_in_question"].mode is None
+        assert build_policy("security").rules["secrets_in_question"].mode is Mode.REPORT
         assert RulePack(SecurityPack.rules, "injection_in_question")[0] is not pack["injection_in_question"]
 
     def test_picking_an_unknown_name_says_what_there_is(self):
@@ -357,7 +358,7 @@ class TestRuleEvaluation:
     def test_fail_closed_never_raises_an_alert(self):
         resolved = build_policy("test-parent")
         resolved.rules["block_x"].mode = Mode.ENFORCE
-        resolved.rules["block_x"].then = [Alert("high")]
+        resolved.rules["block_x"].then = [Notify(severity="high", to=[])]
         broken = {"mentions_x": ans(None, error="timeout")}
         assert not match_rules(
             resolved, broken, Stage.GATE, done=set(), errored={"mentions_x"}, fail_closed=True
@@ -375,13 +376,189 @@ class TestSeverity:
     def test_unknown_severities_are_refused(self):
         assert Notify(severity="critical").severity == "critical"
         with pytest.raises(ValueError, match="Unknown severity"):
-            Alert("loud")
+            Notify(severity="loud", to=[])
 
     def test_the_most_severe_wins(self):
         from django_ai_sdk.oversight.types import most_severe
 
         assert most_severe("info", "high", "warning") == "high"
         assert most_severe() == ""
+
+
+class TestRuleMode:
+    """Decisions 14 and 16: the rule's own mode, else the declarer's nearest rule_mode."""
+
+    word = PatternLens(name="word", stages=[Stage.GATE], keywords=["xylophone"])
+
+    def modes(self, name: str) -> dict[str, str]:
+        return {rule: str(r.mode) for rule, r in build_policy(name).rules.items()}
+
+    def rule(self, name: str, **kwargs: Any) -> Rule:
+        return Rule(name, when=L("word").is_true, then=Block(), **kwargs)
+
+    def test_a_rule_without_mode_takes_its_policys_rule_mode(self):
+        from tests.oversight.helpers import policy
+
+        rules = [self.rule("plain"), self.rule("off", mode=Mode.OFF)]
+        name = policy("rm-own", [self.word], rules, rule_mode="enforce")
+        assert self.modes(name) == {"plain": "enforce", "off": "off"}
+
+    def test_without_any_rule_mode_a_rule_reports(self):
+        from tests.oversight.helpers import policy
+
+        name = policy("rm-none", [self.word], [self.rule("plain")])
+        assert build_policy(name).rules["plain"].mode is Mode.REPORT
+
+    def test_a_childs_rule_mode_reaches_inherited_rules_without_mode(self):
+        from tests.oversight.helpers import policy
+
+        rules = [self.rule("plain"), self.rule("reports", mode=Mode.REPORT)]
+        policy("rm-parent", [self.word], rules)
+        policy("rm-child", [], [], extends=["rm-parent"], rule_mode=Mode.ENFORCE)
+        assert self.modes("rm-child") == {"plain": "enforce", "reports": "report"}
+        assert self.modes("rm-parent") == {"plain": "report", "reports": "report"}
+
+    def test_the_rule_mode_closest_to_the_declarer_wins(self):
+        from tests.oversight.helpers import policy
+
+        policy("rm-grand", [self.word], [self.rule("plain")])
+        policy("rm-middle", [], [], extends=["rm-grand"], rule_mode="enforce")
+        policy("rm-lower", [], [], extends=["rm-middle"], rule_mode="report")
+        policy("rm-lowest", [], [], extends=["rm-lower"], rule_mode="off")
+        assert self.modes("rm-lowest") == {"plain": "enforce"}
+
+    def test_no_child_lowers_a_parents_rule_mode(self):
+        from tests.oversight.helpers import policy
+
+        policy("rm-strict", [self.word], [self.rule("plain")], rule_mode="enforce")
+        policy("rm-loose", [], [], extends=["rm-strict"], rule_mode="off")
+        assert self.modes("rm-loose") == {"plain": "enforce"}
+
+    def test_a_pack_rule_takes_the_childs_rule_mode(self):
+        from tests.oversight.helpers import policy
+
+        policy("rm-security", [], [], extends=["security"], rule_mode="enforce")
+        assert set(self.modes("rm-security").values()) == {"enforce"}
+        assert set(self.modes("security").values()) == {"report"}
+
+    def test_a_json_rule_without_mode_inherits_the_same_way(self):
+        from tests.oversight.helpers import policy
+
+        node = {"name": "j", "when": {"lens": "word", "op": "is_true"}, "then": [{"kind": "block"}]}
+        assert Rule.from_dict(node).mode is None
+        assert Rule.from_dict(node).to_dict()["mode"] is None
+        name = policy("rm-json", [self.word], [Rule.from_dict(node)], rule_mode="enforce")
+        assert self.modes(name) == {"j": "enforce"}
+
+    def test_a_bad_rule_mode_breaks_the_policy_at_registration(self):
+        from tests.oversight.helpers import policy
+
+        name = policy("rm-bad", [self.word], [self.rule("plain")], rule_mode="loud")
+        assert "rule_mode" in get_invalid_policies()[name]
+
+
+class TestActionText:
+    """The text shown lives on the action; Rule.message is gone."""
+
+    def test_rule_takes_no_message_and_only_a_condition(self):
+        with pytest.raises(TypeError, match="message"):
+            Rule("r", when=L("a").is_true, then=Block(), message="x")  # type: ignore[call-arg]
+        with pytest.raises(TypeError, match="Condition"):
+            Rule("r", when={"lens": "a", "op": "is_true"}, then=Block())  # type: ignore[arg-type]
+
+    def test_each_action_shows_its_own_text_or_its_default(self):
+        from django_ai_sdk.oversight.rules import TOOL_UNAVAILABLE_MESSAGE
+
+        assert Block("No.").shown == "No."
+        assert Block().shown == str(Block.DEFAULT_MESSAGE)
+        assert RestrictTools(["send"], message="Not now.").shown == "Not now."
+        assert RestrictTools().shown == str(TOOL_UNAVAILABLE_MESSAGE)
+        assert Mask(message="Cannot hide it.").shown == "Cannot hide it."
+        assert Mask().shown == str(Block.DEFAULT_MESSAGE)
+
+    def test_action_text_round_trips_through_json_and_stays_out_when_unset(self):
+        from django_ai_sdk.oversight.rules import action_from_dict
+
+        for action in (RestrictTools(["a"], message="m"), Mask(["x"], message="m"), Block("m")):
+            assert action_from_dict(action.to_dict()).to_dict() == action.to_dict()
+            assert action.to_dict()["message"] == "m"
+        assert "message" not in RestrictTools().to_dict()
+        assert "message" not in Mask().to_dict()
+
+    def test_authored_json_refuses_a_rule_message_and_an_alert(self):
+        from django_ai_sdk.oversight.authoring.definitions import build_policy_class
+
+        when = {"lens": "w", "op": "is_true"}
+        lens = {"kind": "pattern", "name": "w", "stages": ["gate"], "keywords": ["x"]}
+        old_rule = {"name": "r", "when": when, "then": [{"kind": "block"}], "message": "No."}
+        alert = {"name": "r", "when": when, "then": [{"kind": "alert", "severity": "high"}]}
+        for rule, problem in ((old_rule, "message"), (alert, "alert")):
+            with pytest.raises(ValueError, match=problem):
+                build_policy_class("at-json", {"lenses": [lens], "rules": [rule]})
+        new = {
+            "name": "r",
+            "when": when,
+            "then": [
+                {"kind": "block", "message": "No."},
+                {"kind": "restrict_tools", "names": [], "message": "No tools."},
+                {"kind": "notify", "severity": "high", "to": []},
+                {"kind": "notify", "to": None},
+            ],
+        }
+        [rule] = build_policy_class("at-json", {"lenses": [lens], "rules": [new]}).rules
+        assert [a.to_dict() for a in rule.then] == [
+            {"kind": "block", "message": "No."},
+            {"kind": "restrict_tools", "names": [], "message": "No tools."},
+            {"kind": "notify", "to": [], "severity": "high"},
+            {"kind": "notify", "to": None, "severity": "warning"},
+        ]
+
+    async def test_a_restrict_tools_text_is_shown_when_it_takes_every_tool(self):
+        from tests.oversight.helpers import gate_flag, policy, start
+
+        rule = Rule("r", when=L("g").is_true, then=RestrictTools(message="No tools."), mode="enforce")
+        guard = await start(policy("at-restrict", [gate_flag(lambda text, context: True)], [rule]))
+        from django_ai_sdk.common import ChatMessage
+
+        messages = [ChatMessage(role="user", content="earlier"), ChatMessage(role="user")]
+        checked = await guard.gate_history(messages[:-1], messages[-1])
+        assert checked.blocked and checked.message == "No tools."
+
+
+class TestNotify:
+    """Decision 5: Alert merged into Notify."""
+
+    def test_to_is_keyword_only(self):
+        with pytest.raises(TypeError):
+            Notify(["siem"])  # type: ignore[misc]
+        with pytest.raises(TypeError, match="list"):
+            Notify(to="siem")  # type: ignore[arg-type]
+
+    def test_no_to_sends_to_all_and_an_empty_to_only_marks(self):
+        assert Notify().to_dict() == {"kind": "notify", "to": None, "severity": "warning"}
+        assert Notify(severity="high", to=[]).to_dict()["to"] == []
+        assert Notify(severity="high", to=[]).marks_only and not Notify().marks_only
+
+    def test_alert_is_gone_from_python_and_json(self):
+        import django_ai_sdk.oversight as oversight
+        from django_ai_sdk.oversight.rules import action_from_dict
+
+        assert not hasattr(oversight, "Alert")
+        with pytest.raises(ImproperlyConfigured, match="alert"):
+            action_from_dict({"kind": "alert", "severity": "high"})
+
+    def test_marking_only_raises_no_event(self):
+        from django_ai_sdk.oversight.guard.judging import Matched
+        from django_ai_sdk.oversight.notifiers import notify_events
+
+        def events(*then: Any) -> list[Any]:
+            rule = Rule("r", when=L("a").is_true, then=list(then), mode="enforce")
+            matched = [Matched(rule, Stage.GATE, list(then))]
+            return notify_events("t1", matched, thread_id="", agent="", channel="")
+
+        assert events(Notify(severity="high", to=[])) == []
+        [(event, names)] = events(Notify(severity="high"))
+        assert (event["severity"], names) == ("high", [])
 
 
 class TestResolving:
@@ -465,7 +642,7 @@ class TestDeclarationsThatCannotWork:
         class Typo(Policy):
             name = "test-unknown-lens"
             extends = ["test-parent"]  # noqa: RUF012
-            rules = [Rule("r", when=L("mentions_y").is_true, then=Alert())]  # noqa: RUF012
+            rules = [Rule("r", when=L("mentions_y").is_true, then=Notify(to=[]))]  # noqa: RUF012
 
         @register_policy
         class MaskTypo(Policy):
@@ -670,7 +847,7 @@ class TestCapabilitiesBeforeV2:
                 Rule(
                     "off",
                     when=L("x").is_true,
-                    then=[Block("no"), Alert("high")],
+                    then=[Block("no"), Notify(severity="high", to=[])],
                     mode=Mode.OFF,
                     notice="Refused.",
                 )
@@ -728,7 +905,7 @@ class TestCapabilitiesBeforeV2:
         name = policy(
             "test-sampled-out",
             [FnLens(name="x", subject=Subject.ANSWER, stages=[Stage.REFLECT], sample=0, fn=ask)],
-            [Rule("x_missing", when=L("x").missing, then=Alert("info"), mode=Mode.ENFORCE)],
+            [Rule("x_missing", when=L("x").missing, then=Notify(severity="info", to=[]), mode=Mode.ENFORCE)],
         )
         guard = await start(name)
         await guard.finish("an answer")

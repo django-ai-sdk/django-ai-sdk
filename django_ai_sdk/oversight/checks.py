@@ -260,7 +260,7 @@ def notify_checks(name: str, resolved: Any, notifiers: set[str], *, in_use: bool
         for action in rule.then:
             if not isinstance(action, Notify):
                 continue
-            unknown = sorted(set(action.to) - notifiers)
+            unknown = sorted(set(action.to or []) - notifiers)
             if notifiers and unknown:
                 messages.append(
                     Error(
@@ -270,7 +270,7 @@ def notify_checks(name: str, resolved: Any, notifiers: set[str], *, in_use: bool
                         id=f"{PREFIX}.E014",
                     )
                 )
-            if not notifiers and in_use and rule.mode is Mode.ENFORCE:
+            if not notifiers and in_use and rule.mode is Mode.ENFORCE and not action.marks_only:
                 messages.append(
                     Warning(
                         f"Enforced rule {rule.name!r} in policy {name!r} notifies, but "

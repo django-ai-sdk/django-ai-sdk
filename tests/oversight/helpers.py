@@ -13,7 +13,7 @@ from django_ai_sdk.adapters.base import Run, Stream
 from django_ai_sdk.agents import Agent, ToolAgent, ToolAgentConfig
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
-    Alert,
+    Notify,
     Block,
     CheckLens,
     Choice,
@@ -95,7 +95,7 @@ class GuardPolicy(Policy):
         Rule(
             "injection_in_question",
             when=L("injection").is_true,
-            then=[Block("Not like that."), Alert("high")],
+            then=[Block("Not like that."), Notify(severity="high", to=[])],
             mode=ENFORCE,
         ),
         Rule("mask_pii", when=L("pii").is_true, then=Mask(), mode=ENFORCE),
@@ -104,7 +104,7 @@ class GuardPolicy(Policy):
         Rule("stop_danger", when=L("danger").is_true, then=Block("Withheld."), mode=ENFORCE),
         Rule("no_secret_tools", when=L("tool_secret").is_true, then=Block("No."), mode=ENFORCE),
         Rule("no_tools_when_sneaky", when=L("sneaky").is_true, then=RestrictTools(), mode=ENFORCE),
-        Rule("long_answers", when=L("length") > 0.5, then=Alert("info"), mode=ENFORCE),
+        Rule("long_answers", when=L("length") > 0.5, then=Notify(severity="info", to=[]), mode=ENFORCE),
         Rule("would_block_hr", when=L("topic") == "hr", then=Block()),
     ]
 
@@ -136,7 +136,7 @@ class WithholdPolicy(Policy):
 class LenientPolicy(Policy):
     name = "test-lenient"
     lenses = [PatternLens(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
-    rules = [Rule("alert_x", when=L("x").is_true, then=Alert("info"), mode=ENFORCE)]
+    rules = [Rule("alert_x", when=L("x").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE)]
 
 
 TEST_POLICIES = [GuardPolicy, MaskingPolicy, WithholdPolicy, LenientPolicy]

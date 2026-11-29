@@ -116,7 +116,7 @@ class TurnMasks:
                         judged.block(block_message(match, action))
                 elif isinstance(action, RestrictTools):
                     if not action.names and not judged.blocked:
-                        judged.block(removed_tool_message(match))
+                        judged.block(removed_tool_message(match, action))
                     judged.restrict = merge_restrict(judged.restrict, action.names)
             if acting or (match.rule.mode is Mode.REPORT and protective(match.rule.then)):
                 judged.matched.append(Matched(match.rule, match.stage, acting, failed=match.failed))

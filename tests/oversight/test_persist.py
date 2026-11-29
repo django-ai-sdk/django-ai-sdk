@@ -11,7 +11,7 @@ from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
-    Alert,
+    Notify,
     Block,
     Entities,
     L,
@@ -45,7 +45,7 @@ class TestRecordingFailures:
         name = policy(
             "fx-crash",
             [gate_flag(yes)],
-            [Rule("r", when=L("g").is_true, then=Alert(), mode=ENFORCE)],
+            [Rule("r", when=L("g").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         side = RuntimeError("bug")
         with (
@@ -61,7 +61,7 @@ class TestRecordingFailures:
         name = policy(
             "fx-crash-finish",
             [FnLens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes)],
-            [Rule("r", when=L("f").is_true, then=Alert(), mode=ENFORCE)],
+            [Rule("r", when=L("f").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         side = RuntimeError("bug")
         with (

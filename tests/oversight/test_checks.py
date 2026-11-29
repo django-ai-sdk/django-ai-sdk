@@ -7,7 +7,7 @@ import pytest
 from django.test import override_settings
 from django_ai_sdk.agents import Agent
 from django_ai_sdk.oversight import (
-    Alert,
+    Notify,
     JudgeLens,
     L,
     LLMJudge,
@@ -218,7 +218,7 @@ class TestPolicyAndDeployChecks:
             [JudgeLens(name="j", stages=[Stage.GATE], judges=[LLMJudge(model="m")])],
             [
                 Rule("r", when=L("j").is_true, then=Block(), mode=Mode.REPORT),
-                Rule("a", when=L("j").is_true, then=Alert(), mode=ENFORCE),
+                Rule("a", when=L("j").is_true, then=Notify(to=[]), mode=ENFORCE),
             ],
         )
         assert "ai_sdk.oversight.E013" not in self._deploy_ids(name)
@@ -303,7 +303,7 @@ class TestChecks:
 
         lens = JudgeLens(name="j", judges=[PatternJudge([r"x"])])
         when = L("j").is_true
-        typo = policy("fc-notify-typo", [lens], [Rule("r", when=when, then=Notify(["siem"]))])
+        typo = policy("fc-notify-typo", [lens], [Rule("r", when=when, then=Notify(to=["siem"]))])
         loud = policy("fc-notify-none", [lens], [Rule("r", when=when, then=Notify(), mode=ENFORCE)])
 
         def found(id: str, in_use: set[str], **configured: Any) -> list[str]:
@@ -315,6 +315,22 @@ class TestChecks:
         assert not any(repr(loud) in msg for msg in found(".E014", set(), **notifiers))
         assert any(repr(loud) in msg for msg in found(".W015", {loud}))
         assert not found(".W015", {loud}, **notifiers)
+
+    def test_a_notify_that_only_marks_the_turn_is_not_flagged(self):
+        from django_ai_sdk.oversight.checks import policy_checks
+        from django_ai_sdk.oversight.rules import Notify
+
+        lens = JudgeLens(name="j", judges=[PatternJudge([r"x"])])
+        rule = Rule("r", when=L("j").is_true, then=Notify(severity="high", to=[]), mode=ENFORCE)
+        quiet = policy("fc-notify-marks-only", [lens], [rule])
+
+        def found(in_use: set[str], **configured: Any) -> list[str]:
+            with override_settings(AI_SDK_OVERSIGHT=configured):
+                return [m.id for m in policy_checks(in_use) if repr(quiet) in m.msg]
+
+        notifiers = {"NOTIFIERS": [{"class": "django_ai_sdk.oversight.notifiers.LogNotifier"}]}
+        assert found({quiet}) == []
+        assert found({quiet}, **notifiers) == []
 
     def test_a_block_that_waits_for_a_reflect_lens_warns(self):
         from django_ai_sdk.oversight.checks import policy_checks
@@ -335,7 +351,7 @@ class TestChecks:
             [gate, later],
             [
                 Rule("r", when=L("g").is_true, then=Block(), mode=ENFORCE),
-                Rule("a", when=both, then=Alert("info"), mode=ENFORCE),
+                Rule("a", when=both, then=Notify(severity="info", to=[]), mode=ENFORCE),
             ],
         )
         warned = [m.msg for m in policy_checks(set()) if m.id.endswith(".W018")]

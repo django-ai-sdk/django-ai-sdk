@@ -39,7 +39,7 @@ INLINE_ARGS: dict[str, frozenset[str]] = {
     "length": frozenset({"max_chars"}),
     "language": frozenset(),
 }
-RULE_KEYS = frozenset({"name", "when", "then", "mode", "message", "notice", "description"})
+RULE_KEYS = frozenset({"name", "when", "then", "mode", "notice", "description"})
 POLICY_OPTIONS = frozenset({"capture", "stream_mode", "fail_mode", "retention"})
 LENS_KEYS = frozenset(
     {"kind", "preset", "name", "label", "subject", "stages", "sample", "enabled"}

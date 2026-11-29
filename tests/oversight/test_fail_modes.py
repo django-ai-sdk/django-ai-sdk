@@ -7,7 +7,6 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Block,
     Entities,
     JudgeLens,
@@ -97,7 +96,7 @@ class TestClosedByDefault:
         name = policy(
             "fc-alert",
             [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
-            [Rule("r", when=L("j").is_true, then=Alert("high"), mode=ENFORCE)],
+            [Rule("r", when=L("j").is_true, then=Notify(severity="high", to=[]), mode=ENFORCE)],
         )
         assert not (await gate(name)).blocked
 
@@ -164,8 +163,7 @@ class TestFailModeAtEachStage:
                 Rule(
                     "r",
                     when=L("g").is_true,
-                    then=RestrictTools(),
-                    message="Rule text.",
+                    then=RestrictTools(message="Rule text."),
                     mode=ENFORCE,
                 )
             ],
@@ -180,8 +178,7 @@ class TestFailModeAtEachStage:
                 Rule(
                     "r",
                     when=L("t").is_true,
-                    then=RestrictTools(["send"]),
-                    message="Rule text.",
+                    then=RestrictTools(["send"], message="Rule text."),
                     mode=ENFORCE,
                 )
             ],
@@ -191,7 +188,7 @@ class TestFailModeAtEachStage:
         refused = await guard.tool_call(ToolCall(name="send", arguments={}))
         assert refused == str(TOOL_UNAVAILABLE_MESSAGE)
 
-    @pytest.mark.parametrize("action", [Queue("q"), Alert("high"), Notify()], ids=str)
+    @pytest.mark.parametrize("action", [Queue("q"), Notify(severity="high", to=[]), Notify()], ids=str)
     async def test_a_negated_test_on_a_failed_lens_does_not_hold(self, action):
         name = policy(
             f"fx-not-{action.kind}",
@@ -229,7 +226,7 @@ class TestFailModeAtEachStage:
                 Rule(
                     "r",
                     when=L("g").is_true,
-                    then=[Block(), Alert("critical"), Queue("q")],
+                    then=[Block(), Notify(severity="critical", to=[]), Queue("q")],
                     mode=ENFORCE,
                 )
             ],
@@ -272,7 +269,7 @@ class TestFailModeAtEachStage:
         assert (await (await start(name)).gate()).blocked
 
     async def test_a_rule_on_missing_fires_for_a_failed_lens(self):
-        alert = [Rule("judge_down", when=L("g").missing, then=Alert("high"), mode=ENFORCE)]
+        alert = [Rule("judge_down", when=L("g").missing, then=Notify(severity="high", to=[]), mode=ENFORCE)]
         guard = await start(policy("fx-missing-alert", [gate_flag(broken)], alert))
         await guard.gate()
         assert [m.rule.name for m in guard.matched] == ["judge_down"]
@@ -390,7 +387,7 @@ class TestUnsureChainsFailClosed:
                 Rule(
                     "r",
                     when=L("risky").is_true,
-                    then=[Block(), Alert("critical"), Queue("q")],
+                    then=[Block(), Notify(severity="critical", to=[]), Queue("q")],
                     mode=ENFORCE,
                 )
             ],
@@ -508,7 +505,7 @@ def notifying_policy(name: str) -> str:
                 then=[Block("No."), Notify(severity="high")],
                 mode=ENFORCE,
             ),
-            Rule("look_later", when=L("later").is_true, then=Alert("info"), mode=ENFORCE),
+            Rule("look_later", when=L("later").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE),
         ],
     )
 

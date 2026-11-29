@@ -397,8 +397,7 @@ class TestToolStage:
                 Rule(
                     "hide_on_risk",
                     when=L("risky").is_true,
-                    then=Mask(lenses=["mail"]),
-                    message="Not run.",
+                    then=Mask(lenses=["mail"], message="Not run."),
                     mode=ENFORCE,
                 )
             ],
@@ -426,8 +425,7 @@ class TestToolStage:
                 Rule(
                     "hide_on_risk",
                     when=L("risky").is_true,
-                    then=Mask(lenses=["mail"]),
-                    message="Not run.",
+                    then=Mask(lenses=["mail"], message="Not run."),
                     mode=ENFORCE,
                 )
             ],
@@ -527,12 +525,12 @@ class TestToolResultMasking:
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
 
     async def test_a_failed_lens_only_a_report_block_and_an_alert_read_withholds_nothing(self):
-        from django_ai_sdk.oversight import Alert, Block
+        from django_ai_sdk.oversight import Notify, Block
 
         down = FnLens(name="down", stages=[Stage.GATE], fn=broken)
         rules = [
             Rule("would_stop", when=L("down").is_true, then=Block()),
-            Rule("tell", when=L("down").is_true, then=Alert("info"), mode=ENFORCE),
+            Rule("tell", when=L("down").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE),
         ]
         guard = await start(policy("test-report-down-alert", [down], rules))
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
