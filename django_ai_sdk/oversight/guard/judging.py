@@ -12,6 +12,7 @@ from django_ai_sdk.oversight.judges.base import (
     sampled,
 )
 from django_ai_sdk.oversight.judges.classifier import batched
+from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import (
     INLINE_STAGES,
     Answer,
@@ -265,8 +266,9 @@ def match_rules(
             if stage is Stage.TOOL and reads_tool_call
             else {name for name in reads if _still_to_answer(policy, name, stage, answered)}
         )
-        kinds = {a.kind for a in acted}
-        stops = "block" in kinds or ("restrict_tools" in kinds and "mask" not in kinds)
+        stops = _has_action(acted, Block) or (
+            _has_action(acted, RestrictTools) and not _has_action(acted, Mask)
+        )
         if pending and not (stops and rule.when.matches(answers, {*errored, *pending}) is True):
             continue
         decided = rule.when.matches(answers, errored)
@@ -277,6 +279,10 @@ def match_rules(
             if kept:
                 matched.append(Matched(rule, stage, kept, failed=True))
     return matched
+
+
+def _has_action(actions: list[Action], kind: type[Action]) -> bool:
+    return any(isinstance(action, kind) for action in actions)
 
 
 def errored_lenses(answered: list[Answered]) -> set[str]:

@@ -58,21 +58,21 @@ async def dry_run(
     guard = TurnGuard.under_policy(policy, turn, messages=None, input=question)
     guard.recording = False
     result = DryRunResult(policy=policy.name)
-    marks = [0, 0]
 
     def add_stage(stage_result: StageResult) -> None:
-        answered, matched = marks
+        """Give the stage what the guard found since the stages before it."""
+        answered = sum(len(s.answered) for s in result.stages)
+        matched = len(result.matched)
         result.stages.append(
             replace(
                 stage_result, answered=guard.answered[answered:], matched=guard.matched[matched:]
             )
         )
-        marks[:] = len(guard.answered), len(guard.matched)
 
     gate = await guard.gate()
     add_stage(gate)
     if gate.blocked:
-        result.blocked_stage = "gate"
+        result.blocked_stage = str(Stage.GATE)
 
     if not result.blocked_stage:
         for raw in tool_calls or []:
@@ -88,7 +88,7 @@ async def dry_run(
         finish = await guard.finish(answer)
         add_stage(finish)
         if finish.blocked:
-            result.blocked_stage = "finish"
+            result.blocked_stage = str(Stage.FINISH)
 
     await _run_reflect_stage(guard, policy)
     add_stage(StageResult(stage=Stage.REFLECT))

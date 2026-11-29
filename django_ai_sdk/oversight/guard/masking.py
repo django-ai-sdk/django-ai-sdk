@@ -25,6 +25,7 @@ from django_ai_sdk.oversight.guard.notices import (
 )
 from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.judges.base import TOO_LONG, Judge
+from django_ai_sdk.oversight.lenses import Entities
 from django_ai_sdk.oversight.patterns import mask_all
 from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import Mode, Stage, Subject, TextSpan, TurnContext
@@ -256,7 +257,7 @@ def gate_masking_lenses(policy: ResolvedPolicy) -> list[Lens]:
     return [
         lens
         for lens in policy.active_lenses(Stage.GATE, Subject.QUESTION)
-        if lens.answer.kind == "entities" and lens.name in names
+        if isinstance(lens.answer, Entities) and lens.name in names
     ]
 
 

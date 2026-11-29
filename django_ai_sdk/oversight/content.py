@@ -175,7 +175,7 @@ def unmasked_literals(masked: str, shown: str) -> dict[str, str]:
 def found_literals(answered: Iterable[Answered], texts: Mapping[Subject, str]) -> dict[str, str]:
     found: dict[str, str] = {}
     for item in answered:
-        if item.lens.answer.kind != "entities":
+        if not isinstance(item.lens.answer, Entities):
             continue
         text = texts.get(item.lens.subject, "")
         for span in item.answer.spans:
@@ -188,7 +188,7 @@ def _all_located(answered: Iterable[Answered]) -> bool:
     return not any(
         item.errored or (item.answer.ok and item.answer.value and not item.answer.spans)
         for item in answered
-        if item.lens.answer.kind == "entities"
+        if isinstance(item.lens.answer, Entities)
         and item.lens.subject in {Subject.ANSWER, Subject.EXCHANGE}
     )
 

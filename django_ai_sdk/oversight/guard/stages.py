@@ -126,7 +126,7 @@ def _turn_state(
 def _block_instead_of_mask(rule: Rule, acted: list[Action]) -> list[Action]:
     """A tool call's arguments are never masked: a mask on its rule blocks the call."""
     mask = next((a for a in rule.then if isinstance(a, Mask)), None)
-    if mask is not None and not any(a.kind == "block" for a in acted):
+    if mask is not None and not any(isinstance(a, Block) for a in acted):
         return [*acted, Block(mask.message)]
     return acted
 

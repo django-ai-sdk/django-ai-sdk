@@ -18,7 +18,6 @@ from django_ai_sdk.oversight.agents import (
     agent_key,
     choose_policy,
     fingerprint,
-    refuse_policy_name,
     turn_channel,
 )
 from django_ai_sdk.oversight.calls import settled
@@ -201,7 +200,7 @@ class TurnRecordState:
 
 @dataclass
 class TurnGuard:
-    """Opened by `open_turn`; inert unless `active`."""
+    """Opened by `guard_turn`; inert unless `active`."""
 
     active: bool = False
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -378,7 +377,6 @@ class TurnGuard:
         `turn.chosen_policy` is the policy a caller already chose for this turn; without it
         the turn chooses.
         """
-        refuse_policy_name(turn.oversight, "oversight=")
         if input is None:
             input = last_user_text(messages or [])
         inert = cls(context=TurnContext(input=input))

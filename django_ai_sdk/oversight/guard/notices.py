@@ -11,6 +11,7 @@ from django_ai_sdk.oversight.rules import (
     TOOL_UNAVAILABLE_MESSAGE,
     USER_FACING,
     Block,
+    Mask,
     RestrictTools,
 )
 from django_ai_sdk.oversight.types import Outcome, Stage, worst_outcome
@@ -85,7 +86,7 @@ class TurnNotices:
             notice["message"] = message
         if finished is not None and finished.changed:
             notice["replace"] = finished.text
-        masked = any(a.kind == "mask" for m in acted for a in m.acted)
+        masked = any(isinstance(a, Mask) for m in acted for a in m.acted)
         if stage is Stage.GATE and masked and not blocked:
             notice["input"] = self.guard.context.input
         if detail:
