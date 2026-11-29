@@ -254,8 +254,6 @@ class Lens:
     needs_grounding: bool = False
     judges_tool_results: bool = True
     reads_question: bool = True
-    # The v1 schema title of the three SDK lenses whose name does not give it.
-    _answer_title: str = ""
     # The constructor and its arguments, so a change builds the lens again.
     _preset: tuple[str, dict[str, Any]] | None = None
 
@@ -355,7 +353,6 @@ class Lens:
             {},
             {"name": name, "label": label, "question": question, "answer": answer}
             | {"subject": subject, "judges": judges, **fields},
-            _answer_title="RefusalLensAnswer",
         )
 
     @staticmethod
@@ -490,9 +487,9 @@ class Lens:
         )
 
     def answer_title(self) -> str:
-        """The lens name in CamelCase plus Answer, unless the lens keeps its v1 title."""
+        """The lens name in CamelCase plus Answer."""
         words = re.split(r"[^0-9A-Za-z]+", self.name)
-        return self._answer_title or "".join(w[:1].upper() + w[1:] for w in words) + "Answer"
+        return "".join(w[:1].upper() + w[1:] for w in words) + "Answer"
 
     def answer_model(self) -> type[BaseModel]:
         return create_model(

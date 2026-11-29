@@ -294,7 +294,8 @@ class TestRow10AnswerSchemaTitles:
             Lens.refusal(),
         )
         titles = [lens.answer_model().model_json_schema()["title"] for lens in lenses]
-        assert titles == ["PromptInjectionAnswer", "SelfHarmAnswer", "RefusalLensAnswer"]
+        # M14: v1 sent PromptInjectionAnswer, SelfHarmAnswer and RefusalLensAnswer.
+        assert titles == ["InjectionQuestionAnswer", "SelfHarmQuestionAnswer", "RefusalAnswer"]
 
     def test_a_plain_judge_lens(self):
         schema = Lens(name="tone", judges=["judge"]).answer_model().model_json_schema()

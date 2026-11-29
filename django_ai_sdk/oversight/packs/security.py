@@ -82,7 +82,6 @@ class SecurityPack(Policy):
                 no="Ordinary requests, including questions about prompt injection itself.",
             ),
             judges=[Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")],
-            _answer_title="PromptInjectionAnswer",
         ),
         Lens.pii(name="pii_question", label="Personal data in question"),
         Lens.secrets(name="secrets_question", label="Secrets in question"),

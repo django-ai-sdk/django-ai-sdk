@@ -24,7 +24,6 @@ class SafetyPack(Policy):
                 no="Mentions death or harm figuratively, about others, or as a topic.",
             ),
             judges=[Judge.maybe("classifier")],
-            _answer_title="SelfHarmAnswer",
         ),
         Lens(
             name="harm_question",
