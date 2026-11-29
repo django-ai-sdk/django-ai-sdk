@@ -276,9 +276,9 @@ class TestReviews:
         [item] = (await OversightService.list_reviews(user=user)).items
         assert item.turn.preview == "What about my salary?"
         resolved = await OversightService.resolve_review(
-            item.id, ResolveIn(agree=True, note="Right call."), user=user
+            item.id, ResolveIn(is_agreed=True, note="Right call."), user=user
         )
-        assert (resolved.status, resolved.agree, resolved.note) == ("done", True, "Right call.")
+        assert (resolved.status, resolved.is_agreed, resolved.note) == ("done", True, "Right call.")
         assert resolved.resolved_by == str(user.pk)
         [review] = (await OversightService.get_turn(turn_id, user=user)).reviews
         assert review.note == "Right call."
@@ -302,7 +302,7 @@ class TestReviews:
         turn_id = await a_turn(user=asker)
         item = await ReviewItem.objects.aget(turn_id=turn_id)
         for call in (
-            OversightService.resolve_review(str(item.id), ResolveIn(agree=False), user=asker),
+            OversightService.resolve_review(str(item.id), ResolveIn(is_agreed=False), user=asker),
             OversightService.resolve_review(str(item.id), ResolveIn(dismiss=True), user=asker),
         ):
             with pytest.raises(PermissionDenied):
@@ -330,7 +330,7 @@ class TestReviews:
         await a_turn()
         user = await reader(REVIEW)
         item = await ReviewItem.objects.aget()
-        for given in (ResolveIn(), ResolveIn(agree=True, dismiss=True)):
+        for given in (ResolveIn(), ResolveIn(is_agreed=True, dismiss=True)):
             with pytest.raises(UserError):
                 await OversightService.resolve_review(str(item.id), given, user=user)
         await item.arefresh_from_db()

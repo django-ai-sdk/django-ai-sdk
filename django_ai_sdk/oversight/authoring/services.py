@@ -98,8 +98,8 @@ class AuthoringService(OversightAccess):
         return saved
 
     @classmethod
-    async def set_active(cls, name: str, active: bool, *, user: UserType) -> PolicyOut | None:
-        return await _change_policy(name, user, lambda row: setattr(row, "active", active))
+    async def set_active(cls, name: str, is_active: bool, *, user: UserType) -> PolicyOut | None:
+        return await _change_policy(name, user, lambda row: setattr(row, "is_active", is_active))
 
     @classmethod
     async def set_rule_mode(
@@ -140,7 +140,7 @@ class AuthoringService(OversightAccess):
             saved = await AuthoredPolicy.objects.filter(name=name).afirst()
             if saved is None:
                 raise UserError(f"No authored policy {name!r} to try: send a definition.")
-            definition = saved.definition()
+            definition = saved.get_definition()
         try:
             _, resolved = await sync_to_async(check_definition)(name, definition)
         except DefinitionError as exc:
@@ -151,7 +151,7 @@ class AuthoringService(OversightAccess):
         return TryOut(
             outcome=str(result.outcome),
             report_outcome=str(result.report_outcome),
-            ended_at=result.blocked_stage,
+            ended_stage=result.blocked_stage,
             stages=[
                 StageOut(
                     stage=str(stage.stage),
@@ -193,7 +193,7 @@ def _save_definition(
             mutate(row)
             load_authored_policies()
             try:
-                check_definition(name, row.definition())
+                check_definition(name, row.get_definition())
             except DefinitionError as exc:
                 raise UserError(f"This policy cannot be saved: {exc}") from None
             row.updated_by_id = reader_id(user)
@@ -247,8 +247,8 @@ def _dependents(name: str) -> list[str]:
 def _policy_out(row: AuthoredPolicy) -> PolicyOut:
     return PolicyOut(
         name=row.name,
-        **row.definition(),
-        active=row.active,
+        **row.get_definition(),
+        is_active=row.is_active,
         loaded=loaded_policies.loaded.get(row.name) == row.updated_at
         and is_authored(find_policy_class(row.name)),
         error=loaded_policies.broken.get(row.name, ""),

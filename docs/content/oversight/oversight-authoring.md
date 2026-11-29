@@ -45,7 +45,7 @@ With the app installed, `get_oversight_router()` also serves its routes, next to
 | `GET /oversight/authoring/policies/` | | `VIEW_OVERSIGHT_AUTHORING` |
 | `GET /oversight/authoring/policies/{name}/` | | `VIEW_OVERSIGHT_AUTHORING` |
 | `PUT /oversight/authoring/policies/{name}/` | a definition | `AUTHOR_OVERSIGHT` |
-| `PATCH /oversight/authoring/policies/{name}/` | `{"active": false}` | `AUTHOR_OVERSIGHT` |
+| `PATCH /oversight/authoring/policies/{name}/` | `{"is_active": false}` | `AUTHOR_OVERSIGHT` |
 | `PATCH /oversight/authoring/policies/{name}/rules/{rule}/` | `{"mode": "off" \| "report" \| "enforce"}` | `AUTHOR_OVERSIGHT` |
 | `PATCH /oversight/authoring/policies/{name}/lenses/{lens}/` | `{"enabled": false}` | `AUTHOR_OVERSIGHT` |
 | `DELETE /oversight/authoring/policies/{name}/` | | `AUTHOR_OVERSIGHT` |
@@ -140,7 +140,7 @@ Toggles change only what the policy itself declares:
 
 - **a rule of its own** gets a mode: `off`, `report` or `enforce`;
 - **a lens of its own** is turned off (`enabled: false`) or on;
-- **the whole policy** is turned off (`active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that names it then runs under its parents alone.
+- **the whole policy** is turned off (`is_active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that names it then runs under its parents alone.
 
 Toggling a rule or lens it inherits returns 400. Each toggle is checked like a save, and applies like one. A save or toggle locks the row, so concurrent changes apply one after the other.
 
@@ -152,7 +152,7 @@ Deleting the policy is different from turning it off. Its name is gone, so turns
 
 ## The record
 
-An `AuthoredPolicy` row per policy holds its definition, whether it is `active`, and who changed it last and when (`updated_by_id`, `updated_at`). There is no history of earlier definitions and no reason per change.
+An `AuthoredPolicy` row per policy holds its definition, whether it is on (`is_active`), and who changed it last and when (`updated_by_id`, `updated_at`). There is no history of earlier definitions and no reason per change.
 
 ## When a change applies
 

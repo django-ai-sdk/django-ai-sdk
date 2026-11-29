@@ -31,7 +31,7 @@ class PolicyIn(BaseModel):
 class ActiveIn(BaseModel):
     """Turn the policy's own lenses and rules on or off. Its parents always run."""
 
-    active: bool
+    is_active: bool
 
 
 class RuleModeIn(BaseModel):
@@ -61,7 +61,7 @@ class PolicyOut(PolicyIn):
     model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
 
     name: str
-    active: bool
+    is_active: bool
     loaded: bool
     error: str = ""
     updated_by: str = ""
@@ -81,7 +81,7 @@ class StageOut(BaseModel):
 class TryOut(BaseModel):
     outcome: str
     report_outcome: str
-    ended_at: str
+    ended_stage: str
     stages: list[StageOut]
 
 

@@ -25,13 +25,13 @@ class TestRoutes:
         assert saved.json()["loaded"] is True
         assert set(saved.json()) == {
             *AuthoredPolicy.DEFINITION_FIELDS,
-            *("name", "active", "loaded", "error", "updated_by", "updated_at"),
+            *("name", "is_active", "loaded", "error", "updated_by", "updated_at"),
         }
 
         listed = await client.get(f"{BASE}/policies/")
         assert [p["name"] for p in listed.json()] == ["refunds"]
         detail = await client.get(f"{BASE}/policies/refunds/")
-        assert detail.json()["active"] is True
+        assert detail.json()["is_active"] is True
 
         mode = await client.patch(
             f"{BASE}/policies/refunds/rules/no_refunds/",
@@ -41,9 +41,9 @@ class TestRoutes:
         assert mode.status_code == 200, mode.content
         assert mode.json()["rules"][0]["mode"] == "report"
         off = await client.patch(
-            f"{BASE}/policies/refunds/", {"active": False}, content_type="application/json"
+            f"{BASE}/policies/refunds/", {"is_active": False}, content_type="application/json"
         )
-        assert off.status_code == 200 and off.json()["active"] is False
+        assert off.status_code == 200 and off.json()["is_active"] is False
         inherited = await client.patch(
             f"{BASE}/policies/refunds/rules/block_x/",
             {"mode": "off"},
@@ -56,7 +56,7 @@ class TestRoutes:
             content_type="application/json",
         )
         await client.patch(
-            f"{BASE}/policies/refunds/", {"active": True}, content_type="application/json"
+            f"{BASE}/policies/refunds/", {"is_active": True}, content_type="application/json"
         )
 
         tried = await client.post(
@@ -159,7 +159,7 @@ class TestRoutes:
             ("get", "/policies/", None),
             ("put", "/policies/refunds/", refunds()),
             ("post", "/policies/refunds/try/", {"question": "hi"}),
-            ("patch", "/policies/refunds/", {"active": False}),
+            ("patch", "/policies/refunds/", {"is_active": False}),
             ("patch", "/policies/refunds/rules/no_refunds/", {"mode": "off"}),
             ("patch", "/policies/refunds/lenses/refund/", {"enabled": False}),
             ("delete", "/policies/refunds/", None),

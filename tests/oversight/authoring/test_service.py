@@ -56,7 +56,7 @@ class TestWhoMayAuthor:
 class TestSaving:
     async def test_a_saved_policy_runs_like_code(self):
         out = await save()
-        assert (out.active, out.loaded, out.error) == (True, True, "")
+        assert (out.is_active, out.loaded, out.error) == (True, True, "")
         refused = await gate("refunds", "I want a refund")
         assert refused.blocked and refused.message == "Refunds go through support."
         assert (await gate("refunds", "a xylophone")).blocked
@@ -194,7 +194,7 @@ class TestToggling:
     async def test_a_policy_turned_off_still_runs_what_it_extends(self):
         await save()
         out = await AuthoringService.set_active("refunds", False, user=await author())
-        assert out is not None and not out.active and out.loaded
+        assert out is not None and not out.is_active and out.loaded
         assert not (await gate("refunds", "I want a refund")).blocked
         assert (await gate("refunds", "a xylophone")).blocked
         await AuthoringService.set_active("refunds", True, user=await author())
@@ -324,7 +324,7 @@ class TestTrying:
         out = await AuthoringService.try_policy(
             "refunds", TryIn(definition=draft, question="I want a refund"), user=await author()
         )
-        assert out.outcome == "blocked" and out.ended_at == "gate"
+        assert out.outcome == "blocked" and out.ended_stage == "gate"
         assert "no_refunds" in out.stages[0].rules
         assert not await AuthoredPolicy.objects.aexists()
         assert find_policy_class("refunds") is None
@@ -495,7 +495,7 @@ class TestWritesRacingOnPostgres:
                 lambda: async_to_sync(AuthoringService.set_active)("refunds", False, user=user),
             )
             row = AuthoredPolicy.objects.get(name="refunds")
-            assert (row.label, row.active) == (label, False)
+            assert (row.label, row.is_active) == (label, False)
             row.delete()
 
 

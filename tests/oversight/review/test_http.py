@@ -61,7 +61,7 @@ async def test_a_reviewer_of_their_own_turn_is_refused():
     client = await client_for(asker)
     response = await client.post(
         f"/api/oversight/reviews/{item.id}/",
-        {"agree": False},
+        {"is_agreed": False},
         content_type="application/json",
     )
     assert response.status_code == 403
@@ -96,7 +96,7 @@ async def test_resolving_twice_is_a_conflict():
     client = await client_for(await reader(REVIEW))
     [item] = (await client.get("/api/oversight/reviews/")).json()["items"]
     url = f"/api/oversight/reviews/{item['id']}/"
-    body = {"agree": False, "note": "Not HR."}
+    body = {"is_agreed": False, "note": "Not HR."}
     first = await client.post(url, body, content_type="application/json")
     assert first.status_code == 200, first.content
     assert first.json()["status"] == "done"

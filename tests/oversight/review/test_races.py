@@ -34,7 +34,7 @@ class TestReviewRacesOnPostgres:
             def resolve(user: Any) -> Any:
                 try:
                     return async_to_sync(OversightService.resolve_review)(
-                        str(item.id), ResolveIn(agree=True), user=user
+                        str(item.id), ResolveIn(is_agreed=True), user=user
                     )
                 except ConflictError:
                     return None

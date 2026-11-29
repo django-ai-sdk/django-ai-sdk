@@ -44,7 +44,7 @@ async def save_oversight_authored_policy(request: HttpRequest, name: str, payloa
 async def toggle_oversight_authored_policy(
     request: HttpRequest, name: str, payload: ActiveIn
 ) -> Any:
-    policy = await AuthoringService.set_active(name, payload.active, user=request.user)
+    policy = await AuthoringService.set_active(name, payload.is_active, user=request.user)
     return found(policy, "Policy")
 
 

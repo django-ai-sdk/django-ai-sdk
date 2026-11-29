@@ -53,8 +53,8 @@ def load_authored_policies(seen: LoadedPolicies = loaded_policies) -> None:
 
 def _register(seen: LoadedPolicies, row: AuthoredPolicy) -> None:
     name = row.name
-    definition = row.definition()
-    if not row.active:
+    definition = row.get_definition()
+    if not row.is_active:
         definition |= {"lenses": [], "rules": []}
     try:
         cls, _ = check_definition(name, definition)

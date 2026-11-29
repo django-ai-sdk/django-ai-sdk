@@ -206,8 +206,8 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem
 
         await cls.has_perms(user, REVIEW)
-        if verdict.dismiss == (verdict.agree is not None):
-            raise UserError("Say whether the rule was right (agree), or dismiss the item.")
+        if verdict.dismiss == (verdict.is_agreed is not None):
+            raise UserError("Say whether the rule was right (is_agreed), or dismiss the item.")
         scoped = await cls.scoped(user, REVIEW, ReviewItem.objects.select_related("turn"))
         pk = as_uuid(item_id)
         item = await scoped.filter(pk=pk).afirst() if pk else None
@@ -220,7 +220,7 @@ class OversightService(OversightAccess):
             "status": ReviewItem.Status.DISMISSED if verdict.dismiss else ReviewItem.Status.DONE,
             "resolved_at": timezone.now(),
             "resolved_by_id": me,
-            "agree": verdict.agree,
+            "is_agreed": verdict.is_agreed,
             "note": verdict.note,
         }
         closed = await sync_to_async(_close_review)(item.pk, item.turn_id, closed)
@@ -511,7 +511,7 @@ def _review_out(item: Any, row: TurnOut | None = None, *, shown: bool) -> Review
         created_at=item.created_at,
         resolved_at=item.resolved_at,
         resolved_by=item.resolved_by_id,
-        agree=item.agree,
+        is_agreed=item.is_agreed,
         note=item.note if shown else "",
         turn=row,
     )

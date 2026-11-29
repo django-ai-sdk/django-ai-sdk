@@ -433,7 +433,7 @@ class TestForgettingRacesAClose:
 
         def resolve() -> None:
             forgot.wait(5)
-            verdict = ResolveIn(agree=True, note="Jan said so")
+            verdict = ResolveIn(is_agreed=True, note="Jan said so")
             async_to_sync(OversightService.resolve_review)(str(item.id), verdict, user=user)
 
         race(forget, resolve)

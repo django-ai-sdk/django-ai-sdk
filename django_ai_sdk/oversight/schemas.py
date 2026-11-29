@@ -107,7 +107,7 @@ class ReviewOut(BaseModel):
     created_at: datetime
     resolved_at: datetime | None = None
     resolved_by: str = ""
-    agree: bool | None = None
+    is_agreed: bool | None = None
     note: str = ""
     turn: TurnOut | None = None
 
@@ -134,9 +134,9 @@ class Page[T](BaseModel):
 
 
 class ResolveIn(BaseModel):
-    """Close a review item: say whether the rule was right (`agree`), or `dismiss` it."""
+    """Close a review item: say whether the rule was right (`is_agreed`), or `dismiss` it."""
 
-    agree: bool | None = None
+    is_agreed: bool | None = None
     note: str = Field("", max_length=5_000)
     dismiss: bool = False
 

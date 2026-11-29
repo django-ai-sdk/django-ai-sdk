@@ -134,7 +134,7 @@ from django_ai_sdk.contrib.ninja import get_oversight_router
 api.add_router("/", get_oversight_router())
 ```
 
-`GET /oversight/reviews/` lists what waits, and `POST /oversight/reviews/{id}/` with `{"agree": false, "note": "Not HR."}` says whether the rule was right (or `{"dismiss": true}`). Reading a turn's content takes a permission of its own.
+`GET /oversight/reviews/` lists what waits, and `POST /oversight/reviews/{id}/` with `{"is_agreed": false, "note": "Not HR."}` says whether the rule was right (or `{"dismiss": true}`). Reading a turn's content takes a permission of its own.
 
 ### Add a model judge
 
@@ -189,7 +189,7 @@ Each switch has its own scope:
 | `Rule(mode=...)`, `Pack.rule(name, mode=...)` | One rule | `off` never matches, acts or records. `report` records what the rule would have done. `enforce` acts. |
 | `Lens(enabled=False)` | One lens | The lens is never asked and reads as missing. |
 | `Lens(sample=0.25)` | One lens, at reflect | The share of turns reflect judges. Inline stages always judge. |
-| An authored policy's `active`, its rules' `mode` and its lenses' `enabled` | One authored policy | Switched at runtime with `PATCH` ([Runtime authoring](oversight-authoring.md#turning-things-on-and-off)). |
+| An authored policy's `is_active`, its rules' `mode` and its lenses' `enabled` | One authored policy | Switched at runtime with `PATCH` ([Runtime authoring](oversight-authoring.md#turning-things-on-and-off)). |
 
 ## Attaching a policy to an agent
 
