@@ -15,8 +15,8 @@ from django_ai_sdk.oversight.conf import (
     deadline_ms,
     setting,
 )
-from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, alias_defined, build_judges
-from django_ai_sdk.oversight.lenses import JudgeLens, Lens
+from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, build_judges, judge_defined
+from django_ai_sdk.oversight.lenses import CheckLens, JudgeLens, Lens
 from django_ai_sdk.oversight.rules import Mask, Rule
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage, Subject
 
@@ -257,17 +257,24 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
     dead: set[str] = set()
     optional: set[str] = set()
     for lens in resolved.lenses.values():
-        if not isinstance(lens, JudgeLens):
-            continue
+        named = (
+            lens.judges
+            if isinstance(lens, JudgeLens)
+            else lens.validators
+            if isinstance(lens, CheckLens)
+            else []
+        )
         messages.extend(
             Error(
-                f"Lens {lens.name!r} in policy {name!r} names judge alias {alias!r}, "
-                "which AI_SDK_OVERSIGHT['JUDGES'] does not define",
+                f"Lens {lens.name!r} in policy {name!r} names judge {judge!r}, which neither "
+                "register_judge nor AI_SDK_OVERSIGHT['JUDGES'] defines",
                 id=f"{PREFIX}.E004",
             )
-            for alias in lens.judges
-            if isinstance(alias, str) and not alias_defined(alias)
+            for judge in named
+            if isinstance(judge, str) and not judge_defined(judge)
         )
+        if not isinstance(lens, JudgeLens):
+            continue
         if lens.enabled and not any(
             _can_answer(judge, lens) for judge in built_judges(resolved, lens)
         ):

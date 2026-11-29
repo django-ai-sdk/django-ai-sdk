@@ -7,7 +7,7 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 
 from django_ai_sdk.oversight.authoring.apps import authoring_setting
-from django_ai_sdk.oversight.judges.base import alias_defined
+from django_ai_sdk.oversight.judges.base import judge_defined
 from django_ai_sdk.oversight.lenses import OPTIONS, Lens, lens_from_dict
 from django_ai_sdk.oversight.policy import (
     Policy,
@@ -65,8 +65,10 @@ def is_authored(cls: type[Policy] | None) -> bool:
 
 def _judge_spec(spec: Any) -> Any:
     if isinstance(spec, str):
-        if not alias_defined(spec):
-            raise ValueError(f"no judge alias {spec!r} in AI_SDK_OVERSIGHT['JUDGES']")
+        if not judge_defined(spec):
+            raise ValueError(
+                f"no judge {spec!r}: not registered and not in AI_SDK_OVERSIGHT['JUDGES']"
+            )
         return spec
     if isinstance(spec, dict) and "alias" in spec:
         return dict(spec)

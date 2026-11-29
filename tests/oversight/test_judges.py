@@ -9,8 +9,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
-from django_ai_sdk.oversight import Block, Choice, Entities, JudgeLens, L, Maybe, PatternJudge, Rule, Score
+from django_ai_sdk.oversight import (
+    Block,
+    Choice,
+    Entities,
+    JudgeLens,
+    L,
+    Maybe,
+    PatternJudge,
+    Rule,
+    Score,
+    register_judge,
+)
 from django_ai_sdk.oversight.guard.judging import answer_lens, answer_lenses, should_retry
 from django_ai_sdk.oversight import TypeSafe
 from django_ai_sdk.oversight.judges.base import (
@@ -354,16 +366,44 @@ class TestAliases:
             }
         }
     )
-    def test_aliases_resolve_through_aliases(self):
-        judge = build_judge("fast")
+    def test_a_judges_value_names_no_other_key(self):
+        judge = build_judge("cheap")
         assert isinstance(judge, PatternJudge)
-        assert judge.name == "fast"
+        assert judge.name == "cheap"
+        with pytest.raises(ImproperlyConfigured, match="not a dict"):
+            build_judge("fast")  # alias-to-alias goes (C29)
 
     def test_a_shared_instance_is_not_renamed(self):
         shared = PatternJudge(["x"])
-        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"a": shared, "b": shared}}):
-            a, b = build_judge("a"), build_judge("b")
+        register_judge("a", shared)
+        register_judge("b", shared, timeout=0.5)
+        a, b = build_judge("a"), build_judge("b")
         assert (a.name, b.name, shared.name) == ("a", "b", "patterns")
+        assert (a.timeout, b.timeout, shared.timeout) == (shared.timeout, 0.5, shared.timeout)
+
+    def test_a_judge_instance_in_judges_is_refused(self):
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"a": PatternJudge(["x"])}}):
+            with pytest.raises(ImproperlyConfigured, match="register_judge"):
+                build_judge("a")
+
+    def test_an_unknown_name_says_where_names_come_from(self):
+        with pytest.raises(ImproperlyConfigured, match="register_judge or add it to"):
+            build_judge("nobody")
+
+    def test_a_registered_name_wins_over_judges(self):
+        register_judge("both", PatternJudge(["x"]))
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"both": {"class": "TypeSafe"}}}):
+            assert isinstance(build_judge("both"), PatternJudge)
+
+    def test_register_judge_refuses_a_class(self):
+        with pytest.raises(ImproperlyConfigured, match="not a Judge or a function"):
+            register_judge("cls", PatternJudge)
+
+    @override_settings(AI_SDK_OVERSIGHT={"JUDGES": {}})
+    def test_maybe_reads_both_pools(self):
+        register_judge("own", lambda text, context: False)
+        lens = JudgeLens(name="f", question="?", judges=[Maybe("own"), Maybe("nobody")])
+        assert lens.usable_judges() == ["own"]
 
     def test_optional_aliases_drop_out_when_undefined(self):
         lens = JudgeLens(name="f", question="?", judges=[PatternJudge(["x"]), Maybe("judge")])
@@ -375,6 +415,65 @@ class TestAliases:
     def test_optional_aliases_stay_when_defined(self):
         lens = JudgeLens(name="f", question="?", judges=[PatternJudge(["x"]), Maybe("judge")])
         assert lens.usable_judges()[1] == "judge"
+
+
+class TestFunctionJudges:
+    flag = JudgeLens(name="f", question="?", judges=[])
+    score = JudgeLens(name="s", question="?", answer=Score, judges=[])
+
+    async def ask(self, function, lens=None, text="hello"):
+        return await ask_judge(function, lens or self.flag, turn_context(text))
+
+    async def test_false_and_none_are_no_on_a_flag_lens(self):
+        for result in (False, None):
+            found = await self.ask(lambda text, context, result=result: result)
+            assert (found.value, found.error, found.answerer) == (False, "", "check")
+
+    async def test_true_a_value_or_an_answer_is_the_answer(self):
+        assert (await self.ask(lambda text, context: True)).value is True
+        assert (await self.ask(lambda text, context: 0.5, self.score)).value == 0.5
+        reasoned = await self.ask(lambda text, context: Answer(value=True, rationale="why"))
+        assert (reasoned.value, reasoned.rationale, reasoned.confidence) == (True, "why", 1.0)
+
+    async def test_none_on_another_answer_type_is_no_verdict(self):
+        assert (await self.ask(lambda text, context: None, self.score)).error == NO_VERDICT
+
+    async def test_it_reads_the_lens_subject_and_the_turn(self):
+        seen = []
+
+        async def reads(text, context):
+            seen.append((text, context.input))
+            return False
+
+        await self.ask(reads, text="question")
+        assert seen == [("question", "question")]
+
+    async def test_raising_is_an_error_for_that_judge(self):
+        def broken(text, context):
+            raise ValueError("boom")
+
+        found = await self.ask(broken)
+        assert (found.value, found.error, found.answerer) == (None, "ValueError", "check")
+
+    async def test_a_registered_function_takes_its_timeout(self):
+        def lookup(text, context):
+            return True
+
+        register_judge("lookup", lookup, timeout=5.0)
+        judge = build_judge("lookup")
+        assert (judge.timeout, judge.display_name) == (5.0, "check")
+        assert (await self.ask("lookup")).value is True
+
+    async def test_it_is_final_in_a_chain(self):
+        lens = JudgeLens(
+            name="f", question="?", judges=[lambda text, context: None, Says(lambda *_: pytest.fail("asked"))]
+        )
+        found = await answer_lens(lens, turn_context("x"), Stage.GATE)
+        assert (found.value, found.answerer) == (False, "check")
+
+    def test_a_class_is_not_a_function_judge(self):
+        with pytest.raises(ImproperlyConfigured):
+            build_judge(PatternJudge)
 
 
 class TestJudgePrompt:

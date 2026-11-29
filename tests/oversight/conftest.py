@@ -23,6 +23,14 @@ def _fresh_resolutions():
     invalidate_policy()
 
 
+@pytest.fixture(autouse=True)
+def _own_judge_names():
+    from django_ai_sdk.oversight.judges import base
+
+    with patch.dict(base._registered):
+        yield
+
+
 @pytest.fixture
 def no_reflect_queue():
     with patch("django_ai_sdk.oversight.tasks.enqueue_reflect"):

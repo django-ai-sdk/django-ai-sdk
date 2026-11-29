@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from django.core.checks import WARNING
+from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
     Alert,
@@ -37,7 +38,7 @@ from django_ai_sdk.oversight import (
     Violation,
     build_policy,
     register_policy,
-    register_validator,
+    register_judge,
 )
 from django_ai_sdk.oversight.judges.base import Judge, ask_judge, build_judge
 from django_ai_sdk.oversight.models import RuleMatch, Turn
@@ -593,12 +594,18 @@ class TestRow31UnknownJudgeNames:
         ids = [message.id for message in lens_checks(name, build_policy(name))]
         assert "ai_sdk.oversight.E004" in ids
 
-    def test_an_unknown_validator_breaks_the_policy_at_registration(self):
+    async def test_an_unknown_validator_is_e004_and_errors_only_its_lens(self):
+        from django_ai_sdk.oversight.checks import lens_checks
         from django_ai_sdk.oversight.registry import get_invalid_policies, get_policy_class
 
-        name = policy("pin-r31-validator", [flag(validators=["pin_no_such_validator"])], [])
-        assert get_policy_class(name) is None  # changes in v2: decision 11
-        assert "pin_no_such_validator" in get_invalid_policies()[name]  # changes in v2: decision 11
+        lens = flag(validators=["pin_no_such_validator"])
+        name = policy("pin-r31-validator", [lens], [])
+        assert get_policy_class(name) is not None  # changed in v2: decision 11
+        assert name not in get_invalid_policies()  # changed in v2: decision 11
+        ids = [message.id for message in lens_checks(name, build_policy(name))]
+        assert "ai_sdk.oversight.E004" in ids  # changed in v2: decision 11
+        answer = await lens_answer(lens, TurnContext(input="x"))
+        assert answer.error == "ImproperlyConfigured"  # changed in v2: decision 11
 
 
 class TestRow32JudgeNamesInRecords:
@@ -630,13 +637,13 @@ class TestRow33JudgesValueForms:
         judges = {
             "short": {"class": "LLMJudge", "model": "m", "timeout": 3.0},
             "dotted": {"class": "django_ai_sdk.oversight.judges.llm.LLMJudge", "model": "m", "timeout": 3.0},
-            "instance": LLMJudge("m", timeout=3.0),
-            "other": "short",
+            "other": {"class": "LLMJudge", "model": "m", "timeout": 3.0},  # was "short" in v1
             "named": {"class": "PatternJudge", "keywords": ["x"], "name": "kw"},
             "safe": {"class": "TypeSafe"},
         }
+        register_judge("instance", LLMJudge("m", timeout=3.0))  # was a JUDGES value in v1
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
-            built = {key: build_judge(key) for key in judges}
+            built = {key: build_judge(key) for key in [*judges, "instance"]}
         assert {key: (type(j), j.name, j.timeout) for key, j in built.items()} == {
             "short": (LLMJudge, "short", 3.0),
             "dotted": (LLMJudge, "dotted", 3.0),
@@ -646,6 +653,13 @@ class TestRow33JudgesValueForms:
             "safe": (TypeSafe, "safe", 20.0),
         }
         assert {built[key].model for key in ("short", "dotted", "instance", "other")} == {"m"}
+
+    def test_a_judges_value_is_a_dict(self):
+        judges = {"short": {"class": "LLMJudge", "model": "m"}, "other": "short", "instance": LLMJudge("m")}
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
+            for key in ("other", "instance"):  # changed in v2: C29
+                with pytest.raises(ImproperlyConfigured, match="not a dict"):
+                    build_judge(key)
 
 
 class TestRow34AlertMergedIntoNotify:

@@ -15,9 +15,9 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 | For | Names |
 | --- | --- |
 | Policies | `Policy`, `LensPack`, `RulePack`, `register_policy`, `unregister_policy`, `add_policy_loader`, `invalidate_policy`, `build_policy` (a policy resolved with its parents and settings, or a draft class with `policy_class=`), `ResolvedPolicy`, `Capture`, `Mode`, `Severity`, `Stage`, `Subject`, `Outcome` |
-| Lenses | `Lens`, `JudgeLens`, `PatternLens`, `CheckLens`, `PIILens`, `SecretsLens`, `RefusalLens`, `LengthLens`, `LanguageLens`, `EmptyRetrievalLens`, `ToolErrorsLens`, `Flag`, `Choice`, `Score`, `Entities`, `Violation`, `register_validator`, `register_pii_kind`, `Answer`, `TextSpan` (a span of an `Entities` answer), `TurnContext` |
+| Lenses | `Lens`, `JudgeLens`, `PatternLens`, `CheckLens`, `PIILens`, `SecretsLens`, `RefusalLens`, `LengthLens`, `LanguageLens`, `EmptyRetrievalLens`, `ToolErrorsLens`, `Flag`, `Choice`, `Score`, `Entities`, `Violation`, `register_pii_kind`, `Answer`, `TextSpan` (a span of an `Entities` answer), `TurnContext` |
 | Rules | `Rule`, `L`, `Block`, `Mask`, `RestrictTools`, `Queue`, `Alert`, `Notify` |
-| Judges | `Judge`, `Classifier`, `certainty`, `PatternJudge`, `LLMJudge`, `LocalClassifier`, `load_local_classifier`, `TypeSafe`, `Maybe` (an alias a lens skips while `JUDGES` does not define it) |
+| Judges | `Judge`, `Classifier`, `certainty`, `PatternJudge`, `LLMJudge`, `LocalClassifier`, `load_local_classifier`, `TypeSafe`, `Maybe` (a judge name a lens skips while nothing defines it), `register_judge` (names a `Judge` or a function `(text, context)`, so a lens or JSON can name it) |
 | Packs | `SecurityPack` (`PromptInjection`, `Exfiltration`), `SafetyPack` (`SelfHarm`, `HarmQuestion`, `HarmAnswer`), `QualityPack` (`ContextRelevance`, `Groundedness`, `TakenFrom`, `AnswerRelevance`, `Helpfulness`), `DefaultPolicy`, `INJECTION_PATTERNS`, `EXFILTRATION_PATTERNS` |
 | Patterns | `PII_PATTERNS`, `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask`, `mask_all`, `mask_secrets` |
 | Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync`, `apply_oversight` (a copy of an Agent with the hooks) |
@@ -59,7 +59,7 @@ Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error
 | `DEFAULT_POLICY` | `""` | The policy of agents whose `oversight` is `None`, and of runtime agents whose base class names none. Empty: they are unguarded. |
 | `CAPTURE` | `"masked"` | The most content the record keeps (`none`, `metadata`, `masked`, `full`); a policy may keep less, never more. |
 | `STREAM_MODE` | `"auto"` | `live` streams the answer as it is written; `auto` holds it until finish passed it only while an enforced rule may mask or withhold it there, decided per turn. A policy may set its own. |
-| `JUDGES` | `{}` | Named judges: `{"alias": {"class": ..., **kwargs}}`, a `Judge` instance, or the name of another alias. A class name without a dot is one of `django_ai_sdk.oversight.judges` (`"LLMJudge"`); otherwise it is a dotted path. |
+| `JUDGES` | `{}` | Named judges, as dicts only: `{"name": {"class": ..., **kwargs}}`. A `Judge` instance or a function is named with `register_judge` instead; both fill one pool of judge names. A class name without a dot is one of `django_ai_sdk.oversight.judges` (`"LLMJudge"`); otherwise it is a dotted path. |
 | `DEADLINE_MS` | `{"gate": 1000, "tool": 1000, "finish": 2000}` | Milliseconds each inline stage may add: the gate before the model starts, the tool stage before each tool call (and masking each tool result), finish once the answer is complete. `None`: no limit. Room for patterns, checks and a fast classifier; a model judge (`LLMJudge`) usually needs longer. A judge still running at the deadline is abandoned: the lens fails (`FAIL_MODE`), keeps the answer it has for the record, and reflect asks again later. |
 | `MAX_INPUT_CHARS` | `100000` | A longer question is blocked at the gate, unread. With history the server did not store (`gate_history`), the question and the history judged with it count together. `None`: no limit. |
 | `MAX_OTHER_TEXT_CHUNKS` | `10` | A tool result, source or earlier message longer than a lens's judge reads (its `TEXT_CHARS`) is judged in chunks that judge reads, at most this many; a longer text is too long, as without chunking (`FAIL_MODE`). |
@@ -122,8 +122,8 @@ Each kind adds its own:
 | Kind | Answers | Own attributes |
 | --- | --- | --- |
 | `PatternLens` | `Entities` only, with spans | `patterns` (label to regexes; a plain list labels hits with the lens's name), `keywords` (label to whole words), `verify` (label to a check a match must pass, such as a checksum), `flags` (`re.IGNORECASE`, for patterns and keywords). Each stretch of text gets one label, the first pattern's. What patterns find is a fact: hit and miss both have confidence `1`. |
-| `CheckLens` | `Flag` by default | `validators`: functions `fn(text)` or `fn(text, context)`, or names registered with `register_validator`; each raises `Violation(message)` to say yes, and the messages are the answer's reason. `check(text, context)` runs them; override it to answer another type, returning the value, an `Answer` (with a reason or confidence) or `None` to abstain. A sync `check` runs in a thread. `timeout` (`30` s). |
-| `JudgeLens` | `Flag` by default | `judges`: tried in order (instances, aliases, optional aliases such as `Maybe("judge")`, or `{"class": ..., **kwargs}`); `min_confidence` (`0.75`: an answer below it asks the next judge); `question` (asked verbatim); `guidance` (scale anchors, edge cases); `reads_question` (`True`: a tool-call lens also reads the question that led to the call). |
+| `CheckLens` | `Flag` by default | `validators`: functions `fn(text)` or `fn(text, context)`, or names registered with `register_judge`; each raises `Violation(message)` to say yes, and the messages are the answer's reason. `check(text, context)` runs them; override it to answer another type, returning the value, an `Answer` (with a reason or confidence) or `None` to abstain. A sync `check` runs in a thread. `timeout` (`30` s). |
+| `JudgeLens` | `Flag` by default | `judges`: tried in order (instances, judge names, optional names such as `Maybe("judge")`, `{"class": ..., **kwargs}`, or functions `(text, context)`: a function never abstains, so `False`, or `None` on a `Flag`, is no, and `True`, a value or an `Answer` is the answer); `min_confidence` (`0.75`: an answer below it asks the next judge); `question` (asked verbatim); `guidance` (scale anchors, edge cases); `reads_question` (`True`: a tool-call lens also reads the question that led to the call). |
 
 | Answer | Value | Options, on the lens |
 | --- | --- | --- |
@@ -453,7 +453,7 @@ A notifier's `send(event)` may raise. The error is logged and the turn goes on.
 | --- | --- |
 | `ai_sdk.oversight.E001` | A policy was not registered; the message says why (a lens without a name, a pattern lens without patterns, a check lens without validators, a judge lens without judges, an attribute its kind or answer type does not read, a duplicate lens or rule, a rule without `then`, a `Mask` over a lens that is not `Entities` or does not read the question or the answer, a `Choice` whose `default` is not a label, a lens at a stage that never reads its subject (the question at `tool` or `finish`, the answer at `gate` or `tool`, a tool call anywhere but `tool`), a `sample` or `min_confidence` outside 0 to 1). |
 | `ai_sdk.oversight.E002` | A policy does not resolve (an unknown parent, a cycle, a rule or `Mask` naming a lens the policy does not have, an inherited lens a rule cannot use). |
-| `ai_sdk.oversight.E004` | A judge lens names an alias `JUDGES` does not define (`Maybe` aliases excepted). |
+| `ai_sdk.oversight.E004` | A lens names a judge (or a check lens a validator) that neither `register_judge` nor `JUDGES` defines (`Maybe` names excepted). At run time only that lens errors. |
 | `ai_sdk.oversight.E005` | An alias cannot be built. |
 | `ai_sdk.oversight.E006` | `DEFAULT_POLICY` names an unknown policy. |
 | `ai_sdk.oversight.E007` | An enforced rule reads a lens no judge here can answer. |
@@ -463,6 +463,8 @@ A notifier's `send(event)` may raise. The error is logged and the turn goes on.
 | `ai_sdk.oversight.E011` | An agent class's `oversight` names no policy (set after the class was defined). |
 | `ai_sdk.oversight.E012` | `AI_SDK_OVERSIGHT` has an unknown key, or a value of the wrong kind; the message says what it accepts. |
 | `ai_sdk.oversight.E013` | Deploy error: an enforced gate or tool rule that blocks, masks or takes tools away reads a lens with an external judge (any judge with `external` set) whose timeout is longer than that stage's deadline. A slow answer fails the lens, and the rule blocks the turn or the tool call. |
+| `ai_sdk.oversight.E016` | Deploy error: a judge name is both registered with `register_judge` and defined in `JUDGES`. Lenses naming it get the registered one. |
+| `ai_sdk.oversight.E017` | Deploy error: a function judge, registered or in a lens's `judges`, does not take `(text, context)`, so asking it is an error. |
 | `ai_sdk.oversight.E014` | A `Notify(to=[...])` names a notifier `NOTIFIERS` does not have (checked when `NOTIFIERS` is set). |
 | `ai_sdk.oversight.W001` | Deploy check: `CAPTURE` is `"full"`, so content is kept unmasked. |
 | `ai_sdk.oversight.W005` | An alias's judge cannot run here, such as `TypeSafe` without `TYPESAFE_API_KEY` or `typesafe-sdk`. |
@@ -474,7 +476,7 @@ A notifier's `send(event)` may raise. The error is logged and the turn goes on.
 | `ai_sdk.oversight.W018` | An enforced rule that blocks or takes tools away reads a lens judged at the gate, tool stage or finish and one judged only at reflect. When the inline lens fails closed or leaves the rule undecided, the rule waits for reflect, where it can no longer block or take tools away. Judge those lenses inline too, or split the rule. |
 | `ai_sdk.oversight.W019` | An enforced rule masks the question with a gate lens, but also reads a lens judged after the gate. The rule waits for that lens, so the model reads the question unmasked. Split the rule: one that masks on the gate lenses, and one for the others. |
 
-`W001`, `W007` and `W014` are checked only while oversight is enabled. `W001`, `W007`, `E013` and `W014` are checked only by `manage.py check --deploy`, and `W007` only with `--database`.
+`W001`, `W007` and `W014` are checked only while oversight is enabled. `W001`, `W007`, `E013`, `W014`, `E016` and `E017` are checked only by `manage.py check --deploy`, and `W007` only with `--database`.
 
 The ids missing from this table (`E003`, `E008`, `W002`, `W003`, `W004`, `W006`, `W009`, `W010`, `W012`, `W013` and `W016`) are reserved. Earlier builds raised them, and an id never gets another meaning.
 

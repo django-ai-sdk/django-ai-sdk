@@ -18,7 +18,14 @@ from django_ai_sdk.oversight.conf import (
     is_retention,
     setting,
 )
-from django_ai_sdk.oversight.judges.base import Judge, build_judge
+from django_ai_sdk.oversight.judges.base import (
+    alias_table,
+    build_judge_setting,
+    is_function_judge,
+    registered_judges,
+    takes_text_and_context,
+)
+from django_ai_sdk.oversight.lenses import JudgeLens
 from django_ai_sdk.oversight.notifiers import configured_notifiers, is_notifier_config
 from django_ai_sdk.oversight.policy import (
     PREFIX,
@@ -59,7 +66,12 @@ def check_oversight(app_configs: Any = None, **kwargs: Any) -> list[Any]:
 def check_oversight_deploy(app_configs: Any = None, **kwargs: Any) -> list[Any]:
     if not isinstance(configured(), dict) or not is_enabled():
         return []
-    return [*capture_checks(), *deadline_checks(), *task_backend_checks()]
+    return [
+        *capture_checks(),
+        *deadline_checks(),
+        *task_backend_checks(),
+        *judge_pool_checks(),
+    ]
 
 
 def check_oversight_retention(
@@ -95,14 +107,13 @@ ACCEPTS: dict[str, tuple[Callable[[Any], bool], str]] = {
         lambda value: (
             isinstance(value, dict)
             and all(
-                isinstance(alias, str) and isinstance(spec, str | dict | Judge)
-                for alias, spec in value.items()
+                isinstance(name, str) and isinstance(spec, dict) for name, spec in value.items()
             )
         ),
         (
-            'a dict by alias of {"class": ..., **kwargs} dicts, Judge instances or another'
-            " alias's name, where \"class\" is a built-in judge's name or a dotted path, such as"
-            ' {"judge": {"class": "LLMJudge"}}'
+            'a dict by judge name of {"class": ..., **kwargs} dicts, where "class" is a built-in'
+            ' judge\'s name or a dotted path, such as {"judge": {"class": "LLMJudge"}};'
+            " register a Judge instance or a function with register_judge"
         ),
     ),
     "DEADLINE_MS": (
@@ -290,7 +301,7 @@ def judge_checks() -> list[Any]:
     messages: list[Any] = []
     for alias in setting("JUDGES") or {}:
         try:
-            judge = build_judge(alias)
+            judge = build_judge_setting(alias)
         except Exception as exc:
             messages.append(
                 Error(f"Judge alias {alias!r} cannot be built: {exc}", id=f"{PREFIX}.E005")
@@ -304,6 +315,48 @@ def judge_checks() -> list[Any]:
                 )
             )
     return messages
+
+
+def judge_pool_checks() -> list[Any]:
+    registered = registered_judges()
+    messages: list[Any] = [
+        Error(
+            f"Judge {name!r} is registered with register_judge and defined in "
+            "AI_SDK_OVERSIGHT['JUDGES']: lenses naming it get the registered one.",
+            hint="Give each judge one name, in one place.",
+            id=f"{PREFIX}.E016",
+        )
+        for name in sorted(set(registered) & set(alias_table()))
+    ]
+    functions: list[tuple[str, Any]] = [
+        (f"registered judge {name!r}", found)
+        for name, found in registered.items()
+        if is_function_judge(found)
+    ]
+    for name in sorted(get_policies()):
+        resolved = build_or_none(name)
+        lenses = resolved.lenses.values() if resolved is not None else ()
+        functions.extend(
+            (f"{function_name(spec)} on lens {lens.name!r} in policy {name!r}", spec)
+            for lens in lenses
+            if isinstance(lens, JudgeLens)
+            for spec in lens.judges
+            if is_function_judge(spec)
+        )
+    messages.extend(
+        Error(
+            f"Function judge {where} does not take (text, context): asking it is an error.",
+            hint="Give the function exactly two parameters, text and context.",
+            id=f"{PREFIX}.E017",
+        )
+        for where, function in functions
+        if not takes_text_and_context(function)
+    )
+    return messages
+
+
+def function_name(function: Any) -> str:
+    return str(getattr(function, "__qualname__", None) or repr(function))
 
 
 def default_policy_checks() -> list[Any]:

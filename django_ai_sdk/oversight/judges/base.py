@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import hashlib
+import inspect
 import json
 import os
 import time
@@ -20,7 +21,7 @@ from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable
 
     from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import TurnContext
@@ -208,6 +209,8 @@ def judge_label(spec: Any) -> str:
         return spec.label
     if isinstance(spec, dict):
         return str(spec.get("name") or spec.get("class") or "judge")
+    if is_function_judge(spec):
+        return FunctionJudge.name
     return str(spec)
 
 
@@ -263,37 +266,127 @@ def sampled(key: str, rate: float) -> bool:
     return int.from_bytes(digest[:8], "big") / 2**64 < rate
 
 
-def build_judge(spec: Judge | str | dict[str, Any]) -> Judge:
+JUDGES_PACKAGE = "django_ai_sdk.oversight.judges"
+
+
+class FunctionJudge(Judge):
+    """A function `(text, context)`. It never abstains: False, or None on a flag
+    lens, is no; True, a value or an Answer is the answer.
+    """
+
+    name = "check"
+
+    def __init__(self, function: Callable[..., Any], *, timeout: float | None = None) -> None:
+        super().__init__(timeout=timeout)
+        self.function = function
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
+        text = context.text(lens.subject)
+        if inspect.iscoroutinefunction(self.function):
+            result = await self.function(text, context)
+        else:
+            result = await asyncio.to_thread(self.function, text, context)
+        if inspect.isawaitable(result):
+            result = await result
+        if isinstance(result, Answer):
+            return result
+        if result is None and lens.answer.kind == "flag":
+            result = False
+        return Answer(value=result)
+
+
+def is_function_judge(spec: Any) -> bool:
+    return callable(spec) and not isinstance(spec, type | Judge)
+
+
+def takes_text_and_context(function: Callable[..., Any]) -> bool:
+    try:
+        signature = inspect.signature(function)
+    except (TypeError, ValueError):
+        return True
+    try:
+        signature.bind(None, None)
+    except TypeError:
+        return False
+    return True
+
+
+_registered: dict[str, tuple[Judge | Callable[..., Any], float | None]] = {}
+
+
+def register_judge(
+    name: str, judge: Judge | Callable[..., Any] | None = None, *, timeout: float | None = None
+) -> Any:
+    """Name a Judge, or a function `(text, context)`, so a lens or JSON can name it.
+
+    Pass the judge, or decorate a function. AI_SDK_OVERSIGHT['JUDGES'] fills the
+    same pool with deployment config; a name in both is check E016.
+    """
+
+    def register(found: Any) -> Any:
+        if not (isinstance(found, Judge) or is_function_judge(found)):
+            raise ImproperlyConfigured(
+                f"register_judge({name!r}): {found!r} is not a Judge or a function"
+            )
+        _registered[name] = (found, timeout)
+        return found
+
+    return register if judge is None else register(judge)
+
+
+def registered_judges() -> dict[str, Judge | Callable[..., Any]]:
+    return {name: found for name, (found, _) in _registered.items()}
+
+
+def build_judge(spec: Judge | str | dict[str, Any] | Callable[..., Any]) -> Judge:
     if isinstance(spec, Judge):
         return spec
     if isinstance(spec, str):
-        return _build_alias(spec, alias_table())
+        return _build_named(spec)
     if isinstance(spec, dict):
-        return build_configured(spec, Judge, "django_ai_sdk.oversight.judges")
-    raise ImproperlyConfigured(f"{spec!r} is not a judge, an alias or a config")
+        return build_configured(spec, Judge, JUDGES_PACKAGE)
+    if is_function_judge(spec):
+        return FunctionJudge(spec)
+    raise ImproperlyConfigured(f"{spec!r} is not a judge, a function, a judge name or a config")
 
 
 def alias_table() -> dict[str, Any]:
     return dict(setting("JUDGES"))
 
 
-def alias_defined(alias: str) -> bool:
-    return alias in alias_table()
+def judge_defined(name: str) -> bool:
+    return name in _registered or name in alias_table()
 
 
-def _build_alias(alias: str, aliases: Mapping[str, Any]) -> Judge:
-    target: Any = alias
-    seen: set[str] = set()
-    while isinstance(target, str):
-        if target in seen:
-            raise ImproperlyConfigured(f"Judge alias {target!r} names itself")
-        if target not in aliases:
-            raise ImproperlyConfigured(
-                f"No judge alias {target!r}; add it to AI_SDK_OVERSIGHT['JUDGES']"
-            )
-        seen.add(target)
-        target = aliases[target]
-    judge = copy.copy(target) if isinstance(target, Judge) else build_judge(target)
-    if not (isinstance(target, dict) and target.get("name")):
-        judge.name = alias
+def _build_named(name: str) -> Judge:
+    if name not in _registered:
+        return build_judge_setting(name)
+    found, timeout = _registered[name]
+    if isinstance(found, Judge):
+        judge = copy.copy(found)
+        judge.name = name
+    else:
+        judge = FunctionJudge(found)
+    if timeout is not None:
+        judge.timeout = timeout
+    return judge
+
+
+def build_judge_setting(name: str) -> Judge:
+    """The judge AI_SDK_OVERSIGHT['JUDGES'] configures under `name`, named after it."""
+    aliases = alias_table()
+    if name not in aliases:
+        raise ImproperlyConfigured(
+            f"No judge {name!r}; register it with register_judge or add it to "
+            "AI_SDK_OVERSIGHT['JUDGES']"
+        )
+    config = aliases[name]
+    if not isinstance(config, dict):
+        raise ImproperlyConfigured(
+            f"AI_SDK_OVERSIGHT['JUDGES'][{name!r}] is a {type(config).__name__}, not a dict; "
+            "register a Judge instance with register_judge"
+        )
+    judge = build_configured(config, Judge, JUDGES_PACKAGE)
+    if not config.get("name"):
+        judge.name = name
     return judge

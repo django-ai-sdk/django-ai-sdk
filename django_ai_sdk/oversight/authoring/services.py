@@ -25,8 +25,8 @@ from django_ai_sdk.oversight.authoring.schemas import (
     TryOut,
 )
 from django_ai_sdk.oversight.conf import setting as oversight_setting
-from django_ai_sdk.oversight.judges.base import alias_table
-from django_ai_sdk.oversight.lenses import ANSWER_TYPES, LENS_KINDS, get_validators
+from django_ai_sdk.oversight.judges.base import Judge, alias_table, registered_judges
+from django_ai_sdk.oversight.lenses import ANSWER_TYPES, LENS_KINDS
 from django_ai_sdk.oversight.permissions import OversightAccess, reader_id
 from django_ai_sdk.oversight.registry import get_policies, get_policy_class, run_policy_loaders
 from django_ai_sdk.oversight.rules import ACTION_KINDS, META_OPS, OPS
@@ -49,6 +49,8 @@ class AuthoringService(OversightAccess):
     async def catalog(cls, *, user: UserType) -> CatalogOut:
         await cls.has_perms(user, VIEW)
         await run_policy_loaders()
+        registered = registered_judges()
+        functions = {name for name, judge in registered.items() if not isinstance(judge, Judge)}
         return CatalogOut(
             lens_kinds=sorted(LENS_KINDS),
             answers=sorted(ANSWER_TYPES),
@@ -57,9 +59,9 @@ class AuthoringService(OversightAccess):
             operators=sorted({*OPS, *META_OPS}),
             stages=[str(s) for s in Stage],
             subjects=[str(s) for s in Subject],
-            aliases=sorted(alias_table()),
+            aliases=sorted({*alias_table(), *registered} - functions),
             inline={name: sorted(args) for name, args in sorted(INLINE_ARGS.items())},
-            validators=sorted(get_validators()),
+            validators=sorted(functions),
             policies=[
                 {"name": name, "label": policy.label or name, "origin": policy.origin}
                 for name, policy in sorted(get_policies().items())

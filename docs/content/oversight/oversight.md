@@ -420,7 +420,7 @@ A lens or rule declared on the policy replaces an inherited one of the same name
 A lens is declared by how it is answered, and the attributes it takes follow from that. An attribute that does not apply to its kind, or to its answer type, is an error when the policy is checked.
 
 ```python
-from django_ai_sdk.oversight import CheckLens, PatternLens, Subject, Violation, register_validator
+from django_ai_sdk.oversight import CheckLens, PatternLens, Subject, Violation, register_judge
 
 
 class OrderNumber(PatternLens):          # regexes and keywords find spans
@@ -428,8 +428,8 @@ class OrderNumber(PatternLens):          # regexes and keywords find spans
     patterns = {"order": [r"\bORD-\d{6}\b"]}
 
 
-@register_validator("even_amount")
-def even_amount(text):
+@register_judge("even_amount")
+def even_amount(text, context):
     if any(int(word) % 2 for word in text.split() if word.isdigit()):
         raise Violation("Odd amounts are not allowed.")
 
@@ -441,7 +441,7 @@ class EvenAmount(CheckLens):             # plain Python
 ```
 
 - A `PatternLens` answers `Entities`: which labels it found, with where (`spans`), so a `Mask` can mask them. `patterns` maps a label to regexes, `keywords` a label to whole words, `verify` a label to a check its matches must pass (a checksum). `L(name).is_true` means it found something. Built in: `PIILens` and `SecretsLens`.
-- A `CheckLens` answers with `check(text, context)`. By default that runs its `validators`, `fn(text)` or `fn(text, context)`, and answers a `Flag`: yes when one raises `Violation`, with its message as the reason. Override `check` to answer anything else, as `LengthLens`, `LanguageLens`, `EmptyRetrievalLens` and `ToolErrorsLens` do. `register_validator` names a validator, so a lens in JSON can use it.
+- A `CheckLens` answers with `check(text, context)`. By default that runs its `validators`, `fn(text)` or `fn(text, context)`, and answers a `Flag`: yes when one raises `Violation`, with its message as the reason. Override `check` to answer anything else, as `LengthLens`, `LanguageLens`, `EmptyRetrievalLens` and `ToolErrorsLens` do. `register_judge` names a validator, so a lens in JSON can use it.
 - A `JudgeLens` asks its `judges` ([below](#picking-the-judge)) and answers a `Flag` by default. Set `answer` to `Choice`, `Score` or `Entities` for another type. Only a judge lens has a `question`, `guidance` and `min_confidence`. Each answer option belongs to the type that reads it: `yes` and `no` to `Flag`, `labels`, `default` and `criteria` to `Choice`, `low`, `middle` and `high` to `Score`, `labels` and `per_source` to `Entities`. A lens's `subject` (what it reads) defaults to the question and its `stages` to where that subject is first there to judge: the question at `gate`, a tool call at `tool`, the answer and the sources at `finish`. Reflect reads all but tool calls. A lens at a stage that never reads its subject is refused (`ai_sdk.oversight.E001`).
 
 ### Start small
@@ -512,7 +512,7 @@ AI_SDK_OVERSIGHT = {
 A gate lens still running at the gate's deadline fails, and a failed lens counts as a match for the enforced rules that protect, so the turn is blocked. Patterns before a judge do not avoid this. A pattern miss is unsure (below the lens's `min_confidence`), so the judge is asked on every question the patterns let through, which is most of them. A slow judge then blocks ordinary questions. When a model judge or a classifier service answers a lens an enforced gate rule reads, give the judge a timeout within the gate's deadline (or raise `DEADLINE_MS["gate"]` to the judge's timeout), answer the lens with a `LocalClassifier`, or move the lens to reflect. The same holds for a tool-call lens against `DEADLINE_MS["tool"]`. `manage.py check --deploy` reports such a rule (`ai_sdk.oversight.E013`).
 :::
 
-A `"class"` without a dot is one of the SDK's judges. A dotted path names your own. An alias may also name another alias (`"fast": "judge"`). `LLMJudge` takes `llm=` (an SDK generator factory or its dotted path) to use another provider, such as `"django_ai_sdk.generators.anthropic_chat"`.
+A `"class"` without a dot is one of the SDK's judges. A dotted path names your own. Each value is a dict; a `Judge` instance is named with `register_judge` instead. `LLMJudge` takes `llm=` (an SDK generator factory or its dotted path) to use another provider, such as `"django_ai_sdk.generators.anthropic_chat"`.
 
 ### A model on your own server
 

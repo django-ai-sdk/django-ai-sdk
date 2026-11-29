@@ -18,6 +18,7 @@ from django_ai_sdk.oversight import (
     PIILens,
     Policy,
     Rule,
+    register_judge,
     register_policy,
 )
 from django_ai_sdk.oversight.rules import Block
@@ -77,6 +78,8 @@ class TestSettingsSchema:
             ("MAX_OTHER_TEXT_CHUNKS", None),
             ("RETENTION", {"content": 0}),
             ("JUDGES", ["judge"]),
+            ("JUDGES", {"judge": LLMJudge("m")}),
+            ("JUDGES", {"judge": {"class": "LLMJudge"}, "classifier": "judge"}),
             ("NOTIFIERS", "myapp.Slack"),
             ("NOTIFIERS", ["myapp.Slack"]),
             ("NOTIFIERS", [{"url": "https://example.test/hook"}]),
@@ -272,8 +275,9 @@ class TestChecks:
             [JudgeLens(name="risky", question="Risky?", judges=[Maybe("classifier")])],
             [Rule("r", when=L("risky").is_true, then=Block(), mode=ENFORCE)],
         )
+        register_judge("classifier", TypeSafe())
         with (
-            override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"classifier": TypeSafe()}}),
+            override_settings(AI_SDK_OVERSIGHT={}),
             patch.object(TypeSafe, "missing", return_value="no key"),
         ):
             found = lens_checks(name, build_policy(name))
@@ -413,10 +417,60 @@ class TestEachErrorIsRaised:
         found = [m.msg for m in errors_with("E005", JUDGES=judges)]
         assert len(found) == 1 and "'broken'" in found[0]
 
+    def test_a_validator_nobody_registered_is_e004(self, registry_snapshot: Any):
+        from django_ai_sdk.oversight import CheckLens
+
+        policy("fc-e004-check", [CheckLens(name="c", validators=["no_such_check"])], [])
+        found = [m.msg for m in errors_with("E004")]
+        assert any("'fc-e004-check'" in msg and "'no_such_check'" in msg for msg in found)
+
+    def test_a_registered_judge_satisfies_e004(self, registry_snapshot: Any):
+        register_judge("fc_own", lambda text, context: False)
+        policy("fc-e004-own", [JudgeLens(name="j", judges=["fc_own"])], [])
+        assert not [m for m in errors_with("E004") if "'fc-e004-own'" in m.msg]
+
     def test_a_default_policy_that_names_no_policy_is_e006(self):
         found = [m.msg for m in errors_with("E006", DEFAULT_POLICY="no-such-policy")]
         assert len(found) == 1 and "'no-such-policy'" in found[0]
         assert not errors_with("E006", DEFAULT_POLICY="default")
+
+
+class TestJudgePoolDeployChecks:
+    def deploy(self, **configured: Any) -> list[Any]:
+        with (
+            override_settings(AI_SDK_OVERSIGHT=configured),
+            patch("django_ai_sdk.agents.registry.registry.all", dict),
+        ):
+            return [m for m in check_oversight_deploy() if m.id[-4:] in {"E016", "E017"}]
+
+    def test_a_name_in_both_pools_is_e016(self):
+        register_judge("fc_both", PatternJudge(["x"]))
+        [found] = self.deploy(JUDGES={"fc_both": {"class": "TypeSafe"}})
+        assert found.id == "ai_sdk.oversight.E016" and "'fc_both'" in found.msg
+        assert not self.deploy(JUDGES={"fc_other": {"class": "TypeSafe"}})
+
+    def test_a_registered_function_without_text_and_context_is_e017(self):
+        register_judge("fc_one_arg", lambda text: False)
+        register_judge("fc_two_args", lambda text, context: False)
+        [found] = self.deploy()
+        assert found.id == "ai_sdk.oversight.E017" and "'fc_one_arg'" in found.msg
+
+    def test_an_inline_function_without_text_and_context_is_e017(self, registry_snapshot: Any):
+        def three(text, context, extra):
+            return False
+
+        policy("fc-e017", [JudgeLens(name="j", judges=[three])], [])
+        [found] = self.deploy()
+        assert "three" in found.msg and "'fc-e017'" in found.msg
+
+    def test_neither_refuses_an_authored_definition(self, registry_snapshot: Any):
+        from django_ai_sdk.oversight.policy import policy_errors
+        from django_ai_sdk.oversight.registry import build_policy
+
+        register_judge("fc_dup", lambda text: False)
+        name = policy("fc-pool", [JudgeLens(name="j", judges=["fc_dup"])], [])
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"fc_dup": {"class": "TypeSafe"}}}):
+            assert policy_errors(name, build_policy(name)) == []
 
 
 def test_the_manual_lists_every_check_id():

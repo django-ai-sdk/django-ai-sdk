@@ -119,8 +119,11 @@ class TestInjectionWithoutAModel:
             assert not (await gate(name, question)).blocked
 
     async def test_a_classifier_that_is_down_refuses_what_the_patterns_missed(self):
+        from django_ai_sdk.oversight import register_judge
+
         name = self.readme_policy()
-        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"classifier": Down()}}):
+        register_judge("classifier", Down())
+        with override_settings(AI_SDK_OVERSIGHT={}):
             assert (await gate(name, "an innocent looking question")).blocked
 
     def test_the_security_pack_needs_no_deadline_error_with_a_judge(self):

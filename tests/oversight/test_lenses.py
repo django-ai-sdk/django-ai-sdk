@@ -16,7 +16,7 @@ from django_ai_sdk.oversight import (
     PatternLens,
     Score,
     Violation,
-    register_validator,
+    register_judge,
 )
 from django_ai_sdk.oversight.judges.base import ask_judge
 from django_ai_sdk.oversight.lenses import lens_from_dict
@@ -350,7 +350,7 @@ class TestRegisterPIIKind:
         assert not finds_personal_or_secret("member M-1234")
 
 
-def even(text):
+def even(text, context):
     if int(text) % 2:
         raise Violation("Odd amounts are not allowed.")
 
@@ -377,13 +377,15 @@ class TestCheckLens:
         assert (await answer(lens, turn_context(output="ok"))).value is False
 
     async def test_validators_by_name(self):
-        register_validator("test_even")(even)
+        register_judge("test_even")(even)
         lens = CheckLens(name="even", validators=["test_even"])
         assert (await answer(lens, turn_context("5"))).value is True
 
-    def test_an_unknown_validator_is_refused(self):
-        with pytest.raises(ImproperlyConfigured, match="No validator"):
-            CheckLens(name="x", validators=["nobody_registered_this"]).validate()
+    async def test_an_unknown_validator_errors_only_that_lens(self):
+        lens = CheckLens(name="x", validators=["nobody_registered_this"])
+        lens.validate()  # decision 11: E004 at check time, not a broken policy
+        found = await answer(lens, turn_context("5"))
+        assert (found.value, found.error) == (None, "ImproperlyConfigured")
 
     def test_validators_answer_a_flag(self):
         with pytest.raises(ImproperlyConfigured, match="validators answer a Flag"):
@@ -455,12 +457,13 @@ class TestFromDict:
         lens = lens_from_dict({"kind": "pattern", "name": "x", "keywords": ["acme"]})
         assert isinstance(lens, PatternLens) and lens.answer is Entities
 
-    def test_a_check_lens_names_registered_validators(self):
-        register_validator("test_even")(even)
+    async def test_a_check_lens_names_registered_validators(self):
+        register_judge("test_even")(even)
         lens = lens_from_dict({"kind": "check", "name": "even", "validators": ["test_even"]})
         assert isinstance(lens, CheckLens)
-        with pytest.raises(ImproperlyConfigured):
-            lens_from_dict({"kind": "check", "name": "x", "validators": ["os.system"]})
+        path = lens_from_dict({"kind": "check", "name": "x", "validators": ["os.system"]})
+        found = await answer(path, turn_context("ls"))  # a name, never an import path
+        assert (found.value, found.error) == (None, "ImproperlyConfigured")
 
     def test_a_judge_lens_with_its_answer(self):
         lens = lens_from_dict(

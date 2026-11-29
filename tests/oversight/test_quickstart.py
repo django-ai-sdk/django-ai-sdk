@@ -139,6 +139,7 @@ class TestQuickstartWithAModelJudge:
                 assert "ai_sdk.oversight.E013" not in [m.id for m in check_oversight_deploy()]
 
     async def test_which_is_why_a_slow_judge_refuses_an_ordinary_question(self, agents):
+        from django_ai_sdk.oversight import register_judge
         from django_ai_sdk.oversight.judges.base import Judge
         from tests.oversight.helpers import gate
 
@@ -146,6 +147,6 @@ class TestQuickstartWithAModelJudge:
             async def answer(self, lens, context):
                 await asyncio.sleep(5)
 
-        configured = {"JUDGES": {"classifier": Slow()}, "DEADLINE_MS": {"gate": 200}}
-        with override_settings(AI_SDK_OVERSIGHT=configured):
+        register_judge("classifier", Slow())
+        with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 200}}):
             assert (await gate("guard", "Where is my refund?")).blocked

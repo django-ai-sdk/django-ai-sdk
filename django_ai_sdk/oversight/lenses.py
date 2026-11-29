@@ -15,8 +15,9 @@ from django_ai_sdk.oversight.judges.base import (
     DEFAULT_TIMEOUT,
     Judge,
     Maybe,
-    alias_defined,
+    judge_defined,
     judge_from_json,
+    registered_judges,
 )
 from django_ai_sdk.oversight.patterns import (
     DEFAULT_PII_KINDS,
@@ -379,29 +380,15 @@ class PatternLens(Lens):
         return [self.finder]
 
 
-_validators: dict[str, Callable[..., Any]] = {}
-
-
-def register_validator(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    def register(validator: Callable[..., Any]) -> Callable[..., Any]:
-        _validators[name] = validator
-        return validator
-
-    return register
-
-
 def get_validator(validator: Callable[..., Any] | str) -> Callable[..., Any]:
     if callable(validator):
         return validator
-    if validator not in _validators:
+    found = registered_judges().get(validator)
+    if found is None or isinstance(found, Judge):
         raise ImproperlyConfigured(
-            f"No validator {validator!r}; register it with register_validator."
+            f"No function judge {validator!r}; register it with register_judge."
         )
-    return _validators[validator]
-
-
-def get_validators() -> dict[str, Callable[..., Any]]:
-    return dict(_validators)
+    return found
 
 
 class CheckLens(Lens):
@@ -433,8 +420,6 @@ class CheckLens(Lens):
                 f"Check lens {self.name!r}: validators answer a Flag; override `check` "
                 f"to answer {self.answer.kind}."
             )
-        for validator in self.validators:
-            get_validator(validator)
 
     def steps(self) -> list[Any]:
         return [_Checker(self.timeout)]
@@ -476,7 +461,7 @@ class JudgeLens(Lens):
     """
 
     kind = "judge"
-    judges: list[Judge | str | Maybe | dict[str, Any]] = []  # noqa: RUF012
+    judges: list[Judge | str | Maybe | dict[str, Any] | Callable[..., Any]] = []  # noqa: RUF012
     min_confidence: float = 0.75
     question: str = ""
     guidance: str = ""
@@ -486,7 +471,7 @@ class JudgeLens(Lens):
         return [
             spec.alias if isinstance(spec, Maybe) else spec
             for spec in self.judges
-            if not isinstance(spec, Maybe) or alias_defined(spec.alias)
+            if not isinstance(spec, Maybe) or judge_defined(spec.alias)
         ]
 
     def validate(self) -> None:
@@ -527,7 +512,7 @@ LENS_KINDS: dict[str, type[Lens]] = {cls.kind: cls for cls in (PatternLens, Chec
 
 
 def lens_from_dict(node: Mapping[str, Any]) -> Lens:
-    """Check lens validators must be registered: JSON never names code to run."""
+    """JSON names code only by a registered judge name, never a path."""
     node = dict(node)
     preset = node.pop("preset", "")
     if preset:

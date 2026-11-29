@@ -66,10 +66,10 @@ class TestSaving:
         assert resolved is not None and resolved.origin == "authored"
 
     async def test_a_judge_lens_of_keywords_and_a_registered_check_run_too(self):
-        from django_ai_sdk.oversight import Violation, register_validator
+        from django_ai_sdk.oversight import Violation, register_judge
 
-        @register_validator("test_no_iban_word")
-        def no_iban_word(text):
+        @register_judge("test_no_iban_word")
+        def no_iban_word(text, context):
             if "iban" in text.lower():
                 raise Violation("No account numbers here.")
 
@@ -211,13 +211,14 @@ class TestWhatADefinitionMayNotDo:
         )
 
     async def test_name_an_alias_nobody_set_up(self):
-        assert "no judge alias" in await self.refused(lenses=[judged("no-such-judge")])
+        assert "no judge 'no-such-judge'" in await self.refused(lenses=[judged("no-such-judge")])
         malformed = judged({"alias": "no-such-judge", "optional": False})
         assert "optional alias" in await self.refused(lenses=[malformed])
 
     async def test_name_a_validator_nobody_registered(self):
         lens = {"kind": "check", "name": "refund", "validators": ["no_such_validator"]}
-        assert "No validator" in await self.refused(lenses=[lens])
+        refused = await self.refused(lenses=[lens])  # E004 since decision 11, still a 400
+        assert "'no_such_validator'" in refused and "register_judge" in refused
 
     async def test_read_a_lens_it_does_not_have(self):
         rules = [{**refunds()["rules"][0], "when": {"lens": "nope", "op": "is_true"}}]
