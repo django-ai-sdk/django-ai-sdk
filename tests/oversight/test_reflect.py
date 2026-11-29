@@ -203,3 +203,26 @@ async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_refl
         build_policy(name), context, set(), set(), outcome="allowed"
     )
     assert answered[0].failed and matched == []
+
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_lens_that_failed_earlier_is_asked_again_at_reflect():
+    from django_ai_sdk.oversight import Alert
+    from django_ai_sdk.oversight.reflection import judge_reflect_stage
+    from django_ai_sdk.oversight.registry import build_policy
+
+    from django_ai_sdk.oversight.types import TurnContext
+
+    lens = FnLens(name="risky", stages=[Stage.GATE], fn=lambda text, context: True)
+    rule = Rule("r", when=L("risky").is_true, then=Alert("critical"), mode=ENFORCE)
+    resolved = build_policy(policy("test-reflect-retry", [lens], [rule]))
+
+    async def judged(retry: set[str]) -> Any:
+        context = TurnContext(turn_id="t", input="q", output="a")
+        return await judge_reflect_stage(resolved, context, retry, set(), outcome="allowed")
+
+    assert (await judged(set()))[:2] == ([], [])
+    answered, matched, _ = await judged({"risky"})
+    assert [(o.lens.name, o.stage) for o in answered] == [("risky", Stage.REFLECT)]
+    assert [m.rule.name for m in matched] == ["r"]

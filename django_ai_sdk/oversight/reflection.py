@@ -15,8 +15,7 @@ from django_ai_sdk.oversight.guard import unguarded
 from django_ai_sdk.oversight.guard.judging import (
     Answered,
     Matched,
-    answer_lenses,
-    match_rules,
+    judge_stage,
     should_retry,
 )
 from django_ai_sdk.oversight.guard.masking import collect_masks
@@ -270,23 +269,27 @@ async def judge_reflect_stage(
     lenses, late = reflect_lenses(
         policy, retry, answered=has_answer, content=content, has_text=has_text
     )
+
+    def keep_answers(answered: list[Answered]) -> None:
+        for item in answered:
+            context.answers[item.lens.name] = item.answer
+
     with unguarded():
-        answered = await answer_lenses(lenses, context, Stage.REFLECT, sample=sample)
-        answered += await answer_lenses(late, context, Stage.REFLECT, sample=False)
-    for item in answered:
-        context.answers[item.lens.name] = item.answer
-    failed = {name for name, answer in context.answers.items() if answer.error}
-    failed |= {item.lens.name for item in answered if item.errored}
-    matched = match_rules(
-        policy,
-        context.answers,
-        Stage.REFLECT,
-        done=done,
-        errored=failed,
-        fail_closed=policy.fails_closed,
-    )
-    masks = _reflect_masks(context, answered, matched, closed=policy.fails_closed)
-    return answered, matched, masks
+        verdict = await judge_stage(
+            policy,
+            Stage.REFLECT,
+            lenses=lenses,
+            retry=late,
+            context=context,
+            known=context.answers,
+            errored={name for name, answer in context.answers.items() if answer.error},
+            done=done,
+            fail_closed=policy.fails_closed,
+            sample=sample,
+            keep_answers=keep_answers,
+        )
+    masks = _reflect_masks(context, verdict.answered, verdict.matched, closed=policy.fails_closed)
+    return verdict.answered, verdict.matched, masks
 
 
 def reflect_lenses(

@@ -156,6 +156,34 @@ class TestMasksThatChangeNothing:
         assert gate.changed and gate.text == "mail <EMAIL> today"
 
 
+@pytest.mark.django_db(transaction=True)
+async def test_a_tool_result_too_long_for_its_judge_is_masked_chunk_by_chunk():
+    import re
+
+    from django_ai_sdk.oversight import Judge
+    from django_ai_sdk.oversight.judges.base import TOO_LONG
+
+    class ShortReader(Judge):
+        TEXT_CHARS = 40
+
+        async def answer(self, lens, context):
+            text = context.input
+            if len(text) > self.TEXT_CHARS:
+                return Answer(error=TOO_LONG)
+            spans = [
+                TextSpan(start=m.start(), end=m.end(), label="person")
+                for m in re.finditer("Jan", text)
+            ]
+            return Answer(value=[text[s.start : s.end] for s in spans], spans=spans)
+
+    lens = JudgeLens(name="names", answer=Entities, stages=[Stage.GATE], judges=[ShortReader()])
+    rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
+    guard = await start(policy("fx-chunked", [lens], [rule]))
+    result = "x" * 50 + " Jan " + "y" * 30 + " Jan"
+    masked = await guard.mask_text(result)
+    assert masked == "x" * 50 + " [PERSON] " + "y" * 30 + " [PERSON]"
+
+
 def test_a_span_across_question_and_answer_masks_both_sides():
     from django_ai_sdk.oversight.guard.judging import Answered
     from django_ai_sdk.oversight.guard.masking import spans_for

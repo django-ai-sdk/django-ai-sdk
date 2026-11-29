@@ -435,7 +435,7 @@ class TestBrokenHandlers:
         with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": mode}):
             guard = await start("test-guard", "go")
             await guard.gate()
-            with patch("django_ai_sdk.oversight.guard.stages.answer_lenses", raising):
+            with patch("django_ai_sdk.oversight.guard.judging.answer_lenses", raising):
                 reason = await guard.tool_call(ToolCall(name="send", arguments={"x": 1}))
         assert "tool check failed" in guard.error
         assert reason == (str(Block.DEFAULT_MESSAGE) if mode == "closed" else None)

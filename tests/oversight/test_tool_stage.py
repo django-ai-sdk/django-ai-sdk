@@ -410,6 +410,37 @@ class TestToolStage:
         assert turn.outcome == "blocked"
         assert (await RuleMatch.objects.aget(turn=turn, rule="hide_on_risk")).acted
 
+    @pytest.mark.parametrize("mode", ["closed", "open"])
+    async def test_a_mask_on_a_tool_call_rule_whose_lens_fails_blocks_unless_open(self, mode):
+        from django_ai_sdk.oversight import Block, Mask, PIILens
+
+        name = policy(
+            f"test-tool-mask-fails-{mode}",
+            [
+                FnLens(name="risky", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken),
+                PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
+            ],
+            [
+                Rule(
+                    "hide_on_risk",
+                    when=L("risky").is_true,
+                    then=Mask(lenses=["mail"]),
+                    message="Not run.",
+                    mode=ENFORCE,
+                )
+            ],
+        )
+        with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": mode}):
+            guard = await start(name)
+            await guard.gate()
+            refused = await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"}))
+        if mode == "closed":
+            assert refused == str(Block.DEFAULT_MESSAGE)
+            [match] = guard.matched
+            assert match.failed and [a.kind for a in match.acted] == ["block"]
+        else:
+            assert refused is None and not guard.matched
+
 
 @pytest.mark.django_db(transaction=True)
 class TestToolResultMasking:

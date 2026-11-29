@@ -6,12 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.oversight.conf import deadline_ms, setting
-from django_ai_sdk.oversight.guard.judging import (
-    answer_lenses,
-    errored_lenses,
-    judge_stage,
-    match_rules,
-)
+from django_ai_sdk.oversight.guard.judging import judge_stage
 from django_ai_sdk.oversight.guard.notices import (
     TOO_LONG_MESSAGE,
     TOOL_UNAVAILABLE_MESSAGE,
@@ -32,6 +27,8 @@ if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
     from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.guard.judging import Answered, Matched
+    from django_ai_sdk.oversight.guard.masking import MaskGroup
+    from django_ai_sdk.oversight.rules import Action, Rule
     from django_ai_sdk.oversight.types import Answer, ToolCall
 
 MAX_HISTORY_JUDGED = 20
@@ -77,11 +74,9 @@ async def judge_question(guard: TurnGuard) -> StageResult:
         guard.too_long = True
         return _block_question(guard, result, str(TOO_LONG_MESSAGE))
     try:
-        matched = await judge_stage(
-            guard, Stage.GATE, subjects={Subject.QUESTION}, deadline=deadline_ms(Stage.GATE)
-        )
+        matched = await _judge_turn_text(guard, Stage.GATE, {Subject.QUESTION})
         guard.matched.extend(matched)
-        masks = guard.masks.mask_groups(matched, Subject.QUESTION)
+        masks = _mask_or_block(guard, matched, Subject.QUESTION)
         block = first_block_message(matched)
         guard.restrict = restricted_tools(matched, guard.restrict)
         if block is not None:
@@ -99,6 +94,37 @@ async def judge_question(guard: TurnGuard) -> StageResult:
         if guard.record_stage_error("gate failed", block_turn=True):
             return _block_question(guard, result, str(Block.DEFAULT_MESSAGE))
         return result
+
+
+async def _judge_turn_text(guard: TurnGuard, stage: Stage, subjects: set[Subject]) -> list[Matched]:
+    verdict = await judge_stage(
+        guard.resolved,
+        stage,
+        lenses=[lens for lens in guard.resolved.active_lenses(stage) if lens.subject in subjects],
+        context=guard.context,
+        known=guard.context.answers,
+        errored=guard.errored_lenses(),
+        done={m.rule.name for m in guard.matched if not m.on_other_text},
+        fail_closed=guard.fails_closed,
+        deadline_ms=deadline_ms(stage),
+        keep_answers=guard.keep_answers,
+    )
+    return verdict.matched
+
+
+def _mask_or_block(guard: TurnGuard, matched: list[Matched], subject: Subject) -> list[MaskGroup]:
+    """The masks to apply; a mask that cannot say where becomes a block."""
+    groups, unpointed = guard.masks.find_masks(matched, subject)
+    for match, mask in unpointed:
+        match.acted = [Block(match.rule.message) if a is mask else a for a in match.acted]
+    return groups
+
+
+def _block_instead_of_mask(rule: Rule, acted: list[Action]) -> list[Action]:
+    """A tool call's arguments are never masked: a mask on its rule blocks the call."""
+    if any(a.kind == "mask" for a in rule.then) and not any(a.kind == "block" for a in acted):
+        return [*acted, Block(rule.message)]
+    return acted
 
 
 def _block_question(guard: TurnGuard, result: StageResult, message: str) -> StageResult:
@@ -202,26 +228,20 @@ async def judge_tool_call(guard: TurnGuard, call: ToolCall) -> str | None:
         lenses = guard.resolved.active_lenses(Stage.TOOL, Subject.TOOL_CALL)
         if not lenses:
             return None
-        context = guard.context.model_copy(update={"tool_call": call})
-        answered = await answer_lenses(
-            lenses, context, Stage.TOOL, deadline_ms=deadline_ms(Stage.TOOL)
+        verdict = await judge_stage(
+            guard.resolved,
+            Stage.TOOL,
+            lenses=lenses,
+            context=guard.context.model_copy(update={"tool_call": call}),
+            known=guard.context.answers,
+            errored=guard.errored_lenses(),
+            fail_closed=guard.fails_closed,
+            deadline_ms=deadline_ms(Stage.TOOL),
+            keep_answers=guard.keep_answers,
+            act_as=_block_instead_of_mask,
         )
-        guard.keep_answers(answered)
-        answers = {o.lens.name: o.answer for o in answered}
         tool_lenses = {lens.name for lens in lenses}
-        errored = {name for name in guard.errored_lenses() if name not in tool_lenses}
-        matched = [
-            m
-            for m in match_rules(
-                guard.resolved,
-                {**guard.context.answers, **answers},
-                Stage.TOOL,
-                done=set(),
-                errored=errored | errored_lenses(answered),
-                fail_closed=guard.fails_closed,
-            )
-            if m.rule.lenses() & tool_lenses
-        ]
+        matched = [m for m in verdict.matched if m.rule.lenses() & tool_lenses]
         recorded = {m.rule.name for m in guard.matched if not m.on_other_text}
         guard.matched.extend(m for m in matched if m.rule.name not in recorded)
         block = first_block_message(matched)
@@ -252,14 +272,11 @@ async def judge_answer(guard: TurnGuard, output: str | None) -> StageResult:
     if guard.policy_unloaded:
         return _withhold_answer(guard, result)
     try:
-        matched = await judge_stage(
-            guard,
-            Stage.FINISH,
-            subjects={Subject.ANSWER, Subject.EXCHANGE, Subject.SOURCES},
-            deadline=deadline_ms(Stage.FINISH),
+        matched = await _judge_turn_text(
+            guard, Stage.FINISH, {Subject.ANSWER, Subject.EXCHANGE, Subject.SOURCES}
         )
         guard.matched.extend(matched)
-        masks = guard.masks.mask_groups(matched, Subject.ANSWER)
+        masks = _mask_or_block(guard, matched, Subject.ANSWER)
         block = first_block_message(matched)
         if block is not None:
             result.block(block)

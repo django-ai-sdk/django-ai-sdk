@@ -10,10 +10,10 @@ from django_ai_sdk.oversight.guard.judging import (
     FAIL_CLOSED_ACTIONS,
     Answered,
     Matched,
-    answer_lenses,
+    Verdict,
     cancel_all,
     errored_lenses,
-    match_rules,
+    judge_stage,
 )
 from django_ai_sdk.oversight.guard.notices import (
     BLOCKED_TEXT,
@@ -48,7 +48,10 @@ class TurnMasks:
         self.blocked_call_ids: set[str] = set()
         self.sources: dict[str, str] = {}
 
-    def mask_groups(self, matched: list[Matched], subject: Subject) -> list[MaskGroup]:
+    def find_masks(
+        self, matched: list[Matched], subject: Subject
+    ) -> tuple[list[MaskGroup], list[tuple[Matched, Mask]]]:
+        """Where each mask applies, and the masks that cannot say where."""
         guard = self.guard
         groups, unpointed = collect_masks(
             matched,
@@ -57,9 +60,7 @@ class TurnMasks:
             context=guard.context,
             closed=guard.fails_closed,
         )
-        for match, mask in unpointed:
-            match.acted = [Block(match.rule.message) if a is mask else a for a in match.acted]
-        return [group for _, group in groups]
+        return [group for _, group in groups], unpointed
 
     async def mask_other_text(self, lenses: list[Lens], text: str, stage: Stage) -> StageResult:
         guard = self.guard
@@ -67,8 +68,14 @@ class TurnMasks:
         if not text:
             return judged
         context = guard.context.model_copy(update={"input": text, "answers": {}})
-        views = await judge_other_text(lenses, context, deadline_ms(stage))
-        judged.answered = list({id(o): o for view in views for o in view}.values())
+        views = await judge_other_text(
+            guard.resolved,
+            lenses,
+            context,
+            deadline_ms(stage),
+            fail_closed=guard.fails_closed and stage is not Stage.TOOL,
+        )
+        judged.answered = list({id(o): o for view in views for o in view.answered}.values())
         enforced = {
             name
             for rule in guard.resolved.rules.values()
@@ -79,27 +86,18 @@ class TurnMasks:
         unpointed = False
         groups: list[MaskGroup] = []
         by_rule: dict[str, Matched] = {}
-        for answered in views:
-            failed = errored_lenses(answered)
-            errored = errored or bool(failed & enforced)
-            found = match_rules(
-                guard.resolved,
-                {o.lens.name: o.answer for o in answered},
-                Stage.GATE,
-                done=set(),
-                errored=failed,
-                fail_closed=guard.fails_closed and stage is not Stage.TOOL,
-            )
+        for view in views:
+            errored = errored or bool(errored_lenses(view.answered) & enforced)
             located, missed = collect_masks(
-                found,
-                answered,
+                view.matched,
+                view.answered,
                 subject=Subject.QUESTION,
                 context=context,
                 closed=guard.fails_closed,
             )
             groups += [group for _, group in located]
             unpointed = unpointed or bool(missed)
-            for match in found:
+            for match in view.matched:
                 first = by_rule.setdefault(match.rule.name, match)
                 if first is not match:
                     kinds = {a.kind for a in first.acted}
@@ -163,30 +161,50 @@ class TurnMasks:
 
 
 async def judge_other_text(
-    lenses: list[Lens], context: TurnContext, deadline: float | None
-) -> list[list[Answered]]:
-    answered = await answer_lenses(lenses, context, Stage.GATE, deadline_ms=deadline)
-    too_long = [o.lens for o in answered if o.answer.error == TOO_LONG]
+    policy: ResolvedPolicy,
+    lenses: list[Lens],
+    context: TurnContext,
+    deadline: float | None,
+    *,
+    fail_closed: bool,
+) -> list[Verdict]:
+    """Judge text from outside the turn, in chunks when a judge cannot read all of it.
+
+    One verdict per chunk; each also holds the answers of the lenses that read the whole text.
+    """
+    whole = await judge_stage(
+        policy,
+        Stage.GATE,
+        lenses=lenses,
+        context=context,
+        fail_closed=fail_closed,
+        deadline_ms=deadline,
+    )
+    too_long = [o.lens for o in whole.answered if o.answer.error == TOO_LONG]
     size = chunk_chars(too_long)
     if size is None:
-        return [answered]
+        return [whole]
     chunks = split_chunks(context.input, size)
     if not 1 < len(chunks) <= setting("MAX_OTHER_TEXT_CHUNKS"):
-        return [answered]
+        return [whole]
+    read_whole = [o for o in whole.answered if o.lens not in too_long]
     parts = await asyncio.gather(
         *(
-            answer_lenses(
-                too_long,
-                context.model_copy(update={"input": chunk}),
+            judge_stage(
+                policy,
                 Stage.GATE,
+                lenses=too_long,
+                context=context.model_copy(update={"input": chunk}),
+                known={o.lens.name: o.answer for o in read_whole},
+                errored=errored_lenses(read_whole),
+                fail_closed=fail_closed,
                 deadline_ms=deadline,
             )
             for _, chunk in chunks
         )
     )
-    whole = [o for o in answered if o.lens not in too_long]
     return [
-        [*whole, *(_moved(o, offset) for o in part)]
+        Verdict([*read_whole, *(_moved(o, offset) for o in part.answered)], part.matched)
         for (offset, _), part in zip(chunks, parts, strict=True)
     ]
 
