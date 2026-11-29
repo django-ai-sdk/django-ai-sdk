@@ -1,18 +1,56 @@
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import django_ai_sdk.oversight as oversight
 
-MANUAL = Path(__file__).resolve().parents[2] / "docs/content/manual/oversight.md"
+ROOT = Path(__file__).resolve().parents[2]
+MANUAL = ROOT / "docs/content/manual/oversight.md"
 
 
-def test_judges_are_exported_from_the_package_and_load_on_first_use():
-    assert {"Judge", "Classifier", "certainty"} <= set(oversight.__all__)
-    assert "load_local_classifier" in oversight.__all__
-    assert "Classifier" not in vars(oversight)
-    assert oversight.Classifier.__name__ == "Classifier"
+UNLOADED_MODULES = ["packs", "judges.local", "retention", "trial", "turns"]
+
+
+def test_the_package_loads_the_lazy_modules_on_first_use():
+    """The packs register their parts when imported, and the rest serve a pruning job,
+    a dry run, a turn opened by hand or a local model. guard and plugin load with the
+    SDK but are bound lazily, as django_ai_sdk.common imports this package halfway."""
+    modules = [f"django_ai_sdk.oversight.{name}" for name in UNLOADED_MODULES]
+    code = (
+        "import sys\n"
+        "import django_ai_sdk.oversight as oversight\n"
+        f"modules = {modules!r}\n"
+        "loaded = [name for name in modules if name in sys.modules]\n"
+        "assert loaded == [], loaded\n"
+        "assert 'open_turn' not in vars(oversight)\n"
+        "assert oversight.open_turn.__name__ == 'open_turn'\n"
+        "assert 'TurnGuard' not in vars(oversight)\n"
+        "assert oversight.TurnGuard.__name__ == 'TurnGuard'\n"
+    )
+    environment = {**os.environ, "DJANGO_SETTINGS_MODULE": "tests.settings"}
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        env=environment,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_judges_have_one_import_path():
+    from django_ai_sdk.oversight import judges
+    from django_ai_sdk.oversight.judges import base, classifier
+
+    assert {"Judge", "Classifier", "certainty", "load_local_classifier"} <= set(oversight.__all__)
+    assert oversight.Judge is base.Judge
+    assert oversight.Classifier is classifier.Classifier
+    assert not hasattr(judges, "__all__")
 
 
 def test_judge_engines_are_built_with_judge_constructors_not_exported():
@@ -20,8 +58,25 @@ def test_judge_engines_are_built_with_judge_constructors_not_exported():
 
     engines = {"PatternJudge", "LLMJudge", "LocalClassifier", "TypeSafe", "Maybe"}
     assert not engines & set(oversight.__all__)
-    assert not engines & set(judges.__all__)
-    assert judges.__all__ == ["Classifier", "Judge"]
+    assert not engines & set(vars(judges))
+
+
+def test_tables_and_helpers_for_internal_use_stay_in_their_modules():
+    from django_ai_sdk.oversight import packs, patterns, types
+    from django_ai_sdk.oversight.packs import security
+
+    internal = {
+        patterns: ["mask", "PII_PATTERNS"],
+        types: ["TextSpan"],
+        security: ["EXFILTRATION_PATTERNS"],
+        packs: ["DefaultPolicy"],
+    }
+    for module, names in internal.items():
+        for name in names:
+            assert hasattr(module, name)
+            assert name not in oversight.__all__
+    kept = {"Capture", "Severity", "Outcome", "ResolvedPolicy", "SECRET_PATTERNS"}
+    assert kept <= set(oversight.__all__)
 
 
 def test_ready_made_lenses_are_lens_constructors_not_exported():

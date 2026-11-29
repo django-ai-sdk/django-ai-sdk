@@ -123,7 +123,7 @@ customer_data = Lens.pii(
 )
 ```
 
-`Lens.secrets` finds `api_key`, `stripe_key`, `google_api_key`, `github_token`, `aws_key`, `slack_token`, `jwt`, `private_key` and `password_assignment`. The tables are `PII_PATTERNS` and `SECRET_PATTERNS`, to use in a lens of your own.
+`Lens.secrets` finds `api_key`, `stripe_key`, `google_api_key`, `github_token`, `aws_key`, `slack_token`, `jwt`, `private_key` and `password_assignment`. The tables are `SECRET_PATTERNS`, from `django_ai_sdk.oversight`, and `PII_PATTERNS`, from `django_ai_sdk.oversight.patterns`, to use in a lens of your own.
 
 A `Mask` replaces each span with its label in capitals: `Mail me at [EMAIL]`.
 

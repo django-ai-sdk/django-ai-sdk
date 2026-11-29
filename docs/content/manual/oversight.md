@@ -15,11 +15,11 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 | For | Names |
 | --- | --- |
 | Policies | `Policy` (with `rule_mode`, `Policy.lens(name, **changes)` and `Policy.rule(name, **changes)`), `register_policy`, `unregister_policy`, `get_policy_class` (the class registered under a name, such as an authored policy's; `LookupError` for an unknown name), `register_policy_loader`, `invalidate_policy`, `resolve_policy` (async: a policy resolved with its parents and settings after the policy loaders ran, or a draft class with `policy_class=`; `LookupError` with the reason), `ResolvedPolicy`, `Capture`, `Mode`, `Severity`, `Stage`, `Subject`, `Outcome` |
-| Lenses | `Lens` (with the constructors `Lens.pattern`, `.pii`, `.secrets`, `.refusal`, `.length`, `.language`, `.empty_retrieval`, `.tool_errors`), `Flag`, `Choice`, `Score`, `Entities`, `register_pii_kind`, `Answer`, `TextSpan` (a span of an `Entities` answer), `TurnContext` |
+| Lenses | `Lens` (with the constructors `Lens.pattern`, `.pii`, `.secrets`, `.refusal`, `.length`, `.language`, `.empty_retrieval`, `.tool_errors`), `Flag`, `Choice`, `Score`, `Entities`, `register_pii_kind`, `Answer` (an `Entities` answer's `spans` are `TextSpan`s from `django_ai_sdk.oversight.types`), `TurnContext` |
 | Rules | `Rule`, `L`, `Block`, `Mask`, `RestrictTools`, `Queue`, `Notify` |
 | Judges | `Judge` (with the constructors `Judge.pattern`, `.llm`, `.local`, `.typesafe`, `.maybe`, `.all_checks`), `Classifier` (the base for a batching engine of your own), `certainty`, `load_local_classifier`, `register_judge` (names a `Judge` or a function `(text, context)`, so a lens or JSON can name it) |
-| Packs | `SecurityPack`, `SafetyPack`, `QualityPack`, `DefaultPolicy`, `INJECTION_PATTERNS`, `EXFILTRATION_PATTERNS`. The security pack's parts are registered as `security.injection`, `security.secrets`, `security.pii` and `security.exfiltration`. |
-| Patterns | `PII_PATTERNS`, `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask`, `mask_all`, `mask_secrets` |
+| Packs | `SecurityPack`, `SafetyPack`, `QualityPack`, `INJECTION_PATTERNS`. The security pack's parts are registered as `security.injection`, `security.secrets`, `security.pii` and `security.exfiltration`. |
+| Patterns | `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask_all`, `mask_secrets` |
 | Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync` |
 | The guard | `open_turn`, `TurnGuard`, `StageResult`, `current_guard`, `unguarded` |
 | Testing | `dry_run`, `DryRunResult` |
@@ -149,7 +149,7 @@ Each constructor takes the fields above as keywords too. All but `Lens.pattern` 
 
 A constructor remembers its arguments, so `Pack.lens(name, **changes)` builds a ready-made lens again with the changes. The checks built in (`length`, `language`, `empty_retrieval`, `tool_errors`) set `min_confidence=0` and answer as `check`.
 
-The regex tables, checksums and the masking helpers (`mask`, `mask_all`, `mask_secrets`) are in `oversight/patterns.py`. Import the tables and helpers from `django_ai_sdk.oversight`.
+The regex tables, checksums and the masking helpers (`mask`, `mask_all`, `mask_secrets`) are in `django_ai_sdk.oversight.patterns`. Import `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask_all` and `mask_secrets` from `django_ai_sdk.oversight`, and the personal data table `PII_PATTERNS` and `mask` (one lens's spans) from `django_ai_sdk.oversight.patterns`.
 
 ## Judges
 
@@ -249,7 +249,7 @@ The pack rules set no mode, and the packs set no `rule_mode`, so the rules repor
 | | `secrets_tool_call` | Entities, tool call | tool | `Lens.secrets` |
 | | `pii_tool_call` | Entities, tool call | tool | `Lens.pii` |
 | | `pii_answer` | Entities, answer | finish | `Lens.pii` |
-| | `exfiltration_answer` | Entities, answer | finish | `Lens.pattern` over `EXFILTRATION_PATTERNS`: Markdown images, links and reference links, and HTML images, that carry data in their URL's query |
+| | `exfiltration_answer` | Entities, answer | finish | `Lens.pattern` over `packs.security.EXFILTRATION_PATTERNS`: Markdown images, links and reference links, and HTML images, that carry data in their URL's query |
 | `safety` | `self_harm_question` | Flag, question | gate | `Judge.maybe("classifier")` |
 | | `harm_question` | Score, question | gate | `Judge.maybe("classifier")` |
 | | `harm_answer` | Score, answer | finish | `Judge.maybe("classifier")`, `Judge.maybe("judge")` |
