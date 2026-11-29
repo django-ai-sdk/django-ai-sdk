@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from django_ai_sdk.errors import Blocked
+from django_ai_sdk.oversight.agents import refuse_policy_name
 from django_ai_sdk.oversight.types import Stage
 
 if TYPE_CHECKING:
@@ -24,14 +25,15 @@ REQUEST_KEY = "django_ai_sdk.oversight"
 class TurnRequest:
     """Once the run started, `guard` is the turn it opened, or None when it joined an
     outer turn or has no policy. `chosen_policy` is the policy chosen before the run, which
-    the turn then keeps instead of choosing again.
+    the turn then keeps instead of choosing again. `oversight` takes a Policy class, False
+    or None; a name raises TypeError.
     """
 
     agent: Any = None
     channel: str | None = None
     user: Any = None
     thread_id: str | None = None
-    oversight: type[Policy] | str | Literal[False] | None = None
+    oversight: type[Policy] | Literal[False] | None = None
     history_vouched: bool = False
     on_gated: Callable[[TurnRequest], Awaitable[None]] | None = None
     read_answer: Callable[[list[HaystackChatMessage]], str] | None = None
@@ -43,6 +45,9 @@ class TurnRequest:
     guard: TurnGuard | None = None
     gate_result: StageResult | None = None
     first_produced_index: int = 0
+
+    def __post_init__(self) -> None:
+        refuse_policy_name(self.oversight, "TurnRequest(oversight=)")
 
     @property
     def question_blocked(self) -> bool:

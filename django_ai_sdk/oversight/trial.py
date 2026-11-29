@@ -60,7 +60,7 @@ async def dry_run(
             raise LookupError(broken_reason(policy) or f"No oversight policy {policy!r}")
     guard = TurnGuard.under_policy(
         resolved,
-        agent=SimpleNamespace(name="Dry run", oversight=resolved.name),
+        agent=SimpleNamespace(name="Dry run"),
         channel="dry_run",
         user=user,
         thread_id=None,

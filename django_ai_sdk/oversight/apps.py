@@ -57,14 +57,15 @@ class OversightConfig(AppConfig):
 
 
 def forget_deleted_thread(sender: Any, instance: Any, **kwargs: Any) -> None:
-    from django_ai_sdk.oversight.content import forget_thread
+    from django_ai_sdk.oversight.content import forget_turns
     from django_ai_sdk.oversight.models import Turn
 
     thread_id = str(instance.pk)
     try:
         with transaction.atomic():
-            if Turn.objects.filter(thread_id=thread_id).exists():
-                forget_thread(thread_id)
+            turns = Turn.objects.filter(thread_id=thread_id)
+            if turns.exists():
+                forget_turns(turns)
     except Exception:
         logger.exception("Oversight could not forget deleted thread {}", thread_id)
 

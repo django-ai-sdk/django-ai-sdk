@@ -33,11 +33,13 @@ from tests.oversight.helpers import (
     ENFORCE,
     FnLens,
     Generator,
+    GuardPolicy,
     Storage,
     agent_with,
     call,
     chat,
     policy,
+    policy_class,
     start,
 )
 
@@ -176,7 +178,7 @@ class TestOversightInTheRun:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "hand-built"
-            oversight = "test-guard"
+            oversight = GuardPolicy
             title_generation = False
 
             async def get_pipeline_adapter(self, thread_id=None, user=None):
@@ -211,7 +213,7 @@ class TestOversightInTheRun:
         class Worker(Agent):
             _skip_auto_register = True
             permissions = [AllowAll]
-            oversight = name
+            oversight = policy_class(name)
             title_generation = False
 
             async def get_run_adapter(self, thread_id=None, user=None):
@@ -383,3 +385,9 @@ def test_the_hooks_save_and_load_with_the_agent():
 def test_the_test_generator_is_a_real_chat_generator():
     HaystackAgent(chat_generator=Generator("x"))
     TurnGuard()
+
+
+@pytest.mark.parametrize("name", ["test-guard", ""])
+def test_a_turn_request_refuses_a_policy_name(name):
+    with pytest.raises(TypeError, match="takes a Policy subclass"):
+        TurnRequest(oversight=name)

@@ -112,6 +112,7 @@ from django_ai_sdk.oversight import (
     Policy,
     Queue,
     Rule,
+    register_policy,
 )
 
 
@@ -121,6 +122,7 @@ class Injection(JudgeLens):
     judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]
 
 
+@register_policy
 class Guard(Policy):
     name = "guard"
     lenses = [Injection]

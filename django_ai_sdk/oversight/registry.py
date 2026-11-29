@@ -50,6 +50,9 @@ def _declaration(cls: type) -> tuple[str, str]:
 
 
 def register_policy[T: type[Policy]](cls: T) -> T:
+    """The one way to register a policy. A code class takes its name back from a policy
+    registered another way, such as an authored one.
+    """
     try:
         validate_policy(cls)
     except ImproperlyConfigured as exc:
@@ -59,6 +62,9 @@ def register_policy[T: type[Policy]](cls: T) -> T:
 
     _invalid.pop(cls.name, None)
     existing = _registry.get(cls.name)
+    if existing is not None and existing.origin != cls.origin == "code":
+        unregister_policy(cls.name)
+        existing = None
     if existing is not None and _declaration(existing) != _declaration(cls):
         clash = _duplicates.setdefault(cls.name, [_path(existing)])
         if _path(cls) not in clash:
@@ -81,19 +87,14 @@ def get_policy_class(name: str) -> type[Policy] | None:
     return _registry.get(name)
 
 
-def policy_name(policy: type[Policy] | str) -> str:
-    if isinstance(policy, str):
-        return policy
+def registered_name(policy: type[Policy]) -> str:
+    """Raises LookupError for a class @register_policy did not register."""
     if not (isinstance(policy, type) and issubclass(policy, Policy)):
-        raise TypeError(f"Expected a Policy subclass or a policy name, got {policy!r}")
-    known = _registry.get(policy.name)
-    if known is None and policy.name not in _invalid:
-        register_policy(policy)
-    elif known is not None and known is not policy and _declaration(known) == _declaration(policy):
-        register_policy(policy)
-    elif known is not None and known.origin != policy.origin == "code":
-        unregister_policy(policy.name)
-        register_policy(policy)
+        raise TypeError(f"Expected a Policy subclass, got {policy!r}")
+    if _registry.get(policy.name) is not policy and _path(policy) not in _duplicates.get(
+        policy.name, []
+    ):
+        raise LookupError(f"Policy {_path(policy)} is not registered: add @register_policy")
     return policy.name
 
 

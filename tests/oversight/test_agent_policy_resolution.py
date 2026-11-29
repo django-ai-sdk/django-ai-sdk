@@ -19,6 +19,7 @@ from django_ai_sdk.permissions import AllowAll
 
 from tests.oversight.helpers import (
     INJECTION,
+    GuardPolicy,
     RunPolicy,
     Storage,
     a_thread,
@@ -35,14 +36,14 @@ from tests.oversight.helpers import (
 def _guarded_runtime_class() -> type:
     from django_ai_sdk.agents.runtime import RuntimeAgent
 
-    return type("GuardedRuntimeAgent", (RuntimeAgent,), {"oversight": "test-guard"})
+    return type("GuardedRuntimeAgent", (RuntimeAgent,), {"oversight": GuardPolicy})
 
 
 @pytest.mark.django_db(transaction=True)
 class TestOpeningATurn:
     async def test_an_unknown_policy_blocks_by_default_and_is_recorded(self):
-        agent = make_agent([], None, policy="fx-no-such-policy")
-        with log_lines() as lines:
+        agent = make_agent([], None, policy="")
+        with log_lines() as lines, override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "fx-no-such-policy"}):
             async with open_turn(agent, channel="api", input="hello") as opened:
                 guard = opened.guard
                 gate = await guard.gate()
@@ -56,8 +57,8 @@ class TestOpeningATurn:
         assert any("blocks" in line and "fx-no-such-policy" not in str(gate.message) for line in lines)
 
     async def test_an_unknown_policy_runs_unguarded_when_open_and_logs(self):
-        agent = make_agent([], None, policy="fx-no-such-policy")
-        with log_lines() as lines, fail_open_mode():
+        agent = make_agent([], None, policy="")
+        with log_lines() as lines, fail_open_mode(DEFAULT_POLICY="fx-no-such-policy"):
             async with open_turn(agent, channel="api", input="hello") as opened:
                 assert opened.guard is None
         assert any("unguarded" in line for line in lines)
@@ -78,11 +79,12 @@ class TestOpeningATurn:
                 turn = await closed_turn(opened.guard)
         assert (turn.outcome, turn.error) == ("blocked", "policy could not be chosen")
 
-    async def test_get_oversight_returning_an_empty_name_is_refused(self):
+    @pytest.mark.parametrize("returned", ["", "test-guard"])
+    async def test_get_oversight_returning_a_name_is_refused(self, returned):
         agent = make_agent([], None)
 
         async def get_oversight(*, channel, user):
-            return ""
+            return returned
 
         agent.get_oversight = get_oversight
         with fail_closed_mode():
@@ -161,12 +163,17 @@ class TestGetOversight:
 
 @pytest.mark.usefixtures("no_reflect_queue")
 class TestOversightValue:
-    @pytest.mark.parametrize("value", [RunPolicy(), True, "", 3])
+    @pytest.mark.parametrize("value", [RunPolicy(), True, 3])
     def test_anything_else_fails_when_the_class_is_defined(self, value: Any):
         with pytest.raises(ImproperlyConfigured, match="oversight must be"):
             type("Wrong", (Agent,), {"_skip_auto_register": True, "oversight": value})
 
-    @pytest.mark.parametrize("value", [RunPolicy, "test-guard", False, None])
+    @pytest.mark.parametrize("value", ["test-guard", ""])
+    def test_a_name_is_refused_when_the_class_is_defined(self, value: Any):
+        with pytest.raises(TypeError, match="takes a Policy subclass"):
+            type("Wrong", (Agent,), {"_skip_auto_register": True, "oversight": value})
+
+    @pytest.mark.parametrize("value", [RunPolicy, False, None])
     def test_what_names_a_policy_is_accepted(self, value: Any):
         type("Right", (Agent,), {"_skip_auto_register": True, "oversight": value})
 

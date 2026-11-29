@@ -167,9 +167,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     suggestion_generator: type[SuggestionGenerator] | None = None
 
-    # The policy for every turn, in chat and run(): a Policy subclass or a name.
+    # The policy for every turn, in chat and run(): a Policy subclass; a name raises TypeError.
     # None uses AI_SDK_OVERSIGHT["DEFAULT_POLICY"]. False turns oversight off.
-    oversight: type[Policy] | str | Literal[False] | None = None
+    oversight: type[Policy] | Literal[False] | None = None
 
     # Assign the factory, never call it: get_llm() builds it with this agent's model.
     llm: Callable[..., Any] | None = None
@@ -340,7 +340,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         channel: str = "default",
         user: AbstractBaseUser | AnonymousUser | None = None,
         **kwargs: Any,
-    ) -> type[Policy] | str | Literal[False] | None:
+    ) -> type[Policy] | Literal[False] | None:
         """If this raises, or names a policy that cannot load, the turn is blocked unless
         AI_SDK_OVERSIGHT["FAIL_MODE"] is "open".
         """
@@ -576,7 +576,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         tools: bool = False,
         *,
         channel: str | None = None,
-        oversight: type[Policy] | str | Literal[False] | None = None,
+        oversight: type[Policy] | Literal[False] | None = None,
     ) -> T | str | None:
         """A masked question is masked in place in `messages`, so the caller stores that copy.
 

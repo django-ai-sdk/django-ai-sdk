@@ -49,7 +49,7 @@ from django_ai_sdk.oversight.types import (
 
 if typing.TYPE_CHECKING:
     from django_ai_sdk.oversight.agents import DEFAULT_CHANNEL
-    from django_ai_sdk.oversight.content import forget_actor, forget_thread, forget_turns
+    from django_ai_sdk.oversight.content import forget_actor, forget_turns
     from django_ai_sdk.oversight.guard import TurnGuard, current_guard, unguarded
     from django_ai_sdk.oversight.guard.stages import StageResult
     from django_ai_sdk.oversight.judges.base import Judge
@@ -90,7 +90,6 @@ if typing.TYPE_CHECKING:
     )
     from django_ai_sdk.oversight.plugin import (
         TurnRequest,
-        apply_oversight,
         needs_own_turn,
         needs_own_turn_sync,
         run_with_oversight,
@@ -102,7 +101,7 @@ if typing.TYPE_CHECKING:
 
 _LAZY = {
     "DEFAULT_CHANNEL": "agents",
-    **dict.fromkeys(["forget_actor", "forget_thread", "forget_turns"], "content"),
+    **dict.fromkeys(["forget_actor", "forget_turns"], "content"),
     **dict.fromkeys(["TurnGuard", "current_guard", "unguarded"], "guard"),
     "StageResult": "guard.stages",
     "Judge": "judges.base",
@@ -150,7 +149,6 @@ _LAZY = {
     **dict.fromkeys(
         [
             "TurnRequest",
-            "apply_oversight",
             "needs_own_turn",
             "needs_own_turn_sync",
             "run_with_oversight",

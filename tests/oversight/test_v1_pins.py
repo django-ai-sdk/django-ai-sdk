@@ -562,14 +562,14 @@ class TestRow27APackLensTakenUnchanged:
 
 class TestRow28HooksOutsideATurn:
     async def test_they_pass_through_even_with_a_default_policy(self):
-        from django_ai_sdk.oversight.plugin import apply_oversight
+        from django_ai_sdk.oversight.plugin import _apply_oversight
         from haystack.components.agents import Agent as HaystackAgent
         from haystack.dataclasses import ChatMessage
 
         from tests.oversight.helpers import Generator
 
         model = Generator("Mail jan@example.com")
-        agent = apply_oversight(HaystackAgent(chat_generator=model))
+        agent = _apply_oversight(HaystackAgent(chat_generator=model))
         with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-guard"}):
             result = await agent.run_async(messages=[ChatMessage.from_user(INJECTION)])
         assert result["last_message"].text == "Mail jan@example.com"

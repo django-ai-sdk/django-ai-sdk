@@ -35,7 +35,7 @@ from django_ai_sdk.oversight.plugin.hooks import (
     mask_streamed_result as mask_streamed_result,
 )
 from django_ai_sdk.oversight.plugin.request import TurnRequest
-from django_ai_sdk.oversight.registry import policy_name
+from django_ai_sdk.oversight.registry import registered_name
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
@@ -52,15 +52,13 @@ def policy_agent(turn: TurnRequest) -> Any:
 def needs_own_turn_sync(turn: TurnRequest) -> bool:
     """Whether the run needs a turn of its own, which only an async run opens."""
     agent, oversight = policy_agent(turn), turn.oversight
-    if agent is None or oversight in (False, "") or not is_enabled():
+    if agent is None or oversight is False or not is_enabled():
         return False
     try:
-        if oversight:
-            name = policy_name(oversight)
-        elif overrides_get_oversight(agent):
+        if oversight is None and overrides_get_oversight(agent):
             return True
-        else:
-            name = attribute_policy(agent)[0]
+        chosen = getattr(agent, "oversight", None) if oversight is None else oversight
+        name = registered_name(chosen) if isinstance(chosen, type) else attribute_policy(agent)[0]
     except Exception:
         return True
     return bool(name) and not joins_turn(current_guard(), name)
@@ -69,7 +67,7 @@ def needs_own_turn_sync(turn: TurnRequest) -> bool:
 async def needs_own_turn(turn: TurnRequest) -> bool:
     """True also when the policy cannot be determined."""
     agent, oversight = policy_agent(turn), turn.oversight
-    if agent is None or oversight in (False, "") or not is_enabled():
+    if agent is None or oversight is False or not is_enabled():
         return False
     chosen = await choose_turn_policy(turn)
     if chosen.error and not chosen.name:
@@ -96,7 +94,7 @@ def build_oversight_hooks() -> dict[str, list[Any]]:
     }
 
 
-def merge_oversight_hooks(hooks: dict[str, list[Any]] | None) -> dict[str, list[Any]]:
+def _merge_oversight_hooks(hooks: dict[str, list[Any]] | None) -> dict[str, list[Any]]:
     """Merge the oversight hooks into `hooks`, once, where each must run."""
     merged = {
         point: [h for h in items if not isinstance(h, OversightHook)]
@@ -119,7 +117,7 @@ async def run_with_oversight(
     """Run a Haystack Agent with oversight. Read what it decided on `turn` afterwards."""
     turn = turn or TurnRequest()
     kwargs["hook_context"] = turn.hook_context(**(hook_context or {}))
-    agent = apply_oversight(agent)
+    agent = _apply_oversight(agent)
     asked = question_index(messages)
     async with guard_turn(
         policy_agent(turn),
@@ -147,13 +145,13 @@ def run_with_oversight_sync(
     if needs_own_turn_sync(turn):
         raise RuntimeError("This run needs a turn of its own: use run_with_oversight.")
     with settled_outside_a_turn():
-        return apply_oversight(agent).run(
+        return _apply_oversight(agent).run(
             messages=messages, hook_context=turn.hook_context(), **kwargs
         )
 
 
-def apply_oversight(agent: Any) -> Any:
-    return agent.clone(hooks=merge_oversight_hooks(agent.hooks))
+def _apply_oversight(agent: Any) -> Any:
+    return agent.clone(hooks=_merge_oversight_hooks(agent.hooks))
 
 
 def mask_stored_question(messages: list[ChatMessage], turn: TurnRequest) -> None:

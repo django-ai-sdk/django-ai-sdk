@@ -20,6 +20,7 @@ from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.permissions import AllowAll
 from tests.oversight.helpers import (
     INJECTION,
+    GuardPolicy,
     LenientPolicy,
     RunPolicy,
     Storage,
@@ -50,7 +51,7 @@ def secret_subagent(ran: list[str], *responses: Any) -> type[Agent]:
         _skip_auto_register = True
         permissions = [AllowAll]
         name = "sub"
-        oversight = "test-guard"
+        oversight = GuardPolicy
         tools = [lambda **kw: tool]  # noqa: RUF012
 
         def get_llm(self, **kwargs: Any) -> Any:
@@ -126,13 +127,13 @@ class TestNestedRuns:
             result = await agent.run([ChatMessage(role="user", content=INJECTION)], oversight=False)
         assert result == "Sure." and model.asked
 
-    async def test_oversight_none_is_the_agents_own_and_a_name_replaces_it(self):
+    async def test_oversight_none_is_the_agents_own_and_a_class_replaces_it(self):
         agent, _ = agent_with("Sure.", policy=False)
         injection = [ChatMessage(role="user", content=INJECTION)]
         with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-run"}):
             assert await agent.run(list(injection), oversight=None) == "Sure."
             with pytest.raises(Blocked):
-                await agent.run(list(injection), oversight="test-run")
+                await agent.run(list(injection), oversight=RunPolicy)
 
     async def test_a_closed_turn_is_never_joined(self):
         agent, model = agent_with("Sure.")
@@ -179,7 +180,7 @@ class TestSubagents:
 
         async def choose(self, *, channel=None, **kwargs):
             seen.append(channel)
-            return "test-guard"
+            return GuardPolicy
 
         sub.get_oversight = choose
         component = await delegation(sub)
@@ -250,7 +251,7 @@ class TestSubagents:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "care"
-            oversight = "test-guard"
+            oversight = GuardPolicy
             tools = [lambda **kw: tool]  # noqa: RUF012
 
             def get_llm(self, **kwargs: Any) -> Any:
@@ -375,7 +376,7 @@ class TestSubagents:
         ran: list[str] = []
         sub = secret_subagent(ran)
         sub.oversight = False
-        sub.get_oversight = lambda self, **kw: "test-guard"
+        sub.get_oversight = lambda self, **kw: GuardPolicy
         component = asyncio.run(delegation(sub))
         result = component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
         assert subagent_response(result["messages"]) == str(UNGUARDABLE)

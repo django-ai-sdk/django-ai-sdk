@@ -136,7 +136,7 @@ class Step:
     def turn(
         self,
         ctx: WorkflowContext,
-        agent: Agent | type[Policy] | str,
+        agent: Agent | type[Policy],
         *,
         input: str | None = None,
         messages: list[ChatMessage] | None = None,
@@ -145,9 +145,7 @@ class Step:
         from django_ai_sdk.oversight.policy import Policy
         from django_ai_sdk.oversight.turns import open_turn
 
-        policy_only = (
-            isinstance(agent, str) or isinstance(agent, type) and issubclass(agent, Policy)
-        )
+        policy_only = isinstance(agent, type) and issubclass(agent, Policy)
         step_as_agent = SimpleNamespace(name=self.name or type(self).__name__, agent_id="")
         return open_turn(
             step_as_agent if policy_only else agent,

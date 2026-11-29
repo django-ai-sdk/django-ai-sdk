@@ -20,6 +20,7 @@ from django_ai_sdk.storage.memory import MemoryStorageAdapter
 from tests.factories.db import MemoryFactory, UserFactory
 from tests.mocks.permissions import memory_permissions
 from tests.oversight.helpers import (
+    GuardPolicy,
     a_thread,
     call,
     chat_turns,
@@ -101,7 +102,7 @@ class TestCitations:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "cited"
-            oversight = "test-guard"
+            oversight = GuardPolicy
             title_generation = False
 
             async def get_pipeline_adapter(self, thread_id=None, user=None):  # noqa: ANN001, ANN201

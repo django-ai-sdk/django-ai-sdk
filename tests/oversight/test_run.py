@@ -15,6 +15,7 @@ from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight.guard.notices import BLOCKED_TEXT
 from django_ai_sdk.oversight.models import RuleMatch, Turn
+from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import get_policy_class
 from django_ai_sdk.oversight import open_turn
 from django_ai_sdk.permissions import AllowAll
@@ -51,9 +52,22 @@ def _agent_urls() -> type:
 
 @pytest.mark.django_db(transaction=True)
 class TestRun:
-    async def test_naming_a_policy_class_registers_it(self):
-        agent_with("x")
-        assert get_policy_class("test-run") is RunPolicy
+    async def test_naming_an_unregistered_policy_class_fails_closed(self):
+        class Unregistered(Policy):
+            name = "test-unregistered"
+
+        agent, model = agent_with("Sure.", policy=Unregistered)
+        with pytest.raises(Blocked):
+            await agent.run([ChatMessage(role="user", content="Hello")])
+        assert model.asked == []
+        assert get_policy_class("test-unregistered") is None
+
+    async def test_a_policy_name_is_refused(self):
+        agent, model = agent_with("Sure.")
+        for name in ("test-run", ""):
+            with pytest.raises(TypeError):
+                await agent.run([ChatMessage(role="user", content="Hello")], oversight=name)
+        assert model.asked == []
 
     async def test_the_gate_refuses_before_the_model_is_asked(self):
         agent, model = agent_with("Sure.")

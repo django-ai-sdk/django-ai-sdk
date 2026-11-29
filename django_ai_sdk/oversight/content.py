@@ -239,12 +239,6 @@ def add_to_content(turn: Turn, *, texts: dict[str, Any] | None = None) -> bool:
     return True
 
 
-def forget_thread(thread_id: Any) -> None:
-    from django_ai_sdk.oversight.models import Turn
-
-    forget_turns(Turn.objects.filter(thread_id=str(thread_id)))
-
-
 def forget_turns(turns: QuerySet[Turn]) -> None:
     """Delete the turns' content and reviewers' notes; the turns stay. Run in a transaction."""
     from django_ai_sdk.oversight.models import ReviewItem, Turn, TurnContent

@@ -126,7 +126,11 @@ class TestPolicyAndDeployChecks:
         cls = type(
             "Typo",
             (Agent,),
-            {"_skip_auto_register": True, "permissions": [AllowAll], "oversight": "suport"},
+            {
+                "_skip_auto_register": True,
+                "permissions": [AllowAll],
+                "oversight": type("Suport", (Policy,), {"name": "suport"}),
+            },
         )
         with patch("django_ai_sdk.agents.registry.registry.all", lambda: {"a": cls()}):
             found = agent_checks()

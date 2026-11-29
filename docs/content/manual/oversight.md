@@ -20,11 +20,11 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 | Judges | `Judge`, `Classifier`, `certainty`, `PatternJudge`, `LLMJudge`, `LocalClassifier`, `load_local_classifier`, `TypeSafe`, `Maybe` (a judge name a lens skips while nothing defines it), `register_judge` (names a `Judge` or a function `(text, context)`, so a lens or JSON can name it) |
 | Packs | `SecurityPack` (`PromptInjection`, `Exfiltration`), `SafetyPack` (`SelfHarm`, `HarmQuestion`, `HarmAnswer`), `QualityPack` (`ContextRelevance`, `Groundedness`, `TakenFrom`, `AnswerRelevance`, `Helpfulness`), `DefaultPolicy`, `INJECTION_PATTERNS`, `EXFILTRATION_PATTERNS` |
 | Patterns | `PII_PATTERNS`, `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask`, `mask_all`, `mask_secrets` |
-| Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync`, `apply_oversight` (a copy of an Agent with the hooks) |
+| Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync` |
 | The guard | `open_turn`, `TurnGuard`, `StageResult`, `current_guard`, `unguarded` |
 | Testing | `dry_run`, `DryRunResult` |
 | Notifiers | `Notifier`, `LogNotifier`, `WebhookNotifier`, `send_to_notifiers` (sends an event to every notifier, or the named ones) |
-| Forgetting and retention | `forget_turns`, `forget_thread`, `forget_actor`, `prune` |
+| Forgetting and retention | `forget_turns`, `forget_actor`, `prune` |
 
 :::details[Plumbing for code that runs a turn or builds hooks by hand]
 Code that runs a turn by hand, such as an adapter, imports its plumbing from the module that defines it:
@@ -34,7 +34,7 @@ Code that runs a turn by hand, such as an adapter, imports its plumbing from the
 - `django_ai_sdk.oversight.history`: `history_for`.
 - `django_ai_sdk.oversight.judges.base`: `judge_label`, a spec's name.
 
-Code that builds a Haystack Agent's hooks by hand imports them from `django_ai_sdk.oversight.plugin` (`build_oversight_hooks`, `merge_oversight_hooks`) and `django_ai_sdk.oversight.plugin.hooks` (`OversightHook`, `GateQuestionHook`, `StopClosedTurnHook`, `LimitToolChoiceHook`, `JudgeToolCallHook`, `MaskToolResultHook`, `RecordUsageHook`, `JudgeAnswerHook`). Apps use `apply_oversight` and `run_with_oversight` instead. A judge that asks another judge imports `ask_judge` and `build_judge` from `django_ai_sdk.oversight.judges.base`. `ask_judge` asks one judge with its timeout, and `build_judge` builds a judge from an alias or a spec.
+Code that builds a Haystack Agent's hooks by hand imports them from `django_ai_sdk.oversight.plugin` (`build_oversight_hooks`) and `django_ai_sdk.oversight.plugin.hooks` (`OversightHook`, `GateQuestionHook`, `StopClosedTurnHook`, `LimitToolChoiceHook`, `JudgeToolCallHook`, `MaskToolResultHook`, `RecordUsageHook`, `JudgeAnswerHook`). Apps use `run_with_oversight` instead. A judge that asks another judge imports `ask_judge` and `build_judge` from `django_ai_sdk.oversight.judges.base`. `ask_judge` asks one judge with its timeout, and `build_judge` builds a judge from an alias or a spec.
 :::
 
 ## Installing
@@ -82,9 +82,9 @@ Outside the dict:
 
 | On `Agent` | Meaning |
 | --- | --- |
-| `oversight` | A `Policy` subclass (registered when the agent class is defined), a registered policy's name, `None` (the default: `DEFAULT_POLICY`) or `False` (no oversight). Anything else (an instance, `True`, `""`) raises `ImproperlyConfigured` when the class is defined. |
-| `async get_oversight(*, channel, user, **kwargs)` | The policy for this turn; returns `oversight` unless overridden. It may read the database; keep `**kwargs`, as more about the turn may be passed later. Channels: `chat`, `api`, `subagent`, `workflow:<workflow>:<step>`, `workflow:adhoc:<step>` (a submitted definition), `dry_run`, a name the app passed, or `default` (`DEFAULT_CHANNEL`) when the caller passed none; `channel` is never `None`. A policy only this returns is registered when a turn first uses it: `@register_policy` it, so the checks see it. |
-| `run(messages, ..., *, channel=None, oversight=None)` | One turn under the policy, on `channel` (a name the app picks; `None` records `default`). `None` is the agent's own; a class or a name replaces it for this call; `False` runs unguarded (trusted code only). Raises `Blocked`. |
+| `oversight` | A `Policy` subclass registered with `@register_policy`, `None` (the default: `DEFAULT_POLICY`) or `False` (no oversight). A name (`"support"`, `""`) raises `TypeError` and anything else (an instance, `True`) `ImproperlyConfigured` when the class is defined. |
+| `async get_oversight(*, channel, user, **kwargs)` | The policy for this turn; returns `oversight` unless overridden. It may read the database; keep `**kwargs`, as more about the turn may be passed later. Channels: `chat`, `api`, `subagent`, `workflow:<workflow>:<step>`, `workflow:adhoc:<step>` (a submitted definition), `dry_run`, a name the app passed, or `default` (`DEFAULT_CHANNEL`) when the caller passed none; `channel` is never `None`. It returns a class, `None` or `False`; a name blocks the turn (`TypeError`). |
+| `run(messages, ..., *, channel=None, oversight=None)` | One turn under the policy, on `channel` (a name the app picks; `None` records `default`). `None` is the agent's own; a class replaces it for this call; `False` runs unguarded (trusted code only). A name raises `TypeError`. Raises `Blocked`. |
 | `as_view(...)` | Chat: one turn on channel `chat`. A block streams the policy's message. |
 
 The SDK picks a turn's policy from this order, and the first match wins: `run(oversight=...)`, then `get_oversight()`, then `DEFAULT_POLICY` when `get_oversight()` returned `None`. `False` anywhere in that order means no oversight. A runtime agent, an `AgentSettings` row, without an assignment of its own takes its base class's `oversight` (`AI_SDK_RUNTIME_AGENT_BASES`), then `DEFAULT_POLICY`. A hook that raises, or a policy that cannot load, blocks the turn unless `FAIL_MODE` is `"open"`.
@@ -223,7 +223,7 @@ class Policy:
     retention: dict[str, int]   # content, metadata (days); either alone
 ```
 
-`@register_policy` registers a policy, in any module. The SDK imports an installed app's `oversight.py` on startup. Naming the class on an agent (`oversight = SupportPolicy`) or in `run(oversight=...)` also registers it. A policy that fails validation is not registered (`ai_sdk.oversight.E001`), and its agents' turns are blocked. Two classes that declare one name are an error (`ai_sdk.oversight.E010`), and the first one registered keeps the name.
+`@register_policy` registers a policy, in any module. The SDK imports an installed app's `oversight.py` on startup. It is the only way to register a class: a turn that names a class nobody registered is blocked. A code class registered after a policy of another origin (an authored one, say) takes the name over. A policy that fails validation is not registered (`ai_sdk.oversight.E001`), and its agents' turns are blocked. Two classes that declare one name are an error (`ai_sdk.oversight.E010`), and the first one registered keeps the name.
 
 `LensPack(lenses, *names, **overrides)` and `RulePack(rules, *names, mode=None, notice=None)` take single lenses or rules out of a pack instead of extending the whole pack, for example `LensPack(SecurityPack.lenses, "injection_question")`, `RulePack(SecurityPack.rules, "injection_in_question", mode=Mode.ENFORCE)`. With no names they take every one. They return copies in the order named, so `overrides` (lens attributes such as `stages`), `mode` and `notice` leave the pack's own lenses and rules unchanged. An unknown name, or an override a lens does not have, raises `ImproperlyConfigured`. When a policy class is built, it flattens its `lenses` and `rules` one level. A pack, or a list such as another policy's `rules`, puts its items in its place.
 
@@ -379,9 +379,9 @@ Forgotten content reads back as gone. A turn whose thread or user was deleted, o
 
 ## Forgetting
 
-`forget_turns(turns)` takes a queryset of turns and locks them. It deletes their `TurnContent` rows, and the turns stay with `content` cleared. It blanks reviewers' notes on them and sets `content_forgotten` on turns that are not closed yet (open, or interrupted), so they store no content when they close. `forget_thread(thread_id)` forgets every turn in a thread. Both run in the caller's transaction.
+`forget_turns(turns)` takes a queryset of turns and locks them. It deletes their `TurnContent` rows, and the turns stay with `content` cleared. It blanks reviewers' notes on them and sets `content_forgotten` on turns that are not closed yet (open, or interrupted), so they store no content when they close. It runs in the caller's transaction. To forget a thread, pass `Turn.objects.filter(thread_id=...)`.
 
-Deleting a thread calls `forget_thread`. Deleting a user forgets each turn they asked without a thread, 500 turns at a time, then clears `actor_id` on all their turns (`content.forget_actor`). A failure there is logged and leaves all of the user's turns as they were. [Forgetting](../oversight/oversight.md#forgetting) says what goes and what stays, and the [commands](#commands) run it again.
+Deleting a thread calls `forget_turns` on its turns. Deleting a user forgets each turn they asked without a thread, 500 turns at a time, then clears `actor_id` on all their turns (`content.forget_actor`). A failure there is logged and leaves all of the user's turns as they were. [Forgetting](../oversight/oversight.md#forgetting) says what goes and what stays, and the [commands](#commands) run it again.
 
 ## Retention
 

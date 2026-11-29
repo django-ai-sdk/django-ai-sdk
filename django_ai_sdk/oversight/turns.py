@@ -93,7 +93,7 @@ async def open_turn(
     thread_id: str | None = None,
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
-    oversight: type[Policy] | str | Literal[False] | None = None,
+    oversight: type[Policy] | Literal[False] | None = None,
 ) -> AsyncGenerator[_OpenedTurn]:
     """Open a turn of `agent` around your own model calls. It closes when the block ends.
 

@@ -165,7 +165,7 @@ class TestDeletedThreads:
 
     async def test_a_thread_oversight_never_saw_forgets_nothing(self):
         thread = await a_thread()
-        with patch("django_ai_sdk.oversight.content.forget_thread") as forget:
+        with patch("django_ai_sdk.oversight.content.forget_turns") as forget:
             await thread.adelete()
         forget.assert_not_called()
 
@@ -210,7 +210,7 @@ class TestNothingQuotesAForgottenThread:
         await a_turn_in(thread)
         with (
             patch(
-                "django_ai_sdk.oversight.content.forget_thread",
+                "django_ai_sdk.oversight.content.forget_turns",
                 side_effect=RuntimeError("db down"),
             ),
             patch("django_ai_sdk.oversight.apps.logger") as logger,
@@ -394,7 +394,7 @@ class TestForgettingRacesAClose:
 
         def forget() -> None:
             with transaction.atomic():
-                content.forget_thread("t-race")
+                content.forget_turns(Turn.objects.filter(thread_id="t-race"))
                 forgot.set()
                 time.sleep(0.5)
 
@@ -426,7 +426,7 @@ class TestForgettingRacesAClose:
 
         def forget() -> None:
             with transaction.atomic():
-                content.forget_thread("t-race-note")
+                content.forget_turns(Turn.objects.filter(thread_id="t-race-note"))
                 forgot.set()
                 time.sleep(0.5)
 

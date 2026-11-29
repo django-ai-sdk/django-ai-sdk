@@ -51,7 +51,7 @@ def test_adapter_plumbing_stays_in_its_modules():
         stream: ["StreamTurn", "CONTENT_FILTER"],
         history: ["history_for"],
         base: ["judge_label", "ask_judge", "build_judge"],
-        plugin: ["build_oversight_hooks", "merge_oversight_hooks"],
+        plugin: ["build_oversight_hooks"],
         hooks: [
             "OversightHook",
             "GateQuestionHook",
@@ -77,3 +77,11 @@ def test_open_turn_is_the_one_opener():
     assert oversight.open_turn is turns.open_turn
     assert not hasattr(turns, "turn") and not hasattr(turns, "OpenTurn")
     assert not hasattr(TurnGuard, "start")
+
+
+def test_one_form_per_job_for_runs_and_forgetting():
+    from django_ai_sdk.oversight import content, plugin
+
+    assert {"apply_oversight", "forget_thread"}.isdisjoint(oversight.__all__)
+    assert not hasattr(plugin, "apply_oversight") and not hasattr(plugin, "merge_oversight_hooks")
+    assert not hasattr(content, "forget_thread")

@@ -23,7 +23,7 @@ class Watch(Policy):
 register_policy(Watch)
 
 assert not resolve._loaders, resolve._loaders
-answer = ask("Hello", "Fine.", policy="watch")
+answer = ask("Hello", "Fine.", policy=Watch)
 assert answer == "Fine.", answer
 assert Turn.objects.count() == 1
 assert "django_ai_sdk_oversight_authored_policies" not in connection.introspection.table_names()

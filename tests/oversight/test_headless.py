@@ -353,13 +353,13 @@ class TestWorkflowStep:
 
         from django_ai_sdk.adapters.run import Run
 
-        from tests.oversight.helpers import Generator
+        from tests.oversight.helpers import Generator, policy_class
 
         class Stub(Agent):
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "stub"
-            oversight = policy
+            oversight = policy_class(policy)
 
             async def get_run_adapter(self, thread_id=None, user=None):
                 return Run(generator=Generator(result.model_dump_json()))

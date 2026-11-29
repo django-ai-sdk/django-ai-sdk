@@ -19,6 +19,7 @@ from django_ai_sdk.oversight.agents import (
     agent_key,
     choose_policy,
     fingerprint,
+    refuse_policy_name,
     turn_channel,
 )
 from django_ai_sdk.oversight.calls import settled
@@ -118,7 +119,7 @@ async def guard_turn(
     thread_id: str | None = None,
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
-    oversight: type[Policy] | str | Literal[False] | None = None,
+    oversight: type[Policy] | Literal[False] | None = None,
     chosen: ChosenPolicy | None = None,
     keep_open: bool = False,
 ) -> AsyncGenerator[TurnGuard | None]:
@@ -384,17 +385,18 @@ class TurnGuard:
         thread_id: str | None = None,
         messages: list[ChatMessage] | None = None,
         input: str | None = None,
-        oversight: type[Policy] | str | Literal[False] | None = None,
+        oversight: type[Policy] | Literal[False] | None = None,
         chosen: ChosenPolicy | None = None,
     ) -> TurnGuard:
-        """`oversight` overrides the agent's policy; False or "" opens no turn. A policy that
+        """`oversight` overrides the agent's policy; False opens no turn. A policy that
         fails to load blocks every stage, or under FAIL_MODE "open" runs unguarded. `chosen`
         is the policy a caller already chose for this turn; without it the turn chooses.
         """
+        refuse_policy_name(oversight, "oversight=")
         if input is None:
             input = last_user_text(messages or [])
         inert = cls(context=TurnContext(input=input))
-        if oversight in (False, "") or is_unguarded() or not is_enabled():
+        if oversight is False or is_unguarded() or not is_enabled():
             return inert
 
         opening = {

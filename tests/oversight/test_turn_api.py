@@ -20,7 +20,14 @@ from django_ai_sdk.workflows.runner import run_steps
 from django_ai_sdk.workflows.steps import Step, StepOutcome, WorkflowContext
 from haystack.utils import Secret
 
-from tests.oversight.helpers import INJECTION, log_lines, make_agent, fail_open_mode
+from tests.oversight.helpers import (
+    INJECTION,
+    GuardPolicy,
+    fail_open_mode,
+    log_lines,
+    make_agent,
+    policy_class,
+)
 
 
 class CountingModel:
@@ -106,7 +113,7 @@ class TestTurn:
         async with open_turn(agent, channel="api", messages=messages) as inert:
             assert inert.guard is None and await inert.gate() == "go"
         with fail_open_mode():
-            async with open_turn(agent, channel="api", input="hi", oversight="fc-none") as unknown:
+            async with open_turn(agent, channel="api", input="hi", oversight=policy_class("fc-none")) as unknown:
                 assert unknown.guard is None and await unknown.gate() == "hi"
 
     async def test_a_reply_after_the_question_is_judged_as_history(self):
@@ -199,14 +206,18 @@ class TestWatched:
         assert model.calls == 0
 
     @pytest.mark.django_db(transaction=True)
-    async def test_an_empty_policy_name_opens_no_turn_at_any_layer(self):
+    async def test_a_policy_name_is_refused_at_every_layer(self):
         from django_ai_sdk.oversight.guard import guard_turn
 
         agent = make_agent([], None)
-        async with open_turn(agent, channel="api", input="hi", oversight="") as t:
-            assert t.guard is None
-        async with guard_turn(agent, channel="api", input="hi", oversight="") as guard:
-            assert guard is None
+        for name in ("", "test-guard"):
+            with pytest.raises(TypeError):
+                async with open_turn(agent, channel="api", input="hi", oversight=name):
+                    pass
+            with pytest.raises(TypeError):
+                async with guard_turn(agent, channel="api", input="hi", oversight=name):
+                    pass
+        assert not await Turn.objects.aexists()
 
     def test_a_copy_stays_watched_and_calls_itself(self):
         copied = copy.deepcopy(watched(CountingModel()))
@@ -257,7 +268,7 @@ class TestWorkflowSteps:
     async def test_a_step_may_name_a_policy_instead_of_an_agent(self):
         model = watched(CountingModel())
         with refusing():
-            outcomes = await run_steps([Translate(model, "test-guard")], workflow="docs")
+            outcomes = await run_steps([Translate(model, GuardPolicy)], workflow="docs")
         assert outcomes["translate"].output == "Vertaal [EMAIL]"
         row = await Turn.objects.aget()
         assert (row.policy, row.agent_name) == ("test-guard", "translate")
@@ -272,7 +283,7 @@ def subagent(policy: str, reply: str) -> type:
         _skip_auto_register = True
         permissions = [AllowAll]  # noqa: RUF012
         name = "sub"
-        oversight = policy or None
+        oversight = policy_class(policy)
 
         def get_llm(self, **kwargs):
             return watched(MockChatGenerator(responses=[reply]))

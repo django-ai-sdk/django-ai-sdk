@@ -12,7 +12,7 @@ from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.permissions import AllowAll
-from tests.oversight.helpers import chat, make_agent, text_of
+from tests.oversight.helpers import GuardPolicy, chat, make_agent, text_of
 from tests.removable import run_without
 
 OVERSIGHT_APPS = ["django_ai_sdk.oversight.authoring", "django_ai_sdk.oversight"]
@@ -44,7 +44,7 @@ class TestWithoutOversight:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "plain"
-            oversight = "test-guard"
+            oversight = GuardPolicy
 
             async def get_run_adapter(self, thread_id=None, user=None):
                 return Run(generator=generator)
@@ -69,12 +69,12 @@ class TestPolicyWithoutTheApp:
 
     @pytest.mark.usefixtures("without_oversight")
     def test_a_named_policy_is_an_error(self):
-        assert self.ids(self.agent(oversight="test-guard")) == ["ai_sdk.E001"]
+        assert self.ids(self.agent(oversight=GuardPolicy)) == ["ai_sdk.E001"]
 
     @pytest.mark.usefixtures("without_oversight")
     def test_a_chosen_policy_is_an_error(self):
         async def get_oversight(self, **kwargs):
-            return "test-guard"
+            return GuardPolicy
 
         assert self.ids(self.agent(get_oversight=get_oversight)) == ["ai_sdk.E001"]
 
@@ -88,7 +88,7 @@ class TestPolicyWithoutTheApp:
         assert self.ids(self.agent(), self.agent(oversight=False)) == []
 
     def test_installed_says_nothing(self):
-        assert self.ids(self.agent(oversight="test-guard")) == []
+        assert self.ids(self.agent(oversight=GuardPolicy)) == []
 
 
 WITHOUT_OVERSIGHT = """

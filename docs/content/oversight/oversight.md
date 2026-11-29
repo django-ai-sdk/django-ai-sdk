@@ -29,6 +29,7 @@ from django_ai_sdk.oversight import (
     Policy,
     Queue,
     Rule,
+    register_policy,
 )
 
 
@@ -39,6 +40,7 @@ class Injection(JudgeLens):
     judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]
 
 
+@register_policy
 class Guard(Policy):
     name = "guard"
     lenses = [Injection]
@@ -228,14 +230,11 @@ What `oversight` can be:
 
 | Value | Means |
 | --- | --- |
-| A `Policy` subclass | That policy. Naming it on an agent class registers it, so the checks see it. A typo fails at import. |
-| A policy's name (`"support"`) | A policy registered elsewhere: a pack, or one decorated with `@register_policy` in an app's `oversight.py`. A policy no app registers cannot load, and its turns are blocked (`ai_sdk.oversight.E009`). |
+| A `Policy` subclass | That policy, once `@register_policy` registered it. A class nobody registered cannot load, and its turns are blocked (`ai_sdk.oversight.E009`). A typo fails at import. |
 | `None` (the default) | `AI_SDK_OVERSIGHT["DEFAULT_POLICY"]`, or no oversight when that is empty. |
 | `False` | No oversight, not even the default policy. |
 
-Anything else (an instance, `True`, `""`) raises `ImproperlyConfigured` when the class is defined.
-
-Use `@register_policy` for a policy no agent class names, such as one that runtime agents pick by name.
+A policy's name (`"support"`) raises `TypeError`, in `oversight`, in `run(oversight=...)`, from `get_oversight()` and in `TurnRequest(oversight=...)`. Names are for where text is all there is: `DEFAULT_POLICY` and authored policies. Anything else (an instance, `True`) raises `ImproperlyConfigured` when the class is defined.
 
 To choose per instance, per channel or per user, override `get_oversight()`. It is async, so it may read the database, and returns the same kinds of values. Keep `**kwargs`, because the SDK may pass more about the turn later.
 
@@ -243,7 +242,7 @@ To choose per instance, per channel or per user, override `get_oversight()`. It 
 from django_ai_sdk.oversight import register_policy
 
 
-@register_policy  # so the checks see it before a turn uses it
+@register_policy
 class PublicSupportPolicy(SupportPolicy):
     name = "public-support"
 

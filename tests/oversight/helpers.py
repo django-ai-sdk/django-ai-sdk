@@ -36,6 +36,7 @@ from django_ai_sdk.oversight import (
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.notifiers import Notifier
+from django_ai_sdk.oversight.registry import get_policy_class
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, TurnContext
 from django_ai_sdk.permissions import AllowAll
 from haystack import component
@@ -139,9 +140,6 @@ class LenientPolicy(Policy):
     rules = [Rule("alert_x", when=L("x").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE)]
 
 
-TEST_POLICIES = [GuardPolicy, MaskingPolicy, WithholdPolicy, LenientPolicy]
-
-
 class RunPolicy(Policy):
     name = "test-run"
     lenses = [
@@ -172,11 +170,23 @@ class RunPolicy(Policy):
     ]
 
 
+TEST_POLICIES = [GuardPolicy, MaskingPolicy, WithholdPolicy, LenientPolicy, RunPolicy]
+
+
 def policy(name: str, lenses: list, rules: list, **attrs: Any) -> str:
     register_policy(
         type(name, (Policy,), {"name": name, "lenses": lenses, "rules": rules, **attrs})
     )
     return name
+
+
+def policy_class(policy: Any) -> Any:
+    """The registered class a test names, or an unregistered one when no policy has the name."""
+    if not isinstance(policy, str):
+        return policy
+    if not policy:
+        return None
+    return get_policy_class(policy) or type(policy, (Policy,), {"name": policy})
 
 
 def masking_policy(name: str, fn: Any, *, subject: Subject = Subject.QUESTION) -> str:
@@ -214,7 +224,7 @@ def make_agent(
         _skip_auto_register = True
         permissions = [AllowAll]
         name = "guarded"
-        oversight = policy or None
+        oversight = policy_class(policy)
         title_generation = False
 
         async def get_pipeline_adapter(self, thread_id=None, user=None):
@@ -266,7 +276,7 @@ def agent_with(reply: str, policy: Any = RunPolicy, **attrs: Any) -> tuple[Agent
         _skip_auto_register = True
         permissions = [AllowAll]
         name = "run-agent"
-        oversight = policy
+        oversight = policy_class(policy)
         title_generation = False
 
         async def get_run_adapter(self, thread_id=None, user=None):

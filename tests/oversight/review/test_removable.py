@@ -42,7 +42,7 @@ class Watch(Policy):
 
 register_policy(Watch)
 
-answer = ask("What about my salary?", "Ask HR.", policy="watch")
+answer = ask("What about my salary?", "Ask HR.", policy=Watch)
 assert answer == "Ask HR.", answer
 assert Turn.objects.count() == 1
 assert ReviewItem.objects.filter(queue="hr").count() == 1

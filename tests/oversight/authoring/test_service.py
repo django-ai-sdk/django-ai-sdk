@@ -441,9 +441,8 @@ class TestWritesRacingOnPostgres:
 
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)
-async def test_a_code_policy_named_by_its_class_takes_its_name_back(registry_snapshot):
-    from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule
-    from django_ai_sdk.oversight.registry import policy_name
+async def test_a_code_policy_registered_later_takes_its_name_back(registry_snapshot):
+    from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule, register_policy
 
     class Care(Policy):
         name = "care"
@@ -452,7 +451,7 @@ async def test_a_code_policy_named_by_its_class_takes_its_name_back(registry_sna
 
     await save("care")
     assert get_policy_class("care") is not Care
-    assert policy_name(Care) == "care"  # changes in v2: decision 12
+    assert register_policy(Care) is Care  # changes in v2: decision 12
     assert get_policy_class("care") is Care
     assert (await gate("care", "what about my salary?")).blocked
 
