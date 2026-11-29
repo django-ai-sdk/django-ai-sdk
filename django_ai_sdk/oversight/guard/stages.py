@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
     from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.guard.judging import Answered, Matched
-    from django_ai_sdk.oversight.guard.masking import MaskGroup
     from django_ai_sdk.oversight.rules import Action, Rule
     from django_ai_sdk.oversight.types import Answer, ToolCall, TurnContext
 
@@ -81,7 +80,7 @@ async def judge_question(guard: TurnGuard) -> StageResult:
     try:
         matched = await _judge_turn_text(guard, Stage.GATE, {Subject.QUESTION})
         guard.matched.extend(matched)
-        masks = _mask_or_block(guard, matched, Subject.QUESTION)
+        masks = guard.masks.mask_or_block(matched, Subject.QUESTION)
         block = first_block_message(matched)
         guard.restrict = restricted_tools(matched, guard.restrict)
         if block is not None:
@@ -117,20 +116,11 @@ def _turn_state(
 ) -> TurnState:
     return TurnState(
         context=context or guard.context,
-        fail_closed=guard.fails_closed,
         known=guard.context.answers,
         errored=guard.errored_lenses(),
         done=done,
         keep_answers=guard.keep_answers,
     )
-
-
-def _mask_or_block(guard: TurnGuard, matched: list[Matched], subject: Subject) -> list[MaskGroup]:
-    """The masks to apply; a mask that cannot say where becomes a block."""
-    groups, unpointed = guard.masks.find_masks(matched, subject)
-    for match, mask in unpointed:
-        match.acted = [Block(mask.message) if a is mask else a for a in match.acted]
-    return groups
 
 
 def _block_instead_of_mask(rule: Rule, acted: list[Action]) -> list[Action]:
@@ -287,7 +277,7 @@ async def judge_answer(guard: TurnGuard, output: str | None) -> StageResult:
             guard, Stage.FINISH, {Subject.ANSWER, Subject.EXCHANGE, Subject.SOURCES}
         )
         guard.matched.extend(matched)
-        masks = _mask_or_block(guard, matched, Subject.ANSWER)
+        masks = guard.masks.mask_or_block(matched, Subject.ANSWER)
         block = first_block_message(matched)
         if block is not None:
             result.block(block)

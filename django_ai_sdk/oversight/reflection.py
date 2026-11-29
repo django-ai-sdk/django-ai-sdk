@@ -270,11 +270,6 @@ async def judge_reflect_stage(
     lenses, late = reflect_lenses(
         policy, retry, answered=has_answer, content=content, has_text=has_text
     )
-
-    def keep_answers(answered: list[Answered]) -> None:
-        for item in answered:
-            context.answers[item.lens.name] = item.answer
-
     with unguarded():
         verdict = await judge_stage(
             policy,
@@ -283,14 +278,13 @@ async def judge_reflect_stage(
             retry=late,
             turn=TurnState(
                 context=context,
-                fail_closed=policy.fails_closed,
                 known=context.answers,
                 errored={name for name, answer in context.answers.items() if answer.error},
                 done=done,
-                keep_answers=keep_answers,
             ),
             sample=sample,
         )
+    context.answers.update({o.lens.name: o.answer for o in verdict.answered})
     masks = _reflect_masks(context, verdict.answered, verdict.matched, closed=policy.fails_closed)
     return verdict.answered, verdict.matched, masks
 

@@ -297,7 +297,6 @@ class TurnState:
     """
 
     context: TurnContext
-    fail_closed: bool
     known: Mapping[str, Answer] = field(default_factory=dict)
     errored: AbstractSet[str] = frozenset()
     done: AbstractSet[str] = frozenset()
@@ -314,11 +313,13 @@ async def judge_stage(
     sample: bool = True,
     retry: list[Lens] | None = None,
     act_as: ActAs | None = None,
+    fail_closed: bool | None = None,
 ) -> Verdict:
     """Ask a stage's lenses, then match the policy's rules on what they and earlier stages said.
 
     A lens answered here replaces what `turn` knew of it. `retry` lenses are asked again
     whatever their sample. `act_as` is how this stage carries out a rule's enforced actions.
+    `fail_closed` defaults to the policy's.
     """
     context = turn.context
     answered = await answer_lenses(
@@ -337,7 +338,7 @@ async def judge_stage(
         stage,
         done=turn.done,
         errored=(set(turn.errored) - fresh.keys()) | errored_lenses(answered),
-        fail_closed=turn.fail_closed,
+        fail_closed=policy.fails_closed if fail_closed is None else fail_closed,
         act_as=act_as,
     )
     return Verdict(answered, matched)
