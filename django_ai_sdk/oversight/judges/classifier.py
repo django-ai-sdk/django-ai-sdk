@@ -18,7 +18,7 @@ from django_ai_sdk.oversight.judges.base import (
     masked_clip,
     too_long,
 )
-from django_ai_sdk.oversight.lenses import Entities, Flag, Lens
+from django_ai_sdk.oversight.lenses import Flag, Lens
 from django_ai_sdk.oversight.patterns import mask_json, mask_secrets
 from django_ai_sdk.oversight.types import Answer, Source, Subject
 
@@ -170,16 +170,15 @@ class Classifier(Judge):
     def batch_key(self) -> str:
         """Only judges with the same configuration share a call."""
         described = {k: v for k, v in self.describe().items() if k != "name"}
-        if "TEXT_CHARS" in vars(self):
-            described["text_chars"] = self.TEXT_CHARS
+        if self.own_text_chars is not None:
+            described["text_chars"] = self.own_text_chars
         return f"{type(self).__qualname__}:{json.dumps(described, sort_keys=True, default=str)}"
 
     def answers(self, lens: Lens) -> bool:
-        per_source = isinstance(lens.answer, Entities) and lens.answer.per_source
-        return per_source or self.question(lens) is not None
+        return lens.asks_per_source or self.question(lens) is not None
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
-        if isinstance(lens.answer, Entities) and lens.answer.per_source:
+        if lens.asks_per_source:
             return await self.per_source(lens, context)
         question = self.question(lens)
         if question is None:

@@ -4,7 +4,8 @@ import asyncio
 import json
 import threading
 import time
-from typing import TYPE_CHECKING, Any, ClassVar
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import TOO_LONG, UNAVAILABLE, modules_installed
@@ -24,6 +25,18 @@ QUANTIZED = "onnx/model_quantized.onnx"
 MAX_TOKENS = 512
 SCORE_CONFIDENCE = 0.6
 LOAD_RETRY_SECONDS = 60.0
+
+
+@dataclass(frozen=True)
+class LocalQuestion:
+    """How the model answers a lens: by its own `positive` label ("fixed"), or by how far
+    the text entails each of `statements`.
+    """
+
+    kind: Literal["fixed", "flag", "choice", "score"]
+    reads: Subject
+    statements: list[str] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)
 
 
 class LocalClassifier(Classifier):
@@ -77,28 +90,23 @@ class LocalClassifier(Classifier):
     async def per_source(self, lens: Lens, context: Any) -> Answer | None:
         return None
 
-    def question(self, lens: Lens) -> dict[str, Any] | None:
+    def question(self, lens: Lens) -> LocalQuestion | None:
         if lens.subject not in {Subject.QUESTION, Subject.ANSWER} or lens.needs_grounding:
             return None
-        reads = str(lens.subject)
+        reads = lens.subject
         answer = lens.answer
         if self.positive:
-            return {"kind": "fixed", "reads": reads} if isinstance(answer, Flag) else None
+            return LocalQuestion("fixed", reads) if isinstance(answer, Flag) else None
         if isinstance(answer, Flag):
             statement = answer.yes if answer.yes not in {"", Flag().yes} else lens.question
-            return {"kind": "flag", "reads": reads, "statements": [statement]}
+            return LocalQuestion("flag", reads, [statement])
         if isinstance(answer, Choice):
             statements = [
                 self.about(answer.criteria.get(label) or label) for label in answer.labels
             ]
-            return {
-                "kind": "choice",
-                "reads": reads,
-                "labels": list(answer.labels),
-                "statements": statements,
-            }
+            return LocalQuestion("choice", reads, statements, list(answer.labels))
         if isinstance(answer, Score):
-            return {"kind": "score", "reads": reads, "statements": [answer.high]}
+            return LocalQuestion("score", reads, [answer.high])
         return None
 
     def text(self, text: str, limit: int) -> str:
@@ -114,36 +122,40 @@ class LocalClassifier(Classifier):
         return f"This text is about {text[:1].lower() + text[1:]}."
 
     async def classify(
-        self, state: dict[str, Any], questions: dict[str, Any], *, timeout: float | None = None
+        self,
+        state: dict[str, Any],
+        questions: dict[str, LocalQuestion],
+        *,
+        timeout: float | None = None,
     ) -> dict[str, Answer]:
         texts = {
-            str(Subject.QUESTION): state.get("user_message", ""),
-            str(Subject.ANSWER): state.get("assistant_reply", ""),
+            Subject.QUESTION: state.get("user_message", ""),
+            Subject.ANSWER: state.get("assistant_reply", ""),
         }
         return await asyncio.to_thread(self._classify_texts, texts, questions)
 
     def _classify_texts(
-        self, texts: dict[str, str], questions: dict[str, Any]
+        self, texts: dict[Subject, str], questions: dict[str, LocalQuestion]
     ) -> dict[str, Answer]:
         runner = loaded_runner(self.model, self.file)
         if runner is None:
             return {}
         answers: dict[str, Answer] = {}
         for name, question in questions.items():
-            text = texts[question["reads"]]
+            text = texts[question.reads]
             try:
-                if question["kind"] == "fixed":
+                if question.kind == "fixed":
                     [probabilities] = runner.run([(text, None)])
                     yes = probabilities[runner.label_index(self.positive)]
                     answers[name] = yes_answer(yes, self.model, f"{self.positive} {yes:.2f}")
                     continue
-                entailed = runner.entailment([(text, s) for s in question["statements"]])
+                entailed = runner.entailment([(text, s) for s in question.statements])
             except TooLongError:
                 answers[name] = Answer(error=TOO_LONG)
                 continue
-            if question["kind"] == "flag":
+            if question.kind == "flag":
                 answers[name] = yes_answer(entailed[0], self.model, f"entails {entailed[0]:.2f}")
-            elif question["kind"] == "score":
+            elif question.kind == "score":
                 answers[name] = Answer(
                     value=entailed[0], confidence=SCORE_CONFIDENCE, model=self.model
                 )
@@ -152,10 +164,10 @@ class LocalClassifier(Classifier):
                 shares = [e / total for e in entailed]
                 best = max(range(len(shares)), key=shares.__getitem__)
                 answers[name] = Answer(
-                    value=question["labels"][best],
+                    value=question.labels[best],
                     confidence=shares[best],
                     model=self.model,
-                    rationale=ranked_rationale(zip(question["labels"], shares, strict=True)),
+                    rationale=ranked_rationale(zip(question.labels, shares, strict=True)),
                 )
         return answers
 

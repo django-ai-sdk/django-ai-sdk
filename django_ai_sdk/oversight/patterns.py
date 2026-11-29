@@ -5,7 +5,7 @@ import bisect
 import json
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -216,7 +216,9 @@ PATTERNS_TIMEOUT = 2.0
 NOT_AFTER_CHARS = 40
 
 
-Compiled = tuple[list[tuple[str, re.Pattern[str]]], dict[str, re.Pattern[str]]]
+class CompiledPatterns(NamedTuple):
+    patterns: list[tuple[str, re.Pattern[str]]]
+    not_after: dict[str, re.Pattern[str]]
 
 
 class PatternJudge(Judge):
@@ -252,7 +254,7 @@ class PatternJudge(Judge):
         self.own_not_after = not_after
         self.flags = flags
         self.miss_confidence = miss_confidence
-        self._compiled: Compiled | None = None
+        self._compiled: CompiledPatterns | None = None
 
     def pattern_table(self) -> PatternTable:
         if not self.kinds:
@@ -265,7 +267,7 @@ class PatternJudge(Judge):
         own = self.table if isinstance(self.table, Mapping) else {"": list(self.table)}
         return {**{kind: PII_PATTERNS[kind] for kind in self.kinds}, **own}
 
-    def compiled(self) -> Compiled:
+    def compiled(self) -> CompiledPatterns:
         """The patterns and the not_after regexes, compiled on first use.
 
         A bad regex raises re.error, an unknown kind ImproperlyConfigured.
@@ -281,7 +283,7 @@ class PatternJudge(Judge):
             given = self.own_not_after
             before = given if given is not None else (PII_NOT_AFTER if self.kinds else {})
             not_after = {label: re.compile(p, self.flags) for label, p in before.items()}
-            self._compiled = (patterns, not_after)
+            self._compiled = CompiledPatterns(patterns, not_after)
         return self._compiled
 
     @property
@@ -294,8 +296,7 @@ class PatternJudge(Judge):
         self.compiled()
 
     def labels(self) -> list[str]:
-        patterns, _ = self.compiled()
-        return list(dict.fromkeys(label for label, _ in patterns if label))
+        return list(dict.fromkeys(label for label, _ in self.compiled().patterns if label))
 
     def find(self, text: str, default_label: str = "") -> list[TextSpan]:
         spans: list[TextSpan] = []

@@ -145,8 +145,8 @@ class LLMJudge(Judge):
 
     def text_limits(self) -> tuple[int, int]:
         """The question and answer limits; `text_chars`, when given, replaces both."""
-        if "TEXT_CHARS" in vars(self):
-            return self.TEXT_CHARS, self.TEXT_CHARS
+        if self.own_text_chars is not None:
+            return self.own_text_chars, self.own_text_chars
         return INPUT_CHARS, OUTPUT_CHARS
 
     def describe(self) -> dict[str, Any]:

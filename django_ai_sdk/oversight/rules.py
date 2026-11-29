@@ -352,8 +352,8 @@ ACTION_KINDS: dict[str, type[Action]] = {
     cls.kind: cls for cls in (Mask, RestrictTools, Block, Queue, Notify)
 }
 
-ACTION_ORDER = ("block", "restrict_tools", "mask", "queue", "notify")
-USER_FACING = frozenset({"block", "restrict_tools", "mask"})
+ACTION_ORDER = tuple(cls.kind for cls in (Block, RestrictTools, Mask, Queue, Notify))
+USER_FACING = frozenset({Block.kind, RestrictTools.kind, Mask.kind})
 
 
 def action_from_dict(node: Mapping[str, Any]) -> Action:

@@ -8,8 +8,8 @@ from django.core.exceptions import ImproperlyConfigured
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, build_judges
-from django_ai_sdk.oversight.lenses import Lens, changed_lens
-from django_ai_sdk.oversight.rules import Mask, Rule
+from django_ai_sdk.oversight.lenses import Choice, Entities, Flag, Lens, changed_lens
+from django_ai_sdk.oversight.rules import USER_FACING, Block, Mask, Rule
 from django_ai_sdk.oversight.types import Capture, Mode, Stage, Subject
 
 if TYPE_CHECKING:
@@ -24,14 +24,14 @@ class Policy:
     name: str = ""
     label: str = ""
     description: str = ""
-    extends: list[str] = []  # noqa: RUF012
-    lenses: Sequence[Lens] = []  # noqa: RUF012
-    rules: Sequence[Rule] = []  # noqa: RUF012
+    extends: list[str] = []
+    lenses: Sequence[Lens] = []
+    rules: Sequence[Rule] = []
     rule_mode: Mode | str | None = None
     capture: Capture | None = None
     stream_mode: str | None = None
     fail_mode: str | None = None
-    retention: dict[str, int] = {}  # noqa: RUF012
+    retention: dict[str, int] = {}
     origin: str = "code"
 
     @classmethod
@@ -112,7 +112,7 @@ def validate_rule(rule: Rule, lenses: Mapping[str, Lens]) -> None:
         )
     for name in sorted(rule.when.lenses("disputed")):
         lens = lenses.get(name)
-        if lens is not None and lens.answer.kind not in {"flag", "choice"}:
+        if lens is not None and not isinstance(lens.answer, Flag | Choice):
             raise ImproperlyConfigured(
                 f"Rule {rule.name!r} tests whether {lens.answer.kind} lens {name!r} is disputed, "
                 "but only a yes/no or a label can be: two scores or lists rarely match."
@@ -127,13 +127,13 @@ def validate_rule(rule: Rule, lenses: Mapping[str, Lens]) -> None:
                     "a tool call's arguments are never masked: block the call (Block) or take "
                     "the tool away (RestrictTools). Tool results are masked by the gate's mask "
                     "rules."
-                    if lens.subject == "tool_call"
+                    if lens.subject is Subject.TOOL_CALL
                     else "only the question and the answer are masked."
                 )
                 raise ImproperlyConfigured(
                     f"Rule {rule.name!r} masks what {lens.subject} lens {name!r} found, but {hint}"
                 )
-            if lens is not None and lens.answer.kind != "entities":
+            if lens is not None and not isinstance(lens.answer, Entities):
                 raise ImproperlyConfigured(
                     f"Rule {rule.name!r} masks what {lens.answer.kind} lens {name!r} found, but "
                     "only an entities lens says where: name the lenses to mask, "
@@ -171,8 +171,8 @@ class ResolvedPolicy:
     def changes_answer_at_finish(self) -> list[str]:
         finish = self.active_lenses(Stage.FINISH)
         reads = {
-            "block": {lens.name for lens in finish},
-            "mask": {
+            Block.kind: {lens.name for lens in finish},
+            Mask.kind: {
                 lens.name for lens in finish if lens.subject in {Subject.ANSWER, Subject.EXCHANGE}
             },
         }
@@ -195,7 +195,7 @@ class ResolvedPolicy:
         return any(
             rule.mode is Mode.ENFORCE
             and rule.lenses() & calls
-            and any(action.kind in {"block", "mask", "restrict_tools"} for action in rule.then)
+            and any(action.kind in USER_FACING for action in rule.then)
             for rule in self.rules.values()
         )
 

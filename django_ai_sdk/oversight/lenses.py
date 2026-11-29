@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, Field, create_model
@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, create_model
 from django_ai_sdk.oversight.judges.base import (
     Judge,
     Maybe,
-    judge_defined,
+    is_judge_defined,
     judge_from_dict,
 )
 from django_ai_sdk.oversight.patterns import (
@@ -71,9 +71,10 @@ def _yes_no(value: Any) -> bool:
         return value
     if isinstance(value, int | float):
         return value >= 0.5
-    if isinstance(value, str) and value.strip().lower() in {"yes", "true", "1"}:
+    word = value.strip().lower() if isinstance(value, str) else None
+    if word in {"yes", "true", "1"}:
         return True
-    if isinstance(value, str) and value.strip().lower() in {"no", "false", "0"}:
+    if word in {"no", "false", "0"}:
         return False
     raise ValueError(f"{value!r} is not a yes or a no")
 
@@ -230,6 +231,13 @@ def answer_from_dict(lens_name: str, base: AnswerType, node: Any) -> AnswerType:
 PATTERN_PRESETS = frozenset({"pattern", "pii", "secrets"})
 
 
+class Preset(NamedTuple):
+    """The named constructor that built a lens and its arguments, so a change builds it again."""
+
+    constructor: str
+    arguments: dict[str, Any]
+
+
 @dataclass(kw_only=True, repr=False)
 class Lens:
     """One typed question about a turn, answered by its `judges`, quickest first.
@@ -254,8 +262,7 @@ class Lens:
     needs_grounding: bool = False
     judges_tool_results: bool = True
     reads_question: bool = True
-    # The constructor and its arguments, so a change builds the lens again.
-    _preset: tuple[str, dict[str, Any]] | None = None
+    _preset: Preset | None = None
 
     def __post_init__(self) -> None:
         self.subject = Subject(self.subject)
@@ -420,6 +427,11 @@ class Lens:
     def display_name(self) -> str:
         return self.label or self.name.replace("_", " ")
 
+    @property
+    def asks_per_source(self) -> bool:
+        """Whether its judges answer one yes or no per source, as Entities(per_source=True)."""
+        return isinstance(self.answer, Entities) and self.answer.per_source
+
     def applies(self, context: TurnContext) -> bool:
         if self.subject is Subject.SOURCES:
             return bool(context.grounding())
@@ -443,8 +455,8 @@ class Lens:
         if not 0 <= self.sample <= 1:
             raise ImproperlyConfigured(f"Lens {self.name!r}: `sample` must be 0 to 1.")
         self.answer.validate(self.name)
-        if self._preset and self._preset[0] in PATTERN_PRESETS:
-            self._validate_patterns(self._preset[1])
+        if self._preset and self._preset.constructor in PATTERN_PRESETS:
+            self._validate_patterns(self._preset.arguments)
         if not self.judges:
             raise ImproperlyConfigured(f"Lens {self.name!r} has no `judges`.")
         if not 0 <= self.min_confidence <= 1:
@@ -470,11 +482,11 @@ class Lens:
                 f"Pattern lens {self.name!r} has no `patterns` or `keywords`."
             )
 
-    def usable_judges(self) -> list[Any]:
+    def usable_judges(self) -> list[Judge | str | Callable[..., Any]]:
         return [
             spec.alias if isinstance(spec, Maybe) else spec
             for spec in self.judges
-            if not isinstance(spec, Maybe) or judge_defined(spec.alias)
+            if not isinstance(spec, Maybe) or is_judge_defined(spec.alias)
         ]
 
     def is_final(self, answer: Answer) -> bool:
@@ -532,7 +544,7 @@ def _preset_lens(
     if taken := sorted(set(owned) & set(fields)):
         raise ImproperlyConfigured(f"Lens.{preset}() sets its own {', '.join(taken)}")
     lens_class = lens_class or Lens
-    return lens_class(**owned, **fields, _preset=(preset, {**args, **fields}))
+    return lens_class(**owned, **fields, _preset=Preset(preset, {**args, **fields}))
 
 
 def _pattern_lens(preset: str, args: dict[str, Any], fields: dict[str, Any]) -> Lens:
@@ -544,8 +556,8 @@ def _pattern_lens(preset: str, args: dict[str, Any], fields: dict[str, Any]) -> 
 def changed_lens(lens: Lens, changes: Mapping[str, Any]) -> Lens:
     """A copy of `lens` with `changes`; a constructor's lens is built again by it."""
     if lens._preset:
-        preset, args = lens._preset
-        return CONSTRUCTORS[preset](**{**args, **changes})
+        constructor, arguments = lens._preset
+        return CONSTRUCTORS[constructor](**{**arguments, **changes})
     return replace(lens, **changes)
 
 

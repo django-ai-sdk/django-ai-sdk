@@ -72,6 +72,8 @@ class Judge(ABC):
     timeout: float = DEFAULT_TIMEOUT
     name: str = ""
     TEXT_CHARS: int = 0
+    # The `text_chars` this judge was built with, None when it keeps its class's limit.
+    own_text_chars: int | None = None
 
     def __init__(
         self, *, name: str = "", timeout: float | None = None, text_chars: int | None = None
@@ -81,7 +83,7 @@ class Judge(ABC):
         if timeout is not None:
             self.timeout = timeout
         if text_chars is not None:
-            self.TEXT_CHARS = text_chars
+            self.TEXT_CHARS = self.own_text_chars = text_chars
 
     @staticmethod
     def pattern(**options: Any) -> PatternJudge:
@@ -296,14 +298,12 @@ def masked_clip(text: str, limit: int) -> str:
 def too_long(
     lens: Lens, context: TurnContext, *, input_chars: int, output_chars: int, tool_chars: int
 ) -> bool:
-    from django_ai_sdk.oversight.lenses import Entities
     from django_ai_sdk.oversight.patterns import mask_secrets
 
     judged: list[tuple[str, int]] = []
     if lens.subject in {Subject.QUESTION, Subject.EXCHANGE}:
         judged.append((context.input, input_chars))
-    per_source = isinstance(lens.answer, Entities) and lens.answer.per_source
-    if lens.subject in {Subject.ANSWER, Subject.EXCHANGE} or per_source:
+    if lens.subject in {Subject.ANSWER, Subject.EXCHANGE} or lens.asks_per_source:
         judged.append((context.output, output_chars))
     if lens.subject is Subject.TOOL_CALL and context.tool_call:
         arguments = json.dumps(context.tool_call.arguments, ensure_ascii=False, default=str)
@@ -482,7 +482,7 @@ def alias_table() -> dict[str, Any]:
     return dict(setting("JUDGES"))
 
 
-def judge_defined(name: str) -> bool:
+def is_judge_defined(name: str) -> bool:
     return name in _registered or name in alias_table()
 
 
@@ -518,8 +518,7 @@ def build_judge_setting(name: str) -> Judge:
         raise ImproperlyConfigured(
             f"AI_SDK_OVERSIGHT['JUDGES'][{name!r}] is not {JUDGE_CONFIG_FORMS}"
         )
-    judge = judge_from_dict(config)
-    assert isinstance(judge, Judge)
+    judge = judge_from_config(config)
     if not config.get("name"):
         judge.name = name
     return judge
@@ -558,18 +557,23 @@ def judge_from_dict(spec: Any) -> Judge | Maybe | str:
         raise ImproperlyConfigured(
             f'Judge {spec!r} is not a judge name, {{"maybe": "name"}}, or {JUDGE_CONFIG_FORMS}'
         )
-    kwargs = dict(spec)
+    return judge_from_config(spec)
+
+
+def judge_from_config(config: dict[str, Any]) -> Judge:
+    """Build `{"kind": constructor, **kwargs}` or `{"class": "dotted.Path", **kwargs}`."""
+    kwargs = dict(config)
     if "class" in kwargs:
         path = kwargs["class"]
         if not (isinstance(path, str) and "." in path):
             raise ImproperlyConfigured(
-                f'Judge config {spec!r}: "class" is a dotted path to a Judge subclass of your '
+                f'Judge config {config!r}: "class" is a dotted path to a Judge subclass of your '
                 f'own; build a built-in judge with {{"kind": ...}}, one of {", ".join(JUDGE_KINDS)}'
             )
         return build_configured(kwargs, Judge, "")
     kind = kwargs.pop("kind")
     if kind not in JUDGE_KINDS:
         raise ImproperlyConfigured(
-            f"Judge config {spec!r}: unknown kind {kind!r}; one of {', '.join(JUDGE_KINDS)}"
+            f"Judge config {config!r}: unknown kind {kind!r}; one of {', '.join(JUDGE_KINDS)}"
         )
     return JUDGE_KINDS[kind](**kwargs)

@@ -306,14 +306,20 @@ def broken_reason(name: str) -> str:
 
 def ancestors(name: str) -> list[str]:
     found: list[str] = []
-    todo = list(getattr(find_policy_class(name), "extends", []) or [])
+    todo = _parents(name)
     while todo:
         parent = todo.pop(0)
         if parent in found or parent == name:
             continue
         found.append(parent)
-        todo.extend(getattr(find_policy_class(parent), "extends", []) or [])
+        todo.extend(_parents(parent))
     return found
+
+
+def _parents(name: str) -> list[str]:
+    """The names the registered policy `name` extends; none when it is not registered."""
+    cls = find_policy_class(name)
+    return list(cls.extends or []) if cls is not None else []
 
 
 def invalidate_policy(name: str | None = None) -> None:

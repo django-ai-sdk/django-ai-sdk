@@ -25,7 +25,7 @@ from django_ai_sdk.oversight.judges.base import (
     build_judge_setting,
     is_function_judge,
     is_judge_config,
-    judge_defined,
+    is_judge_defined,
     judge_names,
     registered_judges,
     takes_text_and_context,
@@ -38,11 +38,14 @@ from django_ai_sdk.oversight.registry import (
     get_invalid_policies,
     get_policies,
 )
-from django_ai_sdk.oversight.rules import Mask, Notify
+from django_ai_sdk.oversight.rules import Block, Mask, Notify, RestrictTools
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
+
+    from django_ai_sdk.oversight.lenses import Lens
+    from django_ai_sdk.oversight.policy import ResolvedPolicy
 
 PREFIX = "ai_sdk.oversight"
 
@@ -252,7 +255,9 @@ def policy_checks(in_use: set[str]) -> list[Any]:
     return messages
 
 
-def notify_checks(name: str, resolved: Any, notifiers: set[str], *, in_use: bool) -> list[Any]:
+def notify_checks(
+    name: str, resolved: ResolvedPolicy, notifiers: set[str], *, in_use: bool
+) -> list[Any]:
     messages: list[Any] = []
     for rule in resolved.active_rules():
         for action in rule.then:
@@ -279,7 +284,7 @@ def notify_checks(name: str, resolved: Any, notifiers: set[str], *, in_use: bool
     return messages
 
 
-def waiting_rule_checks(name: str, resolved: Any) -> list[Any]:
+def waiting_rule_checks(name: str, resolved: ResolvedPolicy) -> list[Any]:
     from django_ai_sdk.oversight.guard.masking import gate_masking_lenses
 
     messages: list[Any] = []
@@ -292,7 +297,7 @@ def waiting_rule_checks(name: str, resolved: Any) -> list[Any]:
             for n in sorted(rule.lenses())
             if (lens := resolved.lenses.get(n)) is not None and lens.enabled
         ]
-        stopping = sorted({a.kind for a in rule.then} & {"block", "restrict_tools"})
+        stopping = sorted({a.kind for a in rule.then} & {Block.kind, RestrictTools.kind})
         inline = [lens.name for lens in lenses if set(lens.stages) & set(INLINE_STAGES)]
         reflect_only = [lens.name for lens in lenses if set(lens.stages) == {Stage.REFLECT}]
         if stopping and inline and reflect_only:
@@ -303,7 +308,7 @@ def waiting_rule_checks(name: str, resolved: Any) -> list[Any]:
                     f"judged only at reflect: when {inline} fail or leave it undecided, the "
                     "rule waits for reflect, where it can no longer act.",
                     hint="Judge those lenses inline too, or split the rule: one that blocks on "
-                    "the inline lenses, and one for reflect that alerts or queues.",
+                    "the inline lenses, and one for reflect that notifies or queues.",
                     id=f"{PREFIX}.W018",
                 )
             )
@@ -324,7 +329,7 @@ def waiting_rule_checks(name: str, resolved: Any) -> list[Any]:
     return messages
 
 
-def stream_mode_checks(name: str, resolved: Any) -> list[Any]:
+def stream_mode_checks(name: str, resolved: ResolvedPolicy) -> list[Any]:
     if resolved.stream_mode != "live":
         return []
     acting = resolved.changes_answer_at_finish()
@@ -341,7 +346,7 @@ def stream_mode_checks(name: str, resolved: Any) -> list[Any]:
     ]
 
 
-def lens_checks(name: str, resolved: Any) -> list[Any]:
+def lens_checks(name: str, resolved: ResolvedPolicy) -> list[Any]:
     messages: list[Any] = []
     dead: set[str] = set()
     optional: set[str] = set()
@@ -353,7 +358,7 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
                 id=f"{PREFIX}.E004",
             )
             for judge in judge_names(lens.judges)
-            if not judge_defined(judge)
+            if not is_judge_defined(judge)
         )
         if not lens.judges:
             continue
@@ -386,18 +391,18 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
     return messages
 
 
-def _can_answer(judge: Any, lens: Any) -> bool:
+def _can_answer(judge: Judge, lens: Lens) -> bool:
     try:
         return not judge.missing() and judge.answers(lens)
     except Exception:
         return False
 
 
-def built_judges(resolved: Any, lens: Any) -> list[Judge]:
+def built_judges(resolved: ResolvedPolicy, lens: Lens) -> list[Judge]:
     return [judge for judge in resolved.judges_for(lens) if isinstance(judge, Judge)]
 
 
-def deadline_errors(name: str, resolved: Any) -> list[Any]:
+def deadline_errors(name: str, resolved: ResolvedPolicy) -> list[Any]:
     from django_ai_sdk.oversight.guard.judging import FAIL_CLOSED_ACTIONS
 
     messages: list[Any] = []
@@ -439,7 +444,7 @@ def deadline_errors(name: str, resolved: Any) -> list[Any]:
     return messages
 
 
-def policy_errors(name: str, resolved: Any) -> list[str]:
+def policy_errors(name: str, resolved: ResolvedPolicy) -> list[str]:
     found = [m for m in lens_checks(name, resolved) if m.is_serious()]
     found += [
         *waiting_rule_checks(name, resolved),
@@ -458,7 +463,7 @@ def deadline_checks() -> list[Any]:
     return messages
 
 
-def build_or_none(name: str) -> Any:
+def build_or_none(name: str) -> ResolvedPolicy | None:
     try:
         return build_policy(name)
     except Exception:
@@ -539,7 +544,7 @@ def default_policy_checks() -> list[Any]:
 
 
 def capture_checks() -> list[Any]:
-    if str(setting("CAPTURE")) != "full":
+    if setting("CAPTURE") != Capture.FULL:
         return []
     return [
         Warning(
