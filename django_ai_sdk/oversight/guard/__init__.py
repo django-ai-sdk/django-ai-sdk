@@ -23,13 +23,13 @@ from django_ai_sdk.oversight.agents import (
     turn_channel,
 )
 from django_ai_sdk.oversight.calls import settled
-from django_ai_sdk.oversight.conf import is_enabled, setting, validate_retention
+from django_ai_sdk.oversight.conf import default_fail_mode, is_enabled, setting, validate_retention
 from django_ai_sdk.oversight.content import as_source
 from django_ai_sdk.oversight.guard import stages
 from django_ai_sdk.oversight.guard.judging import Answered, Matched
 from django_ai_sdk.oversight.guard.masking import TurnMasks
 from django_ai_sdk.oversight.guard.notices import TurnNotices, merge_restrict
-from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy, default_fail_mode
+from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
 from django_ai_sdk.oversight.recording import record_turn
 from django_ai_sdk.oversight.types import (
     Capture,

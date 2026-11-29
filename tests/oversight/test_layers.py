@@ -54,7 +54,6 @@ LAYERS = {
         modules=(f"{OVERSIGHT}.authoring",),
         may_import=("core", "review"),
         why="Policies written at runtime, registered beside code's.",
-        avoids=(f"{OVERSIGHT}.checks",),
     ),
     "authoring routes": Layer(
         modules=("django_ai_sdk.contrib.ninja.oversight_authoring",),
@@ -149,6 +148,14 @@ def test_each_module_imports_only_what_its_layer_may(path):
     found = forbidden_imports(path)
     layer = layer_of(module_name(path))
     assert not found, f"{module_name(path)} ({layer}) may not import {found}"
+
+
+def test_the_checks_authoring_imports_leave_agents_and_tasks_unloaded():
+    # Authoring checks a definition with checks.policy_errors: importing checks must not
+    # load the agents or the reflect task.
+    tree = ast.parse((PACKAGE / "oversight" / "checks.py").read_text(encoding="utf-8"))
+    top_level = {node.module for node in tree.body if isinstance(node, ast.ImportFrom)}
+    assert top_level.isdisjoint({f"{OVERSIGHT}.agents", f"{OVERSIGHT}.tasks"})
 
 
 def test_every_module_the_table_names_exists():

@@ -491,7 +491,7 @@ class TestJudgePoolDeployChecks:
         assert "three" in found.msg and "'fc-e017'" in found.msg
 
     def test_neither_refuses_an_authored_definition(self, registry_snapshot: Any):
-        from django_ai_sdk.oversight.policy import policy_errors
+        from django_ai_sdk.oversight.checks import policy_errors
         from django_ai_sdk.oversight.registry import build_policy
 
         register_judge("fc_dup", lambda text: False)

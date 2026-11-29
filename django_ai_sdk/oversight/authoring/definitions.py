@@ -7,13 +7,9 @@ from typing import Any
 from django.core.exceptions import ImproperlyConfigured
 
 from django_ai_sdk.oversight.authoring.apps import authoring_setting
+from django_ai_sdk.oversight.checks import policy_errors
 from django_ai_sdk.oversight.lenses import Lens, lens_from_dict
-from django_ai_sdk.oversight.policy import (
-    Policy,
-    ResolvedPolicy,
-    policy_errors,
-    validate_policy,
-)
+from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy, validate_policy
 from django_ai_sdk.oversight.registry import (
     ancestors,
     build_policy,

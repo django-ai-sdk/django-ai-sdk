@@ -8,33 +8,29 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 from django_ai_sdk.checks import dict_setting_errors
-from django_ai_sdk.oversight.agents import attribute_policy
 from django_ai_sdk.oversight.conf import (
     FAIL_MODES,
     STREAM_MODES,
     UNGUARDED_MODES,
     configured,
+    deadline_ms,
     is_enabled,
     is_retention,
     setting,
 )
 from django_ai_sdk.oversight.judges.base import (
     JUDGE_CONFIG_FORMS,
+    Judge,
     alias_table,
     build_judge_setting,
     is_function_judge,
     is_judge_config,
+    judge_defined,
+    judge_names,
     registered_judges,
     takes_text_and_context,
 )
 from django_ai_sdk.oversight.notifiers import configured_notifiers, is_notifier_config
-from django_ai_sdk.oversight.policy import (
-    PREFIX,
-    deadline_errors,
-    lens_checks,
-    stream_mode_checks,
-    waiting_rule_checks,
-)
 from django_ai_sdk.oversight.registry import (
     ancestors,
     build_policy,
@@ -42,12 +38,13 @@ from django_ai_sdk.oversight.registry import (
     get_invalid_policies,
     get_policies,
 )
-from django_ai_sdk.oversight.rules import Notify
-from django_ai_sdk.oversight.tasks import reflect_turn
-from django_ai_sdk.oversight.types import Capture, Mode
+from django_ai_sdk.oversight.rules import Mask, Notify
+from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
+
+PREFIX = "ai_sdk.oversight"
 
 
 def check_oversight(app_configs: Any = None, **kwargs: Any) -> list[Any]:
@@ -183,6 +180,8 @@ def agent_runtime_bases() -> list[type]:
 
 
 def agent_policy_name(cls: type) -> str:
+    from django_ai_sdk.oversight.agents import attribute_policy
+
     name, source = attribute_policy(cls)
     return name if source == "agent" else ""
 
@@ -278,6 +277,176 @@ def notify_checks(name: str, resolved: Any, notifiers: set[str], *, in_use: bool
                     )
                 )
     return messages
+
+
+def waiting_rule_checks(name: str, resolved: Any) -> list[Any]:
+    from django_ai_sdk.oversight.guard.masking import gate_masking_lenses
+
+    messages: list[Any] = []
+    gate_masking = {lens.name for lens in gate_masking_lenses(resolved)}
+    for rule in resolved.active_rules():
+        if rule.mode is not Mode.ENFORCE:
+            continue
+        lenses = [
+            lens
+            for n in sorted(rule.lenses())
+            if (lens := resolved.lenses.get(n)) is not None and lens.enabled
+        ]
+        stopping = sorted({a.kind for a in rule.then} & {"block", "restrict_tools"})
+        inline = [lens.name for lens in lenses if set(lens.stages) & set(INLINE_STAGES)]
+        reflect_only = [lens.name for lens in lenses if set(lens.stages) == {Stage.REFLECT}]
+        if stopping and inline and reflect_only:
+            messages.append(
+                Warning(
+                    f"Enforced rule {rule.name!r} in policy {name!r} would "
+                    f"{' or '.join(stopping)} on {inline}, but also reads {reflect_only}, "
+                    f"judged only at reflect: when {inline} fail or leave it undecided, the "
+                    "rule waits for reflect, where it can no longer act.",
+                    hint="Judge those lenses inline too, or split the rule: one that blocks on "
+                    "the inline lenses, and one for reflect that alerts or queues.",
+                    id=f"{PREFIX}.W018",
+                )
+            )
+        masks = [a for a in rule.then if isinstance(a, Mask)]
+        masked = sorted(gate_masking & {n for a in masks for n in a.lenses or rule.lenses()})
+        after_gate = [lens.name for lens in lenses if Stage.GATE not in lens.stages]
+        if masked and after_gate:
+            messages.append(
+                Warning(
+                    f"Enforced rule {rule.name!r} in policy {name!r} masks {masked} in the "
+                    f"question, but also reads {after_gate}, judged after the gate: the rule "
+                    "waits for them, so the model reads the question unmasked.",
+                    hint="Split the rule: one that masks on the gate lenses, and one for the "
+                    "others.",
+                    id=f"{PREFIX}.W019",
+                )
+            )
+    return messages
+
+
+def stream_mode_checks(name: str, resolved: Any) -> list[Any]:
+    if resolved.stream_mode != "live":
+        return []
+    acting = resolved.changes_answer_at_finish()
+    if not acting:
+        return []
+    return [
+        Warning(
+            f"Policy {name!r} masks or withholds the answer at finish ({', '.join(acting)}), "
+            "but streams it live: the client has the text before finish judges it.",
+            hint="Set stream_mode 'auto' on the policy (or AI_SDK_OVERSIGHT['STREAM_MODE']), "
+            "or use a client that applies the data-oversight 'replace'.",
+            id=f"{PREFIX}.W011",
+        )
+    ]
+
+
+def lens_checks(name: str, resolved: Any) -> list[Any]:
+    messages: list[Any] = []
+    dead: set[str] = set()
+    optional: set[str] = set()
+    for lens in resolved.lenses.values():
+        messages.extend(
+            Error(
+                f"Lens {lens.name!r} in policy {name!r} names judge {judge!r}, which neither "
+                "register_judge nor AI_SDK_OVERSIGHT['JUDGES'] defines",
+                id=f"{PREFIX}.E004",
+            )
+            for judge in judge_names(lens.judges)
+            if not judge_defined(judge)
+        )
+        if not lens.judges:
+            continue
+        if lens.enabled and not any(
+            _can_answer(judge, lens) for judge in built_judges(resolved, lens)
+        ):
+            dead.add(lens.name)
+            if not lens.usable_judges():
+                optional.add(lens.name)
+    for rule in resolved.rules.values():
+        blind = sorted(rule.lenses() & dead)
+        if rule.mode is not Mode.ENFORCE or not blind:
+            continue
+        if set(blind) <= optional:
+            messages.append(
+                Warning(
+                    f"Enforced rule {rule.name!r} in policy {name!r} reads {blind}, whose "
+                    "judges are all optional and none is defined here: it never acts.",
+                    id=f"{PREFIX}.W008",
+                )
+            )
+        else:
+            messages.append(
+                Error(
+                    f"Enforced rule {rule.name!r} in policy {name!r} reads {blind}, which no "
+                    "judge here can answer.",
+                    id=f"{PREFIX}.E007",
+                )
+            )
+    return messages
+
+
+def _can_answer(judge: Any, lens: Any) -> bool:
+    try:
+        return not judge.missing() and judge.answers(lens)
+    except Exception:
+        return False
+
+
+def built_judges(resolved: Any, lens: Any) -> list[Judge]:
+    return [judge for judge in resolved.judges_for(lens) if isinstance(judge, Judge)]
+
+
+def deadline_errors(name: str, resolved: Any) -> list[Any]:
+    from django_ai_sdk.oversight.guard.judging import FAIL_CLOSED_ACTIONS
+
+    messages: list[Any] = []
+    for stage in (Stage.GATE, Stage.TOOL):
+        deadline = deadline_ms(stage)
+        if not deadline:
+            continue
+        slow: dict[str, float] = {}
+        for lens in resolved.active_lenses(stage):
+            timeouts = [
+                judge.timeout
+                for judge in built_judges(resolved, lens)
+                if judge.external and judge.timeout * 1000 > deadline
+            ]
+            if timeouts:
+                slow[lens.name] = max(timeouts)
+        for rule in resolved.active_rules():
+            protective = [
+                a for a in rule.then if a.kind in FAIL_CLOSED_ACTIONS and stage in a.effective
+            ]
+            reads = sorted(rule.lenses() & set(slow))
+            if rule.mode is not Mode.ENFORCE or not protective or not reads:
+                continue
+            seconds = max(slow[lens] for lens in reads)
+            messages.append(
+                Error(
+                    f"Enforced rule {rule.name!r} in policy {name!r} reads {reads} at "
+                    f"{stage.value}, where it may ask a model judge "
+                    f"with a timeout of {seconds:g} s against a "
+                    f"{stage.value} deadline of {deadline:g} ms: on a slow answer the "
+                    "lens fails, and the rule blocks (or, with FAIL_MODE 'open', lets "
+                    "it through unjudged).",
+                    hint="Answer the lens with Judge.local() "
+                    f"instead, raise AI_SDK_OVERSIGHT['DEADLINE_MS']['{stage.value}'] to "
+                    "the judge's timeout, or move the lens to reflect.",
+                    id=f"{PREFIX}.E013",
+                )
+            )
+    return messages
+
+
+def policy_errors(name: str, resolved: Any) -> list[str]:
+    found = [m for m in lens_checks(name, resolved) if m.is_serious()]
+    found += [
+        *waiting_rule_checks(name, resolved),
+        *stream_mode_checks(name, resolved),
+        *deadline_errors(name, resolved),
+    ]
+    return [m.msg for m in found]
 
 
 def deadline_checks() -> list[Any]:
@@ -385,6 +554,8 @@ def capture_checks() -> list[Any]:
 def task_backend_checks() -> list[Any]:
     from django_tasks.backends.dummy import DummyBackend
     from django_tasks.backends.immediate import ImmediateBackend
+
+    from django_ai_sdk.oversight.tasks import reflect_turn
 
     try:
         backend = reflect_turn.get_backend()
