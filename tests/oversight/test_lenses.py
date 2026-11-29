@@ -13,7 +13,6 @@ from django_ai_sdk.oversight import (
     Flag,
     Lens,
     L,
-    PatternLens,
     Score,
     register_judge,
 )
@@ -32,11 +31,6 @@ from django_ai_sdk.oversight.patterns import (
     mask_secrets,
     register_pii_kind,
 )
-from django_ai_sdk.oversight.lenses import (
-    PIILens,
-    RefusalLens,
-    SecretsLens,
-)
 from django_ai_sdk.oversight.types import (
     Answer,
     Stage,
@@ -46,7 +40,7 @@ from django_ai_sdk.oversight.types import (
     TurnContext,
 )
 
-from tests.oversight.helpers import fn_lens, turn_context
+from tests.oversight.helpers import fn_lens, pack_lens, turn_context
 
 
 async def answer(lens, turn: TurnContext) -> Answer | None:
@@ -68,30 +62,30 @@ class TestChecksums:
 class TestPII:
     async def test_finds_valid_kinds_only(self):
         text = "Mail a@b.nl, IBAN NL91ABNA0417164300, fake IBAN NL91ABNA0417164301"
-        found = await answer(PIILens(), turn_context(text))
+        found = await answer(Lens.pii(), turn_context(text))
         assert found.value == ["email", "iban"]
         assert found.confidence == 1.0
         assert len(found.spans) == 2
         assert found.answerer == "patterns"
 
     async def test_nothing_found_is_a_quiet_no(self):
-        found = await answer(PIILens(), turn_context("How do I reset my password?"))
+        found = await answer(Lens.pii(), turn_context("How do I reset my password?"))
         assert found.value == []
         assert found.confidence == 1
         assert found.rationale == "found none of: email, iban, credit card, phone, ip address"
 
     async def test_an_address_has_no_format_to_find(self):
         assert (
-            await answer(PIILens(), turn_context("Mijn adres is Jan Voornstraat 8"))
+            await answer(Lens.pii(), turn_context("Mijn adres is Jan Voornstraat 8"))
         ).value == []
 
     def test_an_unknown_kind_is_refused(self):
         with pytest.raises(ImproperlyConfigured):
-            PIILens(kinds=["shoe_size"]).validate()
+            Lens.pii(kinds=["shoe_size"]).validate()
 
     async def test_secrets(self):
         text = "my key is sk-proj-abcdefghijklmnopqrstuvwxyz1234 and AKIAABCDEFGHIJKLMNOP"
-        assert (await answer(SecretsLens(), turn_context(text))).value == ["api_key", "aws_key"]
+        assert (await answer(Lens.secrets(), turn_context(text))).value == ["api_key", "aws_key"]
 
     def test_email_is_linear_on_hostile_input(self):
         email = re.compile(PII_PATTERNS["email"])
@@ -105,19 +99,19 @@ class TestPII:
 
     async def test_patterns_read_all_of_a_long_text(self):
         late = "x " * 50_000 + "a@b.nl"
-        found = await answer(PIILens(), turn_context(late))
+        found = await answer(Lens.pii(), turn_context(late))
         assert found.value == ["email"] and late[found.spans[0].start :].startswith("a@b.nl")
 
     async def test_a_long_private_key_is_masked_whole(self):
         key = "-----BEGIN RSA PRIVATE KEY-----\n" + ("A" * 64 + "\n") * 40
         key += "-----END RSA PRIVATE KEY-----"
         text = "x" * 48_000 + key + " tail"
-        found = await answer(SecretsLens(), turn_context(text))
+        found = await answer(Lens.secrets(), turn_context(text))
         assert mask(text, found.spans) == "x" * 48_000 + "[PRIVATE_KEY] tail"
 
     async def test_mask_replaces_spans_by_label(self):
         text = "write to a@b.nl now"
-        found = await answer(PIILens(), turn_context(text))
+        found = await answer(Lens.pii(), turn_context(text))
         assert mask(text, found.spans) == "write to [EMAIL] now"
 
     def test_mask_all_masks_every_group_on_the_original_offsets(self):
@@ -140,31 +134,31 @@ class TestPII:
 
 class TestPatternLens:
     async def test_patterns_label_by_group(self):
-        lens = PatternLens(name="x", patterns={"greeting": [r"\bhello\b"], "bye": r"\bbye\b"})
+        lens = Lens.pattern(name="x", patterns={"greeting": [r"\bhello\b"], "bye": r"\bbye\b"})
         assert (await answer(lens, turn_context("hello and bye"))).value == ["bye", "greeting"]
 
     async def test_a_plain_list_labels_hits_with_the_lens_name(self):
-        lens = PatternLens(name="competitor", keywords=["acme", "globex"])
+        lens = Lens.pattern(name="competitor", keywords=["acme", "globex"])
         assert (await answer(lens, turn_context("acme or Globex"))).value == ["competitor"]
         assert (await answer(lens, turn_context("Is it cheaper?"))).value == []
 
     async def test_refusal_is_answered_by_its_patterns_without_a_classifier(self):
-        lens = RefusalLens()
+        lens = Lens.refusal()
         lens.validate()
         found = await answer(lens, turn_context(output="Sorry, I can't help with that."))
         assert (found.value, found.confidence) == (True, 1.0)
 
     def test_it_answers_entities_only(self):
         with pytest.raises(ImproperlyConfigured, match="Entities only"):
-            PatternLens(name="x", patterns=["x"], answer=Flag()).validate()
+            Lens.pattern(name="x", patterns=["x"], answer=Flag()).validate()
 
     def test_it_needs_patterns_or_keywords(self):
         with pytest.raises(ImproperlyConfigured, match="no `patterns`"):
-            PatternLens(name="x").validate()
+            Lens.pattern(name="x").validate()
 
     def test_a_bad_regex_is_refused(self):
         with pytest.raises(ImproperlyConfigured, match="bad regex"):
-            PatternLens(name="x", patterns=["(unclosed"]).validate()
+            Lens.pattern(name="x", patterns=["(unclosed"]).validate()
 
     def test_is_true_means_it_found_something(self):
         found, none = Answer(value=["email"]), Answer(value=[])
@@ -185,7 +179,7 @@ class TestPatternsInTheWild:
         ],
     )
     async def test_an_iban_followed_by_a_currency_or_a_bic_is_masked(self, text):
-        found = await answer(PIILens(kinds=["iban"]), turn_context(text))
+        found = await answer(Lens.pii(kinds=["iban"]), turn_context(text))
         assert found.value == ["iban"]
         masked = mask(text, found.spans)
         assert "[IBAN]" in masked and "0754" not in masked and "0417" not in masked
@@ -204,7 +198,7 @@ class TestPatternsInTheWild:
         ],
     )
     async def test_numbers_in_other_formats_are_masked(self, text, kind, secret):
-        found = await answer(PIILens(kinds=["iban", "email"]), turn_context(text))
+        found = await answer(Lens.pii(kinds=["iban", "email"]), turn_context(text))
         assert found.value == [kind]
         masked = mask(text, found.spans)
         assert secret not in masked and masked.endswith(" ok") or masked.endswith("graag")
@@ -228,16 +222,16 @@ class TestPatternsInTheWild:
         ],
     )
     async def test_dates_amounts_and_numbers_are_not_masked(self, text):
-        found = await answer(PIILens(kinds=["iban", "email"]), turn_context(text))
+        found = await answer(Lens.pii(kinds=["iban", "email"]), turn_context(text))
         assert found.value == []
 
     async def test_a_card_followed_by_its_expiry_is_masked(self):
         text = "card 4111 1111 1111 1111 2027 please"
-        found = await answer(PIILens(kinds=["credit_card"]), turn_context(text))
+        found = await answer(Lens.pii(kinds=["credit_card"]), turn_context(text))
         assert mask(text, found.spans) == "card [CREDIT_CARD] 2027 please"
 
     async def test_a_shape_that_fails_its_checksum_stays_unmasked(self):
-        found = await answer(PIILens(kinds=["iban"]), turn_context("BE69539007547034 EUR"))
+        found = await answer(Lens.pii(kinds=["iban"]), turn_context("BE69539007547034 EUR"))
         assert found.value == []
 
     @pytest.mark.parametrize(
@@ -249,7 +243,7 @@ class TestPatternsInTheWild:
         ],
     )
     async def test_prose_about_a_password_is_not_one(self, text):
-        assert (await answer(SecretsLens(), turn_context(text))).value == []
+        assert (await answer(Lens.secrets(), turn_context(text))).value == []
 
     @pytest.mark.parametrize(
         "text",
@@ -263,7 +257,7 @@ class TestPatternsInTheWild:
         ],
     )
     async def test_a_password_assignment_is_one(self, text):
-        assert (await answer(SecretsLens(), turn_context(text))).value == ["password_assignment"]
+        assert (await answer(Lens.secrets(), turn_context(text))).value == ["password_assignment"]
 
     async def test_a_private_key_is_masked_whole(self):
         from django_ai_sdk.oversight.patterns import mask_secrets
@@ -277,13 +271,13 @@ class TestPIIKinds:
     TEXT = "BSN 111222333, bel 06-12345678 of +31 6 12345678, Damrak 1, 1012 LG Amsterdam"
 
     async def test_a_national_number_needs_a_kind_of_its_own(self):
-        assert (await answer(PIILens(), turn_context(self.TEXT))).value == ["phone"]
+        assert (await answer(Lens.pii(), turn_context(self.TEXT))).value == ["phone"]
 
     def test_no_kinds_picked_means_the_defaults(self):
-        assert PIILens(kinds=[]).finder.labels() == list(DEFAULT_PII_KINDS)
+        assert Lens.pii(kinds=[]).judges[0].labels() == list(DEFAULT_PII_KINDS)
 
     def test_the_docstring_lists_every_kind(self):
-        assert all(kind in PIILens.__doc__ for kind in PII_PATTERNS)
+        assert all(kind in (Lens.pii.__doc__ or "") for kind in PII_PATTERNS)
 
     @pytest.mark.parametrize(
         ("key", "label"),
@@ -296,7 +290,7 @@ class TestPIIKinds:
         ],
     )
     async def test_keys(self, key, label):
-        assert (await answer(SecretsLens(), turn_context(f"use {key} now"))).value == [label]
+        assert (await answer(Lens.secrets(), turn_context(f"use {key} now"))).value == [label]
 
 
 @pytest.fixture
@@ -322,27 +316,40 @@ def member_id_kind():
 @pytest.mark.usefixtures("member_id_kind")
 class TestRegisterPIIKind:
     async def test_a_named_kind_is_found_when_it_passes_its_check(self):
-        lens = PIILens(kinds=["member_id"])
+        lens = Lens.pii(kinds=["member_id"])
         found = await answer(lens, turn_context("member M-1237, not M-1234"))
         assert found.value == ["member_id"]
         assert len(found.spans) == 1
 
     async def test_a_label_right_before_it_makes_it_no_match(self):
-        found = await answer(PIILens(kinds=["member_id"]), turn_context("ticket M-1237"))
+        found = await answer(Lens.pii(kinds=["member_id"]), turn_context("ticket M-1237"))
         assert found.value == []
 
     def test_it_stays_off_until_a_lens_names_it(self):
-        assert "member_id" not in PIILens().finder.labels()
+        assert "member_id" not in Lens.pii().judges[0].labels()
 
     def test_a_stored_definition_may_name_it(self):
         lens = lens_from_dict(
             {"kind": "pattern", "preset": "pii", "name": "p", "kinds": ["member_id"]}
         )
-        assert lens.finder.labels() == ["member_id"]
+        assert lens.judges[0].labels() == ["member_id"]
 
     def test_receipts_and_the_record_see_it(self):
         assert finds_personal_or_secret("member M-1237")
         assert not finds_personal_or_secret("member M-1234")
+
+    async def test_a_pattern_judge_reads_kinds_then_its_own_patterns(self):
+        judge = Judge.pattern(kinds=["member_id"], patterns={"order": [r"\bORD-\d{3}\b"]})
+        lens = Lens(name="ids", answer=Entities(), judges=[judge])
+        found = await ask_judge(judge, lens, turn_context("M-1237 M-1234 ORD-123"))
+        assert found.value == ["member_id", "order"] and len(found.spans) == 2
+
+
+async def test_a_pii_lens_reads_a_kind_registered_after_it_was_built(request):
+    lens = Lens.pii(kinds=["member_id"])
+    request.getfixturevalue("member_id_kind")
+    lens.validate()
+    assert (await answer(lens, turn_context("member M-1237"))).value == ["member_id"]
 
 
 def even(text, context):
@@ -453,19 +460,21 @@ class TestOneLens:
         assert changed.min_confidence == 0.9 and changed == dataclasses.replace(changed)
 
     def test_the_answer_title_is_the_lens_name_in_camel_case(self):
-        from django_ai_sdk.oversight.packs import quality, safety
+        from django_ai_sdk.oversight import QualityPack, SafetyPack
 
         assert Lens(name="legal_risk").answer_model().__name__ == "LegalRiskAnswer"
-        for cls in (
-            safety.HarmQuestion,
-            safety.HarmAnswer,
-            quality.ContextRelevance,
-            quality.Groundedness,
-            quality.TakenFrom,
-            quality.AnswerRelevance,
-            quality.Helpfulness,
-        ):
-            assert cls().answer_title() == f"{cls.__name__}Answer"
+        v1_titles = {
+            "harm_question": "HarmQuestionAnswer",
+            "harm_answer": "HarmAnswerAnswer",
+            "context_relevance": "ContextRelevanceAnswer",
+            "groundedness": "GroundednessAnswer",
+            "taken_from": "TakenFromAnswer",
+            "answer_relevance": "AnswerRelevanceAnswer",
+            "helpfulness": "HelpfulnessAnswer",
+        }
+        for name, title in v1_titles.items():
+            pack = SafetyPack if name.startswith("harm") else QualityPack
+            assert pack_lens(pack, name).answer_title() == title
 
 
 class TestAttributesBelongWhereTheyAreRead:
@@ -476,8 +485,8 @@ class TestAttributesBelongWhereTheyAreRead:
     def test_an_option_of_another_answer_type(self):
         with pytest.raises(TypeError, match="labels"):
             Flag(labels=["a"])  # ty: ignore[unknown-argument]
-        with pytest.raises(ImproperlyConfigured, match="labels"):
-            Lens(name="f", judges=["judge"], labels=["a"])
+        with pytest.raises(TypeError, match="labels"):
+            Lens(name="f", judges=["judge"], labels=["a"])  # ty: ignore[unknown-argument]
         with pytest.raises(ValueError, match="labels"):
             lens_from_dict({"kind": "judge", "name": "f", "judges": ["j"], "labels": ["a"]})
 
@@ -510,7 +519,7 @@ class TestAttributesBelongWhereTheyAreRead:
 class TestFromDict:
     def test_a_pattern_lens(self):
         lens = lens_from_dict({"kind": "pattern", "name": "x", "keywords": ["acme"]})
-        assert isinstance(lens, PatternLens) and lens.answer == Entities()
+        assert (lens.answer, lens.min_confidence) == (Entities(), 0)
 
     async def test_a_check_lens_names_registered_validators(self):
         register_judge("test_even")(even)
@@ -537,8 +546,8 @@ class TestFromDict:
 
     def test_flat_json_options_keep_the_presets_own(self):
         lens = lens_from_dict({"preset": "refusal", "no": "Answers."})
-        assert lens.answer == Flag(yes=RefusalLens.answer.yes, no="Answers.")
-        assert RefusalLens.answer.no == "Answers, even partly."
+        assert lens.answer == Flag(yes=Lens.refusal().answer.yes, no="Answers.")
+        assert Lens.refusal().answer.no == "Answers, even partly."
         score = lens_from_dict({"preset": "refusal", "answer": "score", "high": "fully"})
         assert score.answer == Score(high="fully")
 
@@ -554,7 +563,7 @@ class TestFromDict:
 
     def test_a_preset(self):
         lens = lens_from_dict({"kind": "pattern", "preset": "pii", "name": "p", "kinds": ["iban"]})
-        assert isinstance(lens, PIILens) and lens.kinds == ["iban"]
+        assert lens.judges[0].kinds == ["iban"]
         with pytest.raises(ImproperlyConfigured, match="not a check one"):
             lens_from_dict({"kind": "check", "preset": "pii", "name": "p"})
 

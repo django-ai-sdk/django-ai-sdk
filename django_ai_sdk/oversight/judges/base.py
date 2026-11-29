@@ -22,7 +22,7 @@ from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Collection, Mapping
 
     from django_ai_sdk.oversight.judges.llm import LLMJudge
     from django_ai_sdk.oversight.judges.local import LocalClassifier
@@ -84,6 +84,7 @@ class Judge(ABC):
         *,
         patterns: PatternTable = (),
         keywords: PatternTable = (),
+        kinds: Collection[str] = (),
         verify: Mapping[str, Verifier] | None = None,
         not_after: Mapping[str, str] | None = None,
         flags: int = re.IGNORECASE,
@@ -91,12 +92,17 @@ class Judge(ABC):
         name: str = "",
         timeout: float | None = None,
     ) -> PatternJudge:
-        """Regexes and keywords: a hit is sure; a miss has `miss_confidence`."""
+        """Regexes and keywords: a hit is sure; a miss has `miss_confidence`.
+
+        A table is a dict {label: [regex]} or a list, whose hits take the lens name.
+        `kinds` names registered personal data kinds, read before `patterns`.
+        """
         from django_ai_sdk.oversight.patterns import PatternJudge
 
-        return PatternJudge(
+        judge = PatternJudge(
             patterns,
             keywords=keywords,
+            kinds=kinds,
             verify=verify,
             not_after=not_after,
             flags=flags,
@@ -104,6 +110,8 @@ class Judge(ABC):
             name=name,
             timeout=timeout,
         )
+        judge.compiled()
+        return judge
 
     @staticmethod
     def llm(

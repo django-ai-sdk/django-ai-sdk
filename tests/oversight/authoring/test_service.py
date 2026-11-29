@@ -405,13 +405,12 @@ class TestCodeKeepsItsRules:
         assert (await gate("au-base", "a xylophone")).blocked
 
     async def test_a_preset_cannot_replace_a_lens_by_its_default_name(self, registry_snapshot):
-        from django_ai_sdk.oversight import Block, L, Policy, Rule
-        from django_ai_sdk.oversight.packs.security import PIILens
+        from django_ai_sdk.oversight import Block, L, Lens, Policy, Rule
         from django_ai_sdk.oversight.registry import register_policy
 
         class Guarded(Policy):
             name = "au-pii"
-            lenses = [PIILens(stages=["gate"])]
+            lenses = [Lens.pii(stages=["gate"])]
             rules = [Rule("block_pii", when=L("pii").is_true, then=Block(), mode="enforce")]
 
         register_policy(Guarded)
@@ -440,12 +439,12 @@ class TestStillUsed:
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)
 async def test_a_code_policy_that_does_not_load_cannot_be_stood_in_for(registry_snapshot):
-    from django_ai_sdk.oversight import PatternLens, Policy
+    from django_ai_sdk.oversight import Lens, Policy
     from django_ai_sdk.oversight.registry import get_invalid_policies, register_policy
 
     class Broken(Policy):
         name = "care"
-        lenses = [PatternLens(name="twice", keywords=["a"]), PatternLens(name="twice", keywords=["b"])]  # noqa: RUF012
+        lenses = [Lens.pattern(name="twice", keywords=["a"]), Lens.pattern(name="twice", keywords=["b"])]  # noqa: RUF012
 
     register_policy(Broken)
     assert "care" in get_invalid_policies()
@@ -488,11 +487,11 @@ class TestWritesRacingOnPostgres:
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)
 async def test_a_code_policy_registered_later_takes_its_name_back(registry_snapshot):
-    from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule, register_policy
+    from django_ai_sdk.oversight import Block, L, Lens, Policy, Rule, register_policy
 
     class Care(Policy):
         name = "care"
-        lenses = [PatternLens(name="pay", keywords=["salary"])]  # noqa: RUF012
+        lenses = [Lens.pattern(name="pay", keywords=["salary"])]  # noqa: RUF012
         rules = [Rule("block_pay", when=L("pay").is_true, then=Block(), mode="enforce")]  # noqa: RUF012
 
     await save("care")

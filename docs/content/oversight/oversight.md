@@ -161,14 +161,14 @@ api.add_router("/", get_oversight_router())
 - **Packs**: `extends = ["security"]`, or take single lenses and rules with `LensPack` and `RulePack` ([Start small](#start-small)).
 - **A classifier**: map the `classifier` alias to a local classifier, a model judge or a classifier service ([Picking the judge](#picking-the-judge)).
 - **Report, then enforce**: leave a rule in report mode, read what it would have done in the record, then set `mode=Mode.ENFORCE`.
-- **Personal data**: a `PIILens` and a `Mask` rule ([Personal data and secrets](#personal-data-and-secrets)).
+- **Personal data**: a `Lens.pii` and a `Mask` rule ([Personal data and secrets](#personal-data-and-secrets)).
 - **What the person sees**: `stream_mode` holds an answer until finish has judged it, or streams it live ([auto and live](#what-the-person-sees-auto-and-live)).
 
 ## The idea in four words
 
 A lens asks one question about every turn. A rule decides what to do with the answer. Rules start in report mode.
 
-- **Lenses** ask one typed question about a turn, and say how it is answered. A `PatternLens` finds spans with regexes and keywords (personal data, secrets), a `CheckLens` runs Python (`validators`, or a `check` method), and a `Lens` asks **judges** (a hosted classifier, a local one, or any chat model the SDK can build), quickest first. A later judge is asked only while the earlier ones are unsure. The answer is a yes/no (`Flag`), one of a set of labels (`Choice`), a `Score` from 0 to 1, or which `Entities` occur (with where).
+- **Lenses** ask one typed question about a turn, and say how it is answered. A `Lens` asks **judges**, quickest first: patterns (`Lens.pattern`, `Lens.pii` and `Lens.secrets` find spans of personal data and secrets), a Python function, a hosted classifier, a local one, or any chat model the SDK can build. A later judge is asked only while the earlier ones are unsure. The answer is a yes/no (`Flag`), one of a set of labels (`Choice`), a `Score` from 0 to 1, or which `Entities` occur (with where).
 - **Rules** read the answers and act: `Block`, `Mask`, `RestrictTools`, `Queue` for a person, `Notify` a notifier (a webhook, the log), `Alert`. Every rule is `off`, `report` (reported as what it would have done, nothing changes) or `enforce`.
 - **Policies** bundle lenses and rules. The SDK ships packs (`security`, `safety`, `quality`, and `default`, which is all three), and an app declares its own.
 
@@ -194,10 +194,10 @@ A policy is a class. Name it on the agent:
 from django_ai_sdk import Agent
 from django_ai_sdk.oversight import (
     L,
+    Lens,
     LensPack,
     Mask,
     Mode,
-    PIILens,
     Policy,
     Queue,
     Rule,
@@ -212,7 +212,7 @@ class SupportPolicy(Policy):
     name = "support"
     lenses = [
         LensPack(SecurityPack.lenses, "injection_question"),
-        PIILens(name="pii", subject=Subject.ANSWER, stages=(Stage.FINISH,)),
+        Lens.pii(name="pii", subject=Subject.ANSWER, stages=(Stage.FINISH,)),
     ]
     rules = [
         RulePack(SecurityPack.rules, "injection_in_question", mode=Mode.ENFORCE),
@@ -419,12 +419,13 @@ A lens or rule declared on the policy replaces an inherited one of the same name
 A lens is declared by how it is answered, and the attributes it takes follow from that. An attribute that does not apply to its kind, or to its answer type, is an error when the policy is checked.
 
 ```python
-from django_ai_sdk.oversight import Answer, Lens, PatternLens, Subject, register_judge
+from django_ai_sdk.oversight import Answer, Lens, Subject, register_judge
 
 
-class OrderNumber(PatternLens):          # regexes and keywords find spans
-    name = "order_number"
-    patterns = {"order": [r"\bORD-\d{6}\b"]}
+order_number = Lens.pattern(             # regexes and keywords find spans
+    name="order_number",
+    patterns={"order": [r"\bORD-\d{6}\b"]},
+)
 
 
 @register_judge("even_amount")
@@ -442,7 +443,7 @@ even_amounts = Lens(
 )
 ```
 
-- A `PatternLens` answers `Entities`: which labels it found, with where (`spans`), so a `Mask` can mask them. `patterns` maps a label to regexes, `keywords` a label to whole words, `verify` a label to a check its matches must pass (a checksum). `L(name).is_true` means it found something. Built in: `PIILens` and `SecretsLens`.
+- `Lens.pattern` answers `Entities`: which labels it found, with where (`spans`), so a `Mask` can mask them. `patterns` maps a label to regexes, `keywords` a label to whole words, `verify` a label to a check its matches must pass (a checksum). A table may also be a plain list, whose hits take the lens name. `L(name).is_true` means it found something. Built in: `Lens.pii` and `Lens.secrets`.
 - A function `(text, context)` is a judge: `False` or `None` is no, `True`, a value or an `Answer` is the answer, and it answers as `check`. `Judge.all_checks([...])` runs several and says yes if any does, their reasons joined. `Lens.length`, `Lens.language`, `Lens.empty_retrieval` and `Lens.tool_errors` are built this way. `register_judge` names a function, so a lens in JSON can use it.
 - A `Lens` asks its `judges` ([below](#picking-the-judge)) and answers a `Flag` by default. Set `answer` to `Choice`, `Score` or `Entities` for another type. Only a judge lens has a `question`, `guidance` and `min_confidence`. Each answer option belongs to the type that reads it: `yes` and `no` to `Flag`, `labels`, `default` and `criteria` to `Choice`, `low`, `middle` and `high` to `Score`, `labels` and `per_source` to `Entities`. A lens's `subject` (what it reads) defaults to the question and its `stages` to where that subject is first there to judge: the question at `gate`, a tool call at `tool`, the answer and the sources at `finish`. Reflect reads all but tool calls. A lens at a stage that never reads its subject is refused (`ai_sdk.oversight.E001`).
 
@@ -467,13 +468,16 @@ class SupportPolicy(Policy):
     ]
 ```
 
-The policy takes the lenses and rules out of each pack, and out of any list in `lenses` or `rules`, so `rules = [OtherPolicy.rules, RulePack(...)]` needs no `*`. A pack with no names takes everything. A taken rule is a copy, so `mode` changes it only here. A rule may only read lenses its policy has, or the policy does not resolve (`ai_sdk.oversight.E002`) and its turns are blocked. To change a pack lens, subclass it and list the subclass:
+The policy takes the lenses and rules out of each pack, and out of any list in `lenses` or `rules`, so `rules = [OtherPolicy.rules, RulePack(...)]` needs no `*`. A pack with no names takes everything. A taken rule is a copy, so `mode` changes it only here. A rule may only read lenses its policy has, or the policy does not resolve (`ai_sdk.oversight.E002`) and its turns are blocked. To change a pack lens, take it with the attributes to change:
 
 ```python
-from django_ai_sdk import oversight
+from django_ai_sdk.oversight import Judge, LensPack, SecurityPack
 
-class PromptInjection(oversight.PromptInjection):
-    judges = [oversight.Maybe("classifier"), oversight.Maybe("judge")]
+LensPack(
+    SecurityPack.lenses,
+    "injection_question",
+    judges=[Judge.maybe("classifier"), Judge.maybe("judge")],
+)
 ```
 
 ## Picking the judge
@@ -632,7 +636,7 @@ A second opinion that must always be asked, not only when the first judge is uns
 
 ## Personal data and secrets
 
-A `PIILens` finds personal data by kind, with checksums where a kind has one: a number shaped like an IBAN that fails mod-97 is not reported.
+`Lens.pii` finds personal data by kind, with checksums where a kind has one: a number shaped like an IBAN that fails mod-97 is not reported.
 
 The SDK ships only kinds that hold in every country:
 
@@ -642,17 +646,18 @@ The SDK ships only kinds that hold in every country:
 - `phone` in international format, `+31 6 ...` or `0031 ...`.
 - `ip_address` (IPv4).
 
-`patterns` adds patterns of your own, after the kinds and unchecked:
+`patterns` adds patterns of your own, after the kinds and unchecked. Only this lens sees them:
 
 ```python
-from django_ai_sdk.oversight import PIILens
+from django_ai_sdk.oversight import Lens
 
-class CustomerData(PIILens):
-    name = "customer_data"
-    patterns = {"customer_id": [r"\bCUST-\d{6}\b"]}
+customer_data = Lens.pii(
+    name="customer_data",
+    patterns={"customer_id": [r"\bCUST-\d{6}\b"]},
+)
 ```
 
-A `SecretsLens` finds `api_key`, `stripe_key`, `google_api_key`, `github_token`, `aws_key`, `slack_token`, `jwt`, `private_key` and `password_assignment`. The tables are `PII_PATTERNS` and `SECRET_PATTERNS`, to use in a lens of your own.
+`Lens.secrets` finds `api_key`, `stripe_key`, `google_api_key`, `github_token`, `aws_key`, `slack_token`, `jwt`, `private_key` and `password_assignment`. The tables are `PII_PATTERNS` and `SECRET_PATTERNS`, to use in a lens of your own.
 
 ## Your own patterns: countries and languages
 
@@ -660,7 +665,7 @@ A country's id numbers, its phone and postcode formats, and the words people use
 
 ### A country kind
 
-`register_pii_kind(name, pattern, verify=None, not_after=None)` adds a kind that a `PIILens` may name in `kinds`. `verify` drops a match that fails it, such as a checksum. `not_after` is a regex for the text right before a match that makes it no match.
+`register_pii_kind(name, pattern, verify=None, not_after=None)` adds a kind that `Lens.pii` and `Judge.pattern` may name in `kinds`. `verify` drops a match that fails it, such as a checksum. `not_after` is a regex for the text right before a match that makes it no match.
 
 ```python
 import re
@@ -690,11 +695,9 @@ Register the kind when the app loads: in the app's `oversight` module, which the
 Name the kind next to the defaults, in code or in a stored definition:
 
 ```python
-from django_ai_sdk.oversight import DEFAULT_PII_KINDS, PIILens
+from django_ai_sdk.oversight import DEFAULT_PII_KINDS, Lens
 
-class CustomerData(PIILens):
-    name = "customer_data"
-    kinds = [*DEFAULT_PII_KINDS, "bsn"]
+customer_data = Lens.pii(name="customer_data", kinds=[*DEFAULT_PII_KINDS, "bsn"])
 ```
 
 ```json
@@ -728,7 +731,7 @@ LensPack(
 )
 ```
 
-A secret works the same way, with `patterns={**SECRET_PATTERNS, "password_assignment_nl": r"..."}` on a `SecretsLens`.
+A secret works the same way, with `patterns={**SECRET_PATTERNS, "password_assignment_nl": r"..."}` on `Lens.secrets`.
 
 ### Test it
 
@@ -775,7 +778,7 @@ Every notification has a stable `id`, the same however often a task sends it. A 
 - **The history**: see [History](#history).
 - **Tool results** are masked once, when they arrive, before the model, the screen and the store see them, all three the same masked text. They are masked by the gate's `Entities` lenses that an enforced `Mask` rule reads, and judged by the gate lenses a block or `restrict_tools` rule reads (unless the lens sets `judges_tool_results = False`). A result such an enforced rule would block is withheld whole, and a rule in report mode records what it would have done and leaves the result alone. A result that cannot be checked (a masking lens failed or ran out of time) follows the tool fail mode. `closed` replaces the whole result with `[withheld: could not be checked]`. `open` passes it as it is and records the failure. A result (or source, or earlier message) longer than a judge reads (its `TEXT_CHARS`) is judged in overlapping chunks the shortest such judge reads. Rules read each chunk on its own, with the other lenses' answers on the whole text, and what any chunk decides holds: a low score or a "no" in one chunk is not outweighed by another, and an `Entities` lens masks what each chunk found, placed back in the whole text. A chunk that fails is a failed lens, as above. A text that needs more than `MAX_OTHER_TEXT_CHUNKS` chunks is too long, as above. The question and the answer are never chunked. A question too long for a judge fails that lens, and a longer one than `MAX_INPUT_CHARS` is blocked unread.
 
-Masking history or a tool result asks those lenses about that text as if it were the question. A remote judge on such a lens (a model, `TypeSafe`) is sent each earlier message and each tool result it masks as the question, with the rest of what an `input` lens sends ([the tables below](#where-turn-content-goes)). Keep masking lenses on patterns (`PIILens`, `SecretsLens`) where that must not happen.
+Masking history or a tool result asks those lenses about that text as if it were the question. A remote judge on such a lens (a model, `TypeSafe`) is sent each earlier message and each tool result it masks as the question, with the rest of what an `input` lens sends ([the tables below](#where-turn-content-goes)). Keep masking lenses on patterns (`Lens.pii`, `Lens.secrets`) where that must not happen.
 - **Sources** that retrieval found are masked like tool results, before the citations card shows them, the stored citations keep them, or `/threads/{id}/sources/` serves them.
 - **Attachments**: the gate judges what the model reads, the message and each attachment's context (its file name, a document's summary, an image's caption). Attachments are resolved before the turn opens. An image's pixels are judged only through its caption.
 - **Tool results that are not text** (images, files) pass as they are, because no lens reads them.

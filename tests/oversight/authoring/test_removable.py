@@ -7,7 +7,7 @@ import sys
 
 from django.db import connection
 
-from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule, register_policy
+from django_ai_sdk.oversight import Block, L, Lens, Policy, Rule, register_policy
 from django_ai_sdk.oversight import registry as resolve
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.types import Stage
@@ -16,7 +16,7 @@ from tests.removable import ask
 
 class Watch(Policy):
     name = "watch"
-    lenses = [PatternLens(name="x", stages=[Stage.GATE], patterns=[r"xylophone"])]
+    lenses = [Lens.pattern(name="x", stages=[Stage.GATE], patterns=[r"xylophone"])]
     rules = [Rule("block_x", when=L("x").is_true, then=Block("No x."), mode="enforce")]
 
 

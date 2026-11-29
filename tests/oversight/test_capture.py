@@ -13,7 +13,6 @@ from django_ai_sdk.oversight import (
     L,
     Mask,
     Mode,
-    PIILens,
     Policy,
     Queue,
     Rule,
@@ -93,7 +92,7 @@ def _later(text, context):
 class PrivacyPolicy(Policy):
     name = "test-privacy"
     lenses = [
-        PIILens(name="pii_in", stages=[Stage.GATE]),
+        Lens.pii(name="pii_in", stages=[Stage.GATE]),
         fn_lens(name="who", answer=Entities(), stages=[Stage.GATE], fn=_naming_judge),
         fn_lens(name="judged", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_judged),
         fn_lens(
@@ -287,13 +286,14 @@ class TestWhatTheClientSees:
 
 class TestTheRecordsValue:
     def test_an_entities_value_keeps_labels_and_counts_names(self):
-        from django_ai_sdk.oversight.packs.quality import TakenFrom
-        from django_ai_sdk.oversight.lenses import PIILens
+        from django_ai_sdk.oversight import Lens, QualityPack
+
+        from tests.oversight.helpers import pack_lens
 
         titles = Answer(value=[f"Dossier {EMAIL} (card {CARD})"], answerer="typesafe")
-        assert stored_value(TakenFrom(), titles) == [FOUND]
-        assert stored_value(PIILens(), Answer(value=["email"], answerer="patterns")) == ["email"]
-        assert stored_value(PIILens(), Answer(value=["email"], answerer="human")) == [FOUND]
+        assert stored_value(pack_lens(QualityPack, "taken_from"), titles) == [FOUND]
+        assert stored_value(Lens.pii(), Answer(value=["email"], answerer="patterns")) == ["email"]
+        assert stored_value(Lens.pii(), Answer(value=["email"], answerer="human")) == [FOUND]
         labelled = Lens(name="kind", answer=Entities(labels=["hr", "pay"]))
         assert stored_value(labelled, Answer(value=["hr", NAME], answerer="judge")) == ["hr", FOUND]
         assert stored_value(Lens(name="f"), Answer(value=True)) is True

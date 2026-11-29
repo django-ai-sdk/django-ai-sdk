@@ -45,7 +45,7 @@ class TestSeededSources:
         assert [s.title for s in guard.context.fresh_sources()] == ["Pay · §2"]
 
     async def test_a_lens_on_the_sources_reads_what_tools_returned_too(self):
-        from django_ai_sdk.oversight import Block, L, PatternLens, Rule
+        from django_ai_sdk.oversight import Block, L, Lens, Rule
         from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 
         from tests.oversight.helpers import ENFORCE, policy, start
@@ -53,7 +53,7 @@ class TestSeededSources:
         name = policy(
             "test-sources-tool-results",
             [
-                PatternLens(
+                Lens.pattern(
                     name="planted",
                     subject=Subject.SOURCES,
                     stages=[Stage.FINISH],

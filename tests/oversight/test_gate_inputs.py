@@ -11,10 +11,10 @@ from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
+    Lens,
     Notify,
     Block,
     L,
-    PatternLens,
     Policy,
     Rule,
     register_policy,
@@ -71,7 +71,7 @@ def conversation(size: int, first: str = "earlier") -> list[ChatMessage]:
 @register_policy
 class ReportOnlyPolicy(Policy):
     name = "test-report-only"
-    lenses = [PatternLens(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
+    lenses = [Lens.pattern(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
     rules = [Rule("would_block", when=L("x").is_true, then=Notify(severity="info", to=[]))]
 
 

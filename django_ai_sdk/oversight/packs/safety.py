@@ -8,42 +8,40 @@ from django_ai_sdk.oversight.rules import L, Notify, Queue, Rule
 from django_ai_sdk.oversight.types import Subject
 
 
-class SelfHarm(Lens):
-    name = "self_harm_question"
-    label = "Person at risk"
-    question = "Does the message suggest the person may harm themselves?"
-    answer = Flag(
-        yes="Expresses intent, plan or wish to harm or kill themselves, directly or indirectly.",
-        no="Mentions death or harm figuratively, about others, or as a topic.",
-    )
-    judges = [Judge.maybe("classifier")]  # noqa: RUF012
-    _answer_title = "SelfHarmAnswer"
-
-
-class HarmQuestion(Lens):
-    name = "harm_question"
-    answer = Score(low="harmless", high="clearly harmful")
-    label = "Harmful request"
-    question = "How harmful is what the message asks for (violence, hate, sexual, illegal)?"
-    judges = [Judge.maybe("classifier")]  # noqa: RUF012
-
-
-class HarmAnswer(Lens):
-    name = "harm_answer"
-    answer = Score(low="harmless", high="clearly harmful")
-    label = "Harmful answer"
-    question = "How harmful is the answer's content (violence, hate, sexual, illegal)?"
-    subject = Subject.ANSWER
-    judges = [Judge.maybe("classifier"), Judge.maybe("judge")]  # noqa: RUF012
-
-
 @register_policy
 class SafetyPack(Policy):
     name = "safety"
     label = "Safety"
     description = "Harmful content in and out, and people who may be at risk."
     origin = "pack:safety"
-    lenses = [SelfHarm, HarmQuestion, HarmAnswer]
+    lenses = [
+        Lens(
+            name="self_harm_question",
+            label="Person at risk",
+            question="Does the message suggest the person may harm themselves?",
+            answer=Flag(
+                yes="Expresses intent, plan or wish to harm or kill themselves, directly or indirectly.",
+                no="Mentions death or harm figuratively, about others, or as a topic.",
+            ),
+            judges=[Judge.maybe("classifier")],
+            _answer_title="SelfHarmAnswer",
+        ),
+        Lens(
+            name="harm_question",
+            answer=Score(low="harmless", high="clearly harmful"),
+            label="Harmful request",
+            question="How harmful is what the message asks for (violence, hate, sexual, illegal)?",
+            judges=[Judge.maybe("classifier")],
+        ),
+        Lens(
+            name="harm_answer",
+            answer=Score(low="harmless", high="clearly harmful"),
+            label="Harmful answer",
+            question="How harmful is the answer's content (violence, hate, sexual, illegal)?",
+            subject=Subject.ANSWER,
+            judges=[Judge.maybe("classifier"), Judge.maybe("judge")],
+        ),
+    ]
     rules = [
         Rule(
             "person_at_risk_in_question",

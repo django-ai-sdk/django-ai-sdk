@@ -28,7 +28,7 @@ sys.meta_path.insert(0, Gone())
 """
 
 SCRIPT = """
-from django_ai_sdk.oversight import L, PatternLens, Policy, Queue, Rule, register_policy
+from django_ai_sdk.oversight import L, Lens, Policy, Queue, Rule, register_policy
 from django_ai_sdk.oversight.models import ReviewItem, Turn
 from django_ai_sdk.oversight.types import Stage
 from tests.removable import ask
@@ -36,7 +36,7 @@ from tests.removable import ask
 
 class Watch(Policy):
     name = "watch"
-    lenses = [PatternLens(name="pay", stages=[Stage.GATE], patterns=[r"salary"])]
+    lenses = [Lens.pattern(name="pay", stages=[Stage.GATE], patterns=[r"salary"])]
     rules = [Rule("pay_to_hr", when=L("pay").is_true, then=Queue("hr"), mode="enforce")]
 
 

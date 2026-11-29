@@ -13,7 +13,6 @@ from django_ai_sdk.oversight import (
     Judge,
     Mask,
     Mode,
-    PIILens,
     Policy,
     Rule,
     register_judge,
@@ -373,8 +372,8 @@ class TestChecks:
     def test_a_mask_that_waits_past_the_gate_warns(self):
         from django_ai_sdk.oversight.checks import policy_checks
 
-        asked = PIILens(name="asked", stages=[Stage.GATE], kinds=["email"])
-        said = PIILens(name="said", subject=Subject.ANSWER, stages=[Stage.FINISH], kinds=["email"])
+        asked = Lens.pii(name="asked", stages=[Stage.GATE], kinds=["email"])
+        said = Lens.pii(name="said", subject=Subject.ANSWER, stages=[Stage.FINISH], kinds=["email"])
         either = L("asked").is_true | L("said").is_true
         waits = policy(
             "fc-mask-waits", [asked, said], [Rule("m", when=either, then=Mask(), mode=ENFORCE)]

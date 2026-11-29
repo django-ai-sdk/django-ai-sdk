@@ -8,10 +8,10 @@ from unittest.mock import patch
 import pytest
 from django.test import override_settings
 from django_ai_sdk.oversight import (
+    Lens,
     Block,
     L,
     Mask,
-    PIILens,
     Policy,
     Rule,
     register_policy,
@@ -48,7 +48,7 @@ def held_policy(policy: str, withhold: bool) -> None:
                 stages=[Stage.FINISH],
                 fn=lambda text, v: withhold,
             ),
-            PIILens(
+            Lens.pii(
                 name="mail_out", subject=Subject.ANSWER, stages=[Stage.FINISH], kinds=["email"]
             ),
         ]

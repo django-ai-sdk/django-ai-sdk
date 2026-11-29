@@ -24,6 +24,17 @@ def test_judge_engines_are_built_with_judge_constructors_not_exported():
     assert judges.__all__ == ["Classifier", "Judge"]
 
 
+def test_ready_made_lenses_are_lens_constructors_not_exported():
+    lenses = {"PatternLens", "CheckLens", "PIILens", "SecretsLens", "RefusalLens"}
+    lenses |= {"LengthLens", "LanguageLens", "EmptyRetrievalLens", "ToolErrorsLens"}
+    pack_lenses = {"PromptInjection", "Exfiltration", "HarmQuestion", "HarmAnswer", "SelfHarm"}
+    pack_lenses |= {"Groundedness", "ContextRelevance", "AnswerRelevance", "TakenFrom"}
+    assert not (lenses | pack_lenses | {"Helpfulness", "Violation"}) & set(oversight.__all__)
+    for preset in ("pattern", "pii", "secrets", "refusal", "length", "language"):
+        assert callable(getattr(oversight.Lens, preset))
+    assert callable(oversight.Lens.empty_retrieval) and callable(oversight.Lens.tool_errors)
+
+
 def shown(value) -> str:
     if isinstance(value, bool) or value is None:
         return repr(value)

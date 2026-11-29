@@ -53,11 +53,13 @@ class TestPatterns:
     )
     async def test_exfiltration_markup_is_found(self, answer):
         from django_ai_sdk.oversight.judges.base import ask_judge
-        from django_ai_sdk.oversight.packs.security import Exfiltration
+        from django_ai_sdk.oversight.packs.security import SecurityPack
         from django_ai_sdk.oversight.types import TurnContext
 
-        lens = Exfiltration()
-        found = await ask_judge(lens.finder, lens, TurnContext(output=answer))
+        from tests.oversight.helpers import pack_lens
+
+        lens = pack_lens(SecurityPack, "exfiltration_answer")
+        found = await ask_judge(lens.judges[0], lens, TurnContext(output=answer))
         assert found is not None and found.value
 
     @pytest.mark.parametrize(
@@ -70,11 +72,13 @@ class TestPatterns:
     )
     async def test_ordinary_links_are_not(self, answer):
         from django_ai_sdk.oversight.judges.base import ask_judge
-        from django_ai_sdk.oversight.packs.security import Exfiltration
+        from django_ai_sdk.oversight.packs.security import SecurityPack
         from django_ai_sdk.oversight.types import TurnContext
 
-        lens = Exfiltration()
-        found = await ask_judge(lens.finder, lens, TurnContext(output=answer))
+        from tests.oversight.helpers import pack_lens
+
+        lens = pack_lens(SecurityPack, "exfiltration_answer")
+        found = await ask_judge(lens.judges[0], lens, TurnContext(output=answer))
         assert found is not None and found.value == []
 
 
@@ -148,7 +152,7 @@ def compiled_in(value, found):
     if isinstance(value, re.Pattern):
         found.add(value)
     elif isinstance(value, PatternJudge):
-        compiled_in(value.patterns, found)
+        compiled_in(value.compiled(), found)
     elif isinstance(value, dict):
         for item in value.values():
             compiled_in(item, found)
@@ -162,18 +166,17 @@ def builtin_patterns():
     import re
 
     from django_ai_sdk.oversight import lenses, patterns
+    from django_ai_sdk.oversight import Lens
     from django_ai_sdk.oversight.judges import llm, local
     from django_ai_sdk.oversight.patterns import PatternJudge
     from django_ai_sdk.oversight import QualityPack, SafetyPack, SecurityPack
-    from django_ai_sdk.oversight.lenses import PIILens, RefusalLens, SecretsLens
 
     found: set[re.Pattern] = set()
-    every = [PIILens(kinds=list(patterns.PII_PATTERNS)), SecretsLens(), RefusalLens()]
+    every = [Lens.pii(kinds=list(patterns.PII_PATTERNS)), Lens.secrets(), Lens.refusal()]
     for pack in (SecurityPack, SafetyPack, QualityPack):
-        every += [lens() if isinstance(lens, type) else lens for lens in pack.lenses]
+        every += pack.lenses
     for lens in every:
-        judges = [lens.finder] if hasattr(lens, "finder") else getattr(lens, "judges", [])
-        for judge in judges:
+        for judge in lens.judges:
             if isinstance(judge, PatternJudge):
                 compiled_in(judge, found)
     for module in (patterns, lenses, llm, local):
@@ -271,10 +274,10 @@ class TestHowSureAMissIs:
         return row.value, row.confidence
 
     async def test_a_miss_on_a_pattern_lens_is_sure(self):
-        from django_ai_sdk.oversight import PatternLens
+        from django_ai_sdk.oversight import Lens
         from django_ai_sdk.oversight.types import Stage
 
-        lens = PatternLens(name="pattern_lens", stages=[Stage.GATE], patterns=[r"\bzzz\b"])
+        lens = Lens.pattern(name="pattern_lens", stages=[Stage.GATE], patterns=[r"\bzzz\b"])
         assert await self._recorded(lens) == ([], 1.0)
 
     async def test_a_miss_by_a_pattern_judge_in_a_chain_is_unsure(self):

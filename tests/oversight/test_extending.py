@@ -258,7 +258,9 @@ class TestALocalClassifierSaysWhatItCannotRead:
             yield
 
     async def test_it_leaves_lenses_it_cannot_read_to_the_next_judge(self):
-        from django_ai_sdk.oversight.packs.quality import Groundedness, TakenFrom
+        from django_ai_sdk.oversight.packs.quality import QualityPack
+
+        from tests.oversight.helpers import pack_lens
 
         local = Judge.local()
         context = TurnContext(
@@ -266,8 +268,8 @@ class TestALocalClassifierSaysWhatItCannotRead:
             output="You get 25 days.",
             sources=[Source(key="k1", title="CAO", content="25 days of leave.")],
         )
-        assert await ask_judge(local, TakenFrom(), context) is None
-        assert await ask_judge(local, Groundedness(), context) is None
+        assert await ask_judge(local, pack_lens(QualityPack, "taken_from"), context) is None
+        assert await ask_judge(local, pack_lens(QualityPack, "groundedness"), context) is None
         on_sources = Lens(name="s", subject=Subject.SOURCES)
         assert await ask_judge(local, on_sources, context) is None
 

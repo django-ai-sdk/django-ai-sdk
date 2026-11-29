@@ -20,13 +20,9 @@ from django_ai_sdk.oversight import (
     LensPack,
     Mask,
     Notify,
-    PatternLens,
-    PIILens,
     Policy,
-    RefusalLens,
     Rule,
     RulePack,
-    SecretsLens,
     build_policy,
     register_policy,
     register_judge,
@@ -122,7 +118,7 @@ class TestRow02RuleModesThroughExtends:
     def test_inherited_modes_stay_and_only_a_rule_pack_copy_changes_one(self):
         from django_ai_sdk.oversight.packs.security import SecurityPack
 
-        word = PatternLens(name="word", stages=[Stage.GATE], keywords=["xylophone"])
+        word = Lens.pattern(name="word", stages=[Stage.GATE], keywords=["xylophone"])
         policy(
             "pin-r2-grand",
             [word],
@@ -287,13 +283,17 @@ class TestRow09SampleZero:
 
 class TestRow10AnswerSchemaTitles:
     def test_the_title_is_the_class_name_plus_answer(self):
-        from django_ai_sdk.oversight.packs.safety import SelfHarm
-        from django_ai_sdk.oversight.packs.security import PromptInjection
+        from django_ai_sdk.oversight.packs.safety import SafetyPack
+        from django_ai_sdk.oversight.packs.security import SecurityPack
 
-        titles = [
-            lens.answer_model().model_json_schema()["title"]
-            for lens in (PromptInjection(), SelfHarm(), RefusalLens())
-        ]
+        from tests.oversight.helpers import pack_lens
+
+        lenses = (
+            pack_lens(SecurityPack, "injection_question"),
+            pack_lens(SafetyPack, "self_harm_question"),
+            Lens.refusal(),
+        )
+        titles = [lens.answer_model().model_json_schema()["title"] for lens in lenses]
         assert titles == ["PromptInjectionAnswer", "SelfHarmAnswer", "RefusalLensAnswer"]
 
     def test_a_plain_judge_lens(self):
@@ -351,14 +351,14 @@ class TestRow13PatternMisses:
 
 class TestRow14PatternTableShapes:
     async def test_a_list_labels_by_lens_name_and_says_nothing_on_a_miss(self):
-        lens = PatternLens(name="code_word", patterns=[r"\bzzz\b"])
+        lens = Lens.pattern(name="code_word", patterns=[r"\bzzz\b"])
         hit = await lens_answer(lens, TurnContext(input="say zzz now"))
         assert ([s.label for s in hit.spans], hit.rationale) == (["code_word"], "found code word")
         miss = await lens_answer(lens, TurnContext(input="nothing"))
         assert (miss.value, miss.rationale) == ([], "")
 
     async def test_a_dict_labels_by_key_and_names_what_it_missed(self):
-        lens = PatternLens(name="lens", patterns={"pass_phrase": [r"\bzzz\b"]})
+        lens = Lens.pattern(name="lens", patterns={"pass_phrase": [r"\bzzz\b"]})
         hit = await lens_answer(lens, TurnContext(input="say zzz now"))
         assert ([s.label for s in hit.spans], hit.rationale) == (
             ["pass_phrase"],
@@ -371,9 +371,9 @@ class TestRow14PatternTableShapes:
 class TestRow15SubjectsInStoredContent:
     async def test_content_keys_stay_input_and_output_and_each_subject_masks_its_text(self):
         lenses = [
-            PIILens(name="mail_q", stages=[Stage.GATE], kinds=["email"]),
-            PIILens(name="mail_a", subject=Subject.ANSWER, kinds=["email"]),
-            PIILens(name="iban_both", subject=Subject.EXCHANGE, kinds=["iban"]),
+            Lens.pii(name="mail_q", stages=[Stage.GATE], kinds=["email"]),
+            Lens.pii(name="mail_a", subject=Subject.ANSWER, kinds=["email"]),
+            Lens.pii(name="iban_both", subject=Subject.EXCHANGE, kinds=["iban"]),
         ]
         rules = [
             Rule(f"mask_{lens.name}", when=L(lens.name).is_true, then=Mask(), mode=ENFORCE)
@@ -478,12 +478,12 @@ class TestRow22SecurityPackOrder:
         assert set(await matches(guard)) == {"secrets_in_question", "pii_in_question"}
 
     def test_a_same_name_replacement_keeps_its_place(self):
-        lenses = [PatternLens(name=n, stages=[Stage.GATE], keywords=[n]) for n in ("a", "b")]
+        lenses = [Lens.pattern(name=n, stages=[Stage.GATE], keywords=[n]) for n in ("a", "b")]
         rules = [Rule(f"r_{n}", when=L(n).is_true, then=Notify(to=[])) for n in ("a", "b")]
         policy("pin-r22-parent", lenses, rules)
         policy(
             "pin-r22-child",
-            [PatternLens(name="a", stages=[Stage.GATE], keywords=["other"])],
+            [Lens.pattern(name="a", stages=[Stage.GATE], keywords=["other"])],
             [Rule("r_a", when=L("a").is_true, then=Notify(to=[]), mode=ENFORCE)],
             extends=["pin-r22-parent"],
         )
@@ -497,7 +497,7 @@ class TestRow25OwnPIIPatterns:
     async def test_they_stay_on_the_lens(self):
         from django_ai_sdk.oversight.patterns import PII_PATTERNS, finds_personal_or_secret
 
-        lens = PIILens(name="ids", kinds=["email"], patterns={"member_id": [r"\bM-\d{6}\b"]})
+        lens = Lens.pii(name="ids", kinds=["email"], patterns={"member_id": [r"\bM-\d{6}\b"]})
         answer = await lens_answer(lens, TurnContext(input="a@b.nl is M-123456"))
         assert answer.value == ["email", "member_id"]
         assert [s.label for s in answer.spans] == ["email", "member_id"]
@@ -510,9 +510,9 @@ class TestRow26PresetDefaultNames:
         names = [
             cls().name
             for cls in (
-                PIILens,
-                SecretsLens,
-                RefusalLens,
+                Lens.pii,
+                Lens.secrets,
+                Lens.refusal,
                 Lens.length,
                 Lens.language,
                 Lens.empty_retrieval,

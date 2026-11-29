@@ -11,13 +11,12 @@ from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
+    Lens,
     Notify,
     Block,
     Entities,
     L,
     Mask,
-    PatternLens,
-    PIILens,
     Rule,
 )
 from django_ai_sdk.oversight.content import without_nul
@@ -106,7 +105,7 @@ class TestRecordingFailures:
     async def test_close_cancels_tool_results_still_being_masked(self):
         async def slow_pii(text, context):
             await asyncio.sleep(1.0)
-            spans = PIILens(name="pii", kinds=["email"]).finder.find(text, "pii")
+            spans = Lens.pii(name="pii", kinds=["email"]).judges[0].find(text, "pii")
             return Answer(value=[span.label for span in spans], spans=spans)
 
         name = policy(
@@ -145,7 +144,7 @@ class TestRecordingFailures:
         name = policy(
             "fx-finish-only",
             [
-                PatternLens(
+                Lens.pattern(
                     name="f", subject=Subject.EXCHANGE, stages=[Stage.FINISH], patterns=[r"secret"]
                 )
             ],

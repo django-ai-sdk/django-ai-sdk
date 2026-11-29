@@ -40,7 +40,7 @@ class Policy:
     label: str = ""
     description: str = ""
     extends: list[str] = []  # noqa: RUF012
-    lenses: Sequence[Lens | type[Lens] | Sequence[Any]] = []  # noqa: RUF012
+    lenses: Sequence[Lens | Sequence[Any]] = []  # noqa: RUF012
     rules: Sequence[Rule | Sequence[Any]] = []  # noqa: RUF012
     rule_mode: Mode | str | None = None
     capture: Capture | None = None
@@ -56,21 +56,21 @@ class Policy:
 
 
 def policy_lenses(cls: type[Policy]) -> list[Lens]:
-    return [lens() if isinstance(lens, type) else lens for lens in flatten(cls.lenses)]
+    return flatten(cls.lenses)
 
 
 def policy_rules(cls: type[Policy]) -> list[Rule]:
     return flatten(cls.rules)
 
 
-class LensPack(list[Lens | type[Lens]]):
+class LensPack(list[Lens]):
     """Lenses taken by name from a pack's `lenses`, in the order named; all without names.
 
     `overrides` set attributes such as `stages` on copies; the pack keeps its own.
     """
 
     def __init__(
-        self, lenses: Iterable[Lens | type[Lens] | Sequence[Any]], *names: str, **overrides: Any
+        self, lenses: Iterable[Lens | Sequence[Any]], *names: str, **overrides: Any
     ) -> None:
         taken = _take(flatten(lenses), names)
         super().__init__(_with_overrides(lens, overrides) for lens in taken)
@@ -98,7 +98,7 @@ class RulePack(list[Rule]):
         super().__init__(taken)
 
 
-def _take[T: (Lens | type[Lens], Rule)](items: Iterable[T], names: tuple[str, ...]) -> list[T]:
+def _take[T: (Lens, Rule)](items: Iterable[T], names: tuple[str, ...]) -> list[T]:
     by_name = {item.name: item for item in items}
     missing = [name for name in names if name not in by_name]
     if missing:
@@ -106,15 +106,13 @@ def _take[T: (Lens | type[Lens], Rule)](items: Iterable[T], names: tuple[str, ..
     return [by_name[name] for name in names] if names else list(by_name.values())
 
 
-def _with_overrides(lens: Lens | type[Lens], overrides: Mapping[str, Any]) -> Lens | type[Lens]:
-    if isinstance(lens, type):
-        return lens(**overrides) if overrides else lens
+def _with_overrides(lens: Lens, overrides: Mapping[str, Any]) -> Lens:
     if not overrides:
         return copy.copy(lens)
     return changed_lens(lens, overrides)
 
 
-def flatten[T: (Lens | type[Lens], Rule)](items: Iterable[T | Sequence[Any]]) -> list[T]:
+def flatten[T: (Lens, Rule)](items: Iterable[T | Sequence[Any]]) -> list[T]:
     flat: list[T] = []
     for item in items:
         if isinstance(item, Sequence):

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule
+from django_ai_sdk.oversight import Block, L, Lens, Policy, Rule
 from django_ai_sdk.oversight.registry import build_policy
 from django_ai_sdk.oversight.registry import find_policy_class, register_policy, unregister_policy
 from django_ai_sdk.oversight.registry import _loaders, add_policy_loader, get_resolved_policy, invalidate_policy
@@ -15,7 +15,7 @@ def draft(name: str = "draft") -> type[Policy]:
         (Policy,),
         {
             "name": name,
-            "lenses": [PatternLens(name="refund", stages=[Stage.GATE], keywords=["refund"])],
+            "lenses": [Lens.pattern(name="refund", stages=[Stage.GATE], keywords=["refund"])],
             "rules": [
                 Rule("no_refunds", when=L("refund").is_true, then=Block("No."), mode="enforce")
             ],

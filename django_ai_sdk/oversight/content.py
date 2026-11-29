@@ -9,8 +9,15 @@ from typing import TYPE_CHECKING, Any
 from django.db import transaction
 from django.utils import timezone
 
-from django_ai_sdk.oversight.lenses import Entities, PIILens, SecretsLens
-from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER, PII_PATTERNS, mask_all, mask_json
+from django_ai_sdk.oversight.lenses import Entities
+from django_ai_sdk.oversight.patterns import (
+    MASK_PLACEHOLDER,
+    PII_PATTERNS,
+    SECRET_PATTERNS,
+    PatternJudge,
+    mask_all,
+    mask_json,
+)
 from django_ai_sdk.oversight.types import (
     Answer,
     Capture,
@@ -109,7 +116,7 @@ def build_masker(found: Mapping[str, str] | None = None) -> Masker:
             return text
         if literals is not None:
             text = literals.sub(lambda m: f"[{(labels[m.group()] or 'masked').upper()}]", text)
-        spans = [span for lens in _detectors() for span in lens.finder.find(text, lens.name)]
+        spans = [span for finder in _detectors() for span in finder.find(text, CAPTURED)]
         return mask_all(text, [(spans, "[{label}]")]) if spans else text
 
     def mask_value(value: Any) -> Any:
@@ -188,10 +195,13 @@ def _all_located(answered: Iterable[Answered]) -> bool:
     )
 
 
+CAPTURED = "captured"
+
+
 @cache
-def _detectors() -> tuple[Any, ...]:
-    numbers = PIILens(name="captured", kinds=list(PII_PATTERNS), not_after={})
-    return numbers, SecretsLens(name="captured")
+def _detectors() -> tuple[PatternJudge, ...]:
+    numbers = PatternJudge(kinds=list(PII_PATTERNS), not_after={}, flags=0)
+    return numbers, PatternJudge(SECRET_PATTERNS, flags=0)
 
 
 def stored_value(lens: Lens, answer: Answer) -> Any:

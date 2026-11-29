@@ -14,14 +14,11 @@ from django_ai_sdk.oversight import (
     Mask,
     Mode,
     Notify,
-    PatternLens,
     Judge,
-    PIILens,
     Policy,
     RestrictTools,
     Rule,
     Score,
-    SecretsLens,
     LensPack,
     RulePack,
     register_policy,
@@ -233,7 +230,7 @@ class TestPolicies:
             LensPack(SecurityPack.lenses, "prompt_injektion")
 
     def test_mode_only_applies_to_rules(self):
-        with pytest.raises(ImproperlyConfigured, match="mode"):
+        with pytest.raises(TypeError, match="mode"):
             LensPack(SecurityPack.lenses, "injection_question", mode=Mode.ENFORCE)
 
     def test_a_pack_without_names_takes_everything(self):
@@ -302,9 +299,9 @@ class TestRuleEvaluation:
         assert at_gate(either, Block(), Mask())
 
     def test_a_rule_cannot_read_a_tool_call_lens_next_to_a_later_lens(self):
-        later = PIILens(name="later", subject=Subject.ANSWER)
-        call = SecretsLens(name="call", subject=Subject.TOOL_CALL)
-        asked = PIILens(name="asked")
+        later = Lens.pii(name="later", subject=Subject.ANSWER)
+        call = Lens.secrets(name="call", subject=Subject.TOOL_CALL)
+        asked = Lens.pii(name="asked")
         lenses = {lens.name: lens for lens in (later, call, asked)}
         either = Rule("r", when=L("call").is_true | L("later").is_true, then=Block())
         with pytest.raises(ImproperlyConfigured, match="give the tool call its own rule"):
@@ -312,8 +309,8 @@ class TestRuleEvaluation:
         validate_rule(Rule("r", when=L("call").is_true & L("asked").is_true, then=Block()), lenses)
 
     def test_a_tool_call_rule_decides_at_the_call(self):
-        call = SecretsLens(name="call", subject=Subject.TOOL_CALL)
-        asked = PIILens(name="asked", stages=[Stage.GATE, Stage.REFLECT])
+        call = Lens.secrets(name="call", subject=Subject.TOOL_CALL)
+        asked = Lens.pii(name="asked", stages=[Stage.GATE, Stage.REFLECT])
         rule = Rule(
             "r", when=L("call").is_true & ~L("asked").is_true, then=Block(), mode=Mode.ENFORCE
         )
@@ -385,7 +382,7 @@ class TestSeverity:
 class TestRuleMode:
     """Decisions 14 and 16: the rule's own mode, else the declarer's nearest rule_mode."""
 
-    word = PatternLens(name="word", stages=[Stage.GATE], keywords=["xylophone"])
+    word = Lens.pattern(name="word", stages=[Stage.GATE], keywords=["xylophone"])
 
     def modes(self, name: str) -> dict[str, str]:
         return {rule: str(r.mode) for rule, r in build_policy(name).rules.items()}
@@ -616,7 +613,7 @@ class TestDeclarationsThatCannotWork:
             name = "test-named-mask"
             lenses = [  # noqa: RUF012
                 *FlagMask.lenses,
-                PIILens(name="mail", kinds=["email"]),
+                Lens.pii(name="mail", kinds=["email"]),
             ]
             rules = [  # noqa: RUF012
                 Rule("mask_mail", when=L("f").is_true, then=Mask(lenses=["mail"]))
@@ -668,8 +665,8 @@ class TestDeclarationsThatCannotWork:
             validate_policy(OddDefault)
 
     def test_an_attribute_the_lens_kind_does_not_have_is_refused(self):
-        with pytest.raises(ImproperlyConfigured, match="has no attribute"):
-            PatternLens(name="p", keywords=["x"], judges=["judge"])
+        with pytest.raises(ImproperlyConfigured, match="sets its own judges"):
+            Lens.pattern(name="p", keywords=["x"], judges=["judge"])
 
     def test_a_score_is_read_on_the_scale_the_judge_was_told(self):
         lens = Lens(name="s", answer=Score())
@@ -772,9 +769,10 @@ class TestDeclarations:
             Lens(name="a", judges=["judge"], min_confidence=-0.1).validate()
 
     def test_exfiltration_is_judged_on_the_whole_answer_only(self):
-        from django_ai_sdk.oversight.packs.security import Exfiltration, SecurityPack
+        from django_ai_sdk.oversight.packs.security import SecurityPack
 
-        assert Exfiltration().stages == (Stage.FINISH,)
+        [exfiltration] = LensPack(SecurityPack.lenses, "exfiltration_answer")
+        assert exfiltration.stages == (Stage.FINISH,)
         pii_tool_call, secrets_tool_call = LensPack(SecurityPack.lenses, "pii_tool_call", "secrets_tool_call")
         assert pii_tool_call.stages == secrets_tool_call.stages == (Stage.TOOL,)
 
@@ -797,7 +795,7 @@ class TestDeclarations:
     def test_a_mask_over_a_tool_call_lens_is_refused(self):
         from django_ai_sdk.oversight.policy import validate_rule
 
-        lens = PatternLens(name="args", subject=Subject.TOOL_CALL, keywords=["x"])
+        lens = Lens.pattern(name="args", subject=Subject.TOOL_CALL, keywords=["x"])
         rule = Rule("mask_args", when=L("args").is_true, then=Mask(), mode=Mode.ENFORCE)
         with pytest.raises(ImproperlyConfigured, match="tool call"):
             validate_rule(rule, {"args": lens})
@@ -805,7 +803,7 @@ class TestDeclarations:
     def test_a_mask_over_a_sources_lens_is_refused(self):
         from django_ai_sdk.oversight.policy import validate_rule
 
-        lens = PatternLens(name="src", subject=Subject.SOURCES, keywords=["x"])
+        lens = Lens.pattern(name="src", subject=Subject.SOURCES, keywords=["x"])
         rule = Rule("mask_src", when=L("src").is_true, then=Mask(), mode=Mode.ENFORCE)
         with pytest.raises(ImproperlyConfigured, match="only the question and the answer"):
             validate_rule(rule, {"src": lens})

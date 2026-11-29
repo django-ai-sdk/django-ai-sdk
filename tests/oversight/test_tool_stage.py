@@ -11,7 +11,7 @@ from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
     L,
-    PatternLens,
+    Lens,
     Policy,
     RestrictTools,
     Rule,
@@ -148,7 +148,7 @@ class TestTools:
                     stages=[Stage.TOOL],
                     fn=lambda text, v: "Jansen" in text,
                 ),
-                PatternLens(name="wire", stages=[Stage.GATE], patterns=[r"wire the money"]),
+                Lens.pattern(name="wire", stages=[Stage.GATE], patterns=[r"wire the money"]),
             ],
             [
                 Rule(
@@ -170,7 +170,7 @@ class TestTools:
         assert not await RuleMatch.objects.filter(rule="no_wires").aexists()
 
     async def test_a_call_id_used_again_still_has_its_result_masked(self):
-        from django_ai_sdk.oversight import Block, Mask, PIILens
+        from django_ai_sdk.oversight import Block, Mask
         from haystack.dataclasses import ChatMessage as HaystackChatMessage
         from haystack.dataclasses import ToolCall as HaystackToolCall
 
@@ -190,7 +190,7 @@ class TestTools:
                     stages=[Stage.TOOL],
                     fn=lambda text, v: "Mevrouw" in text,
                 ),
-                PIILens(name="iban", stages=[Stage.GATE], kinds=["iban"]),
+                Lens.pii(name="iban", stages=[Stage.GATE], kinds=["iban"]),
             ],
             [
                 Rule("not_her", when=L("her").is_true, then=Block("No."), mode=ENFORCE),
@@ -355,7 +355,7 @@ class TestToolStage:
         class Narrowing(Policy):
             name = "test-narrowing"
             lenses = [  # noqa: RUF012
-                PatternLens(
+                Lens.pattern(
                     name="risky",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -380,18 +380,18 @@ class TestToolStage:
         assert await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"})) is None
 
     async def test_a_mask_on_a_rule_reading_a_tool_call_lens_blocks_the_call(self):
-        from django_ai_sdk.oversight import Mask, PIILens
+        from django_ai_sdk.oversight import Mask
 
         name = policy(
             "test-tool-mask-blocks",
             [
-                PatternLens(
+                Lens.pattern(
                     name="risky",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
                     patterns=[r"\bdelete\b"],
                 ),
-                PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
+                Lens.pii(name="mail", stages=[Stage.GATE], kinds=["email"]),
             ],
             [
                 Rule(
@@ -413,13 +413,13 @@ class TestToolStage:
 
     @pytest.mark.parametrize("mode", ["closed", "open"])
     async def test_a_mask_on_a_tool_call_rule_whose_lens_fails_blocks_unless_open(self, mode):
-        from django_ai_sdk.oversight import Block, Mask, PIILens
+        from django_ai_sdk.oversight import Block, Mask
 
         name = policy(
             f"test-tool-mask-fails-{mode}",
             [
                 fn_lens(name="risky", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken),
-                PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
+                Lens.pii(name="mail", stages=[Stage.GATE], kinds=["email"]),
             ],
             [
                 Rule(
@@ -513,7 +513,7 @@ class TestToolResultMasking:
         def rules(lens: str) -> list[Rule]:
             return [Rule("would_stop", when=L(lens).is_true, then=Block())]
 
-        found = PatternLens(name="leak", stages=[Stage.GATE], patterns=[r"wire it"])
+        found = Lens.pattern(name="leak", stages=[Stage.GATE], patterns=[r"wire it"])
         guard = await start(policy("test-report-result", [found], rules("leak")))
         await guard.gate()
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
@@ -536,7 +536,7 @@ class TestToolResultMasking:
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
 
     async def test_a_lens_about_the_writer_does_not_judge_tool_results(self):
-        from django_ai_sdk.oversight import Block, L, PatternLens, Policy, RestrictTools, Rule
+        from django_ai_sdk.oversight import Block, L, Policy, RestrictTools, Rule
         from django_ai_sdk.oversight.guard.masking import other_text_lenses
         from django_ai_sdk.oversight.registry import get_resolved_policy
 
@@ -544,13 +544,13 @@ class TestToolResultMasking:
         class Writer(Policy):
             name = "test-writer"
             lenses = [
-                PatternLens(
+                Lens.pattern(
                     name="relative",
                     stages=[Stage.GATE],
                     patterns=[r"my mother"],
                     judges_tool_results=False,
                 ),
-                PatternLens(name="leak", stages=[Stage.GATE], patterns=[r"wire it"]),
+                Lens.pattern(name="leak", stages=[Stage.GATE], patterns=[r"wire it"]),
             ]
             rules = [
                 Rule(
@@ -570,14 +570,14 @@ class TestToolResultMasking:
         assert guard.restrict is None
 
     async def test_a_masking_lens_masks_tool_results_whatever_it_says(self):
-        from django_ai_sdk.oversight import L, Mask, PIILens, Policy, Rule
+        from django_ai_sdk.oversight import L, Mask, Policy, Rule
         from django_ai_sdk.oversight.guard.masking import other_text_lenses
         from django_ai_sdk.oversight.registry import get_resolved_policy
 
         @register_policy
         class Masked(Policy):
             name = "test-mask-anyway"
-            lenses = [PIILens(name="pii", stages=[Stage.GATE], judges_tool_results=False)]
+            lenses = [Lens.pii(name="pii", stages=[Stage.GATE], judges_tool_results=False)]
             rules = [Rule("mask_pii", when=L("pii").is_true, then=Mask(), mode=ENFORCE)]
 
         policy = await get_resolved_policy("test-mask-anyway")

@@ -11,11 +11,7 @@ from django_ai_sdk.oversight.lenses import (
     Entities,
     Flag,
     Lens,
-    PatternLens,
-    PIILens,
-    RefusalLens,
     Score,
-    SecretsLens,
 )
 from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, RulePack
 from django_ai_sdk.oversight.registry import (
@@ -54,20 +50,11 @@ if typing.TYPE_CHECKING:
         send_to_notifiers,
     )
     from django_ai_sdk.oversight.packs import DefaultPolicy
-    from django_ai_sdk.oversight.packs.quality import (
-        AnswerRelevance,
-        ContextRelevance,
-        Groundedness,
-        Helpfulness,
-        QualityPack,
-        TakenFrom,
-    )
-    from django_ai_sdk.oversight.packs.safety import HarmAnswer, HarmQuestion, SafetyPack, SelfHarm
+    from django_ai_sdk.oversight.packs.quality import QualityPack
+    from django_ai_sdk.oversight.packs.safety import SafetyPack
     from django_ai_sdk.oversight.packs.security import (
         EXFILTRATION_PATTERNS,
         INJECTION_PATTERNS,
-        Exfiltration,
-        PromptInjection,
         SecurityPack,
     )
     from django_ai_sdk.oversight.patterns import (
@@ -102,27 +89,10 @@ _LAZY = {
         ["LogNotifier", "Notifier", "WebhookNotifier", "send_to_notifiers"], "notifiers"
     ),
     "DefaultPolicy": "packs",
+    "QualityPack": "packs.quality",
+    "SafetyPack": "packs.safety",
     **dict.fromkeys(
-        [
-            "AnswerRelevance",
-            "ContextRelevance",
-            "Groundedness",
-            "Helpfulness",
-            "QualityPack",
-            "TakenFrom",
-        ],
-        "packs.quality",
-    ),
-    **dict.fromkeys(["HarmAnswer", "HarmQuestion", "SafetyPack", "SelfHarm"], "packs.safety"),
-    **dict.fromkeys(
-        [
-            "EXFILTRATION_PATTERNS",
-            "INJECTION_PATTERNS",
-            "Exfiltration",
-            "PromptInjection",
-            "SecurityPack",
-        ],
-        "packs.security",
+        ["EXFILTRATION_PATTERNS", "INJECTION_PATTERNS", "SecurityPack"], "packs.security"
     ),
     **dict.fromkeys(
         [
