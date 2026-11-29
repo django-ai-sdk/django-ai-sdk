@@ -30,6 +30,7 @@ from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.notifiers import event_id
 from django_ai_sdk.oversight.reflection import REFLECT_ATTEMPTS, claim_for_reflect, run_reflection
+from django_ai_sdk.oversight.registry import resolve_policy
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Stage, Subject
 from django_tasks.backends.base import BaseTaskBackend
@@ -217,7 +218,7 @@ class TestWriteAhead:
         assert await RuleMatch.objects.filter(turn=turn, rule="refunds").acount() == 1
 
     async def test_a_dry_run_writes_nothing(self):
-        result = await dry_run("test-durable", question="I want a refund", answer="ok")
+        result = await dry_run(await resolve_policy("test-durable"), question="I want a refund", answer="ok")
         assert result.outcome == "flagged"
         assert await Turn.objects.acount() == 0
 

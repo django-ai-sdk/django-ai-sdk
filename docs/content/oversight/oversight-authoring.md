@@ -35,7 +35,7 @@ AI_SDK_OVERSIGHT_AUTHORING = {
 }
 ```
 
-Run `manage.py migrate`. On start the app adds a policy loader (`django_ai_sdk.oversight.add_policy_loader`), so every process, task workers included, registers the authored policies. Remove the app and policies are code's alone. Core never imports it. To remove it, run `manage.py migrate django_ai_sdk_oversight_authoring zero` first, then take it out of `INSTALLED_APPS`. From then on, the SDK refuses turns of agents that still name an authored policy.
+Run `manage.py migrate`. On start the app adds a policy loader (`django_ai_sdk.oversight.register_policy_loader`), so every process, task workers included, registers the authored policies. Remove the app and policies are code's alone. Core never imports it. To remove it, run `manage.py migrate django_ai_sdk_oversight_authoring zero` first, then take it out of `INSTALLED_APPS`. From then on, the SDK refuses turns of agents that still name an authored policy.
 
 With the app installed, `get_oversight_router()` also serves its routes, next to the review routes. Leave them out with its `exclude=`. The [manual's permission table](../manual/oversight.md#review-api) names the model permission behind each operation.
 

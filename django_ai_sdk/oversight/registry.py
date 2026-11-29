@@ -17,8 +17,6 @@ from django_ai_sdk.oversight.policy import (
     ResolvedPolicy,
     default_fail_mode,
     default_stream_mode,
-    policy_lenses,
-    policy_rules,
     validate_choice,
     validate_policy,
     validate_rule,
@@ -179,10 +177,10 @@ def _from_code(
     )
     for parent_name in policy.extends:
         _inherit(resolved, _from_code(parent_name, (*chain, name)))
-    for lens in policy_lenses(cls):
+    for lens in cls.lenses:
         resolved.lenses[lens.name] = copy.copy(lens)
         resolved.sources[f"lens:{lens.name}"] = name
-    for rule in policy_rules(cls):
+    for rule in cls.rules:
         resolved.rules[rule.name] = copy.copy(rule)
         resolved.sources[f"rule:{rule.name}"] = name
     if policy.rule_mode is not None:
@@ -230,7 +228,7 @@ _locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
 )
 
 
-def add_policy_loader(loader: Callable[[], Awaitable[None]]) -> None:
+def register_policy_loader(loader: Callable[[], Awaitable[None]]) -> None:
     """Await `loader` before policy lookups. Idempotent."""
     global _loaded_at
     if loader not in _loaders:
@@ -261,6 +259,25 @@ async def get_resolved_policy(name: str) -> ResolvedPolicy | None:
         return cached[0]
     resolved = _load_policy(name)
     _cache[name] = (resolved, frozenset(ancestors(name)))
+    return resolved
+
+
+async def resolve_policy(
+    policy: str | type[Policy], *, policy_class: type[Policy] | None = None
+) -> ResolvedPolicy:
+    """`policy` resolved with its parents and the settings, after the policy loaders ran.
+
+    `policy_class` builds a draft under that name instead, uncached; it raises as the
+    sync builder does. A registered policy comes from the cache, and one that is unknown
+    or does not load raises LookupError with the reason.
+    """
+    name = policy if isinstance(policy, str) else registered_name(policy)
+    if policy_class is not None:
+        await run_policy_loaders()
+        return build_policy(name, policy_class=policy_class)
+    resolved = await get_resolved_policy(name)
+    if resolved is None:
+        raise LookupError(broken_reason(name) or f"No oversight policy {name!r}")
     return resolved
 
 

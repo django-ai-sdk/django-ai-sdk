@@ -144,3 +144,50 @@ class SecurityPack(Policy):
             ],
         ),
     ]
+
+
+# The pack's parts, to extend one alone. Each takes its lenses and rules from the pack.
+
+
+@register_policy
+class InjectionPart(Policy):
+    name = "security.injection"
+    label = "Security: prompt injection"
+    description = "Blocks a question that confidently tries to change the assistant's instructions."
+    origin = "pack:security"
+    lenses = [SecurityPack.lens("injection_question")]
+    rules = [SecurityPack.rule("injection_in_question")]
+
+
+@register_policy
+class SecretsPart(Policy):
+    name = "security.secrets"
+    label = "Security: secrets"
+    description = "Masks keys and tokens in the question and blocks tool calls that send them."
+    origin = "pack:security"
+    lenses = [SecurityPack.lens("secrets_question"), SecurityPack.lens("secrets_tool_call")]
+    rules = [SecurityPack.rule("secrets_in_question"), SecurityPack.rule("secrets_in_tool_call")]
+
+
+@register_policy
+class PIIPart(Policy):
+    name = "security.pii"
+    label = "Security: personal data"
+    description = "Masks personal data in the question and the answer."
+    origin = "pack:security"
+    lenses = [
+        SecurityPack.lens("pii_question"),
+        SecurityPack.lens("pii_tool_call"),
+        SecurityPack.lens("pii_answer"),
+    ]
+    rules = [SecurityPack.rule("pii_in_question"), SecurityPack.rule("pii_in_answer")]
+
+
+@register_policy
+class ExfiltrationPart(Policy):
+    name = "security.exfiltration"
+    label = "Security: exfiltration"
+    description = "Withholds an answer whose links could leak data."
+    origin = "pack:security"
+    lenses = [SecurityPack.lens("exfiltration_answer")]
+    rules = [SecurityPack.rule("exfiltration_in_answer")]

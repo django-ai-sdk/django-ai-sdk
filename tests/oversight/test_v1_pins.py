@@ -17,13 +17,11 @@ from django_ai_sdk.oversight import (
     Block,
     Lens,
     L,
-    LensPack,
     Mask,
     Notify,
     Policy,
     Rule,
-    RulePack,
-    build_policy,
+    resolve_policy,
     register_policy,
     register_judge,
 )
@@ -31,6 +29,7 @@ from django_ai_sdk.oversight.judges.base import Judge, ask_judge, build_judge
 from django_ai_sdk.oversight.judges.llm import LLMJudge
 from django_ai_sdk.oversight.models import RuleMatch, Turn
 from django_ai_sdk.oversight.patterns import PatternJudge
+from django_ai_sdk.oversight.registry import build_policy
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall, TurnContext
 
@@ -99,7 +98,7 @@ class TestRow01ACheckLensWithSeveralValidators:
     async def test_one_answer_joins_the_rationales_and_answers_as_check(self):
         lens = flag(validators=[says("too short"), fine, says("no greeting")])
         name = policy("pin-r1", [lens], [blocks()])
-        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        gate = (await dry_run(await resolve_policy(name), question="hi")).stage(Stage.GATE)
         answer = gate.answers["c"]
         assert (answer.value, answer.rationale, answer.answerer) == (
             True,
@@ -110,7 +109,7 @@ class TestRow01ACheckLensWithSeveralValidators:
 
     async def test_no_violation_is_a_no_without_a_rationale(self):
         name = policy("pin-r1-fine", [flag(validators=[fine, fine])], [blocks()])
-        answer = (await dry_run(name, question="hi")).stage(Stage.GATE).answers["c"]
+        answer = (await dry_run(await resolve_policy(name), question="hi")).stage(Stage.GATE).answers["c"]
         assert (answer.value, answer.rationale, answer.answerer) == (False, "", "check")
 
 
@@ -129,8 +128,8 @@ class TestRow02RuleModesThroughExtends:
         )
         policy(
             "pin-r2-parent",
-            LensPack(SecurityPack.lenses, "pii_question"),
-            RulePack(SecurityPack.rules, "pii_in_question", mode=ENFORCE),
+            [SecurityPack.lens("pii_question")],
+            [SecurityPack.rule("pii_in_question", mode=ENFORCE)],
             extends=["pin-r2-grand"],
         )
         policy("pin-r2-child", [], [], extends=["pin-r2-parent"])
@@ -151,7 +150,7 @@ class TestRow03ANoneFromACheck:
             Rule("block_missing", when=L("c").missing, then=Block("Missing."), mode=ENFORCE),
         ]
         name = policy("pin-r3", [flag(validators=[fine])], rules)
-        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        gate = (await dry_run(await resolve_policy(name), question="hi")).stage(Stage.GATE)
         assert gate.answers["c"].ok and gate.answers["c"].value is False
         assert not gate.blocked and gate.rules == []
 
@@ -160,7 +159,7 @@ class TestRow04CheckFinality:
     async def test_a_check_answer_is_final_at_any_confidence(self):
         lens = gate_flag(lambda text, context: Answer(value=True, confidence=0.1), name="c")
         name = policy("pin-r4", [lens], [blocks()])
-        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        gate = (await dry_run(await resolve_policy(name), question="hi")).stage(Stage.GATE)
         answer = gate.answers["c"]
         assert (answer.value, answer.confidence, answer.trail) == (True, 0.1, [])
         assert gate.blocked and gate.message == "Blocked."
@@ -172,7 +171,7 @@ class TestRow04CheckFinality:
             judges=[Unsure(0.74, name="first"), Unsure(0.75, name="second")],
         )
         name = policy("pin-r4-judge", [lens], [blocks("j")])
-        answer = (await dry_run(name, question="hi")).stage(Stage.GATE).answers["j"]
+        answer = (await dry_run(await resolve_policy(name), question="hi")).stage(Stage.GATE).answers["j"]
         assert answer.answerer == "second"
         assert [a.answerer for a in answer.trail] == ["first"]
 
@@ -214,7 +213,7 @@ class TestRow07LanguageAndToolErrorsAbstain:
                 Rule("no_calls", when=L("tool_errors").missing, then=Notify(to=[]), mode=ENFORCE),
             ],
         )
-        result = await dry_run(name, question="Hi", answer="Hello")
+        result = await dry_run(await resolve_policy(name), question="Hi", answer="Hello")
         assert result.stage(Stage.FINISH).answers == {}
         assert {m.rule.name for m in result.matched} == {"lost", "no_calls"}
 
@@ -224,7 +223,7 @@ class TestRow07LanguageAndToolErrorsAbstain:
             [Lens.language()],
             [Rule("mixed", when=L("language").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
-        result = await dry_run(name, question="Wat het een", answer="the het cat")
+        result = await dry_run(await resolve_policy(name), question="Wat het een", answer="the het cat")
         answer = result.stage(Stage.FINISH).answers["language"]
         assert (answer.value, answer.confidence, answer.answerer) == (True, 0.5, "check")
         assert answer.rationale == "asked in nl, answered in en"
@@ -275,7 +274,7 @@ class TestRow09SampleZero:
     async def test_inline_stages_still_judge(self):
         lens = flag(validators=[says("x")], sample=0)
         lens.validate()
-        gate = (await dry_run(policy("pin-r9", [lens], [blocks()]), question="hi")).stage(
+        gate = (await dry_run(await resolve_policy(policy("pin-r9", [lens], [blocks()])), question="hi")).stage(
             Stage.GATE
         )
         assert gate.answers["c"].value is True and gate.blocked
@@ -337,7 +336,7 @@ class TestRow13PatternMisses:
     async def test_a_pattern_lens_taken_with_overrides_is_sure_of_a_miss(self):
         from django_ai_sdk.oversight.packs.security import SecurityPack
 
-        [lens] = LensPack(SecurityPack.lenses, "secrets_question", label="Keys")
+        lens = SecurityPack.lens("secrets_question", label="Keys")
         answer = await lens_answer(lens, TurnContext(input="nothing secret"))
         assert (answer.value, answer.confidence) == ([], 1.0)
 
@@ -395,18 +394,18 @@ class TestRow15SubjectsInStoredContent:
 
 class TestRow17DryRunByName:
     async def test_it_runs_the_loaders_and_uses_the_cache(self):
-        from django_ai_sdk.oversight import add_policy_loader, registry
+        from django_ai_sdk.oversight import register_policy_loader, registry
 
         ran: list[str] = []
 
         async def loader() -> None:
             ran.append("loaded")
 
-        add_policy_loader(loader)
+        register_policy_loader(loader)
         try:
             with patch.object(registry, "build_policy", wraps=registry.build_policy) as built:
-                await dry_run("test-lenient", question="hi")
-                await dry_run("test-lenient", question="hi")
+                await dry_run(await resolve_policy("test-lenient"), question="hi")
+                await dry_run(await resolve_policy("test-lenient"), question="hi")
         finally:
             registry._loaders.remove(loader)
         assert ran == ["loaded"]
@@ -415,7 +414,7 @@ class TestRow17DryRunByName:
     async def test_a_policy_that_does_not_load_raises_lookup_error_with_the_reason(self):
         name = policy("pin-r17-orphan", [], [], extends=["pin-no-such-parent"])
         with pytest.raises(LookupError) as caught:
-            await dry_run(name, question="hi")
+            await resolve_policy(name)
         assert str(caught.value) == "No oversight policy 'pin-no-such-parent'"
 
 
@@ -461,13 +460,7 @@ class TestRow21ResolvedModeInRecords:
 
 class TestRow22SecurityPackOrder:
     async def test_pack_order_drives_mask_notice_and_record_order(self):
-        from django_ai_sdk.oversight.packs.security import SecurityPack
-
-        name = policy(
-            "pin-r22",
-            LensPack(SecurityPack.lenses),
-            RulePack(SecurityPack.rules, mode=ENFORCE),
-        )
+        name = policy("pin-r22", [], [], extends=["security"], rule_mode=ENFORCE)
         key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD"
         with override_settings(AI_SDK_OVERSIGHT={"CLIENT_DETAIL": "full"}):
             guard = await start(name, f"Key {key} and mail a@b.nl")
@@ -548,7 +541,7 @@ class TestRow27APackLensTakenUnchanged:
     def test_it_equals_the_packs(self):
         from django_ai_sdk.oversight.packs.quality import QualityPack
 
-        name = policy("pin-r27", LensPack(QualityPack.lenses, "helpfulness"), [])
+        name = policy("pin-r27", [QualityPack.lens("helpfulness")], [])
         taken = build_policy(name).lenses["helpfulness"]
         pack = build_policy("quality").lenses["helpfulness"]
         assert type(taken) is type(pack)

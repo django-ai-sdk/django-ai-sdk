@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +25,7 @@ from django_ai_sdk.oversight.rules import Mask, Rule
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage, Subject
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Mapping, Sequence
 
 logger = get_logger(__name__)
 
@@ -40,8 +39,8 @@ class Policy:
     label: str = ""
     description: str = ""
     extends: list[str] = []  # noqa: RUF012
-    lenses: Sequence[Lens | Sequence[Any]] = []  # noqa: RUF012
-    rules: Sequence[Rule | Sequence[Any]] = []  # noqa: RUF012
+    lenses: Sequence[Lens] = []  # noqa: RUF012
+    rules: Sequence[Rule] = []  # noqa: RUF012
     rule_mode: Mode | str | None = None
     capture: Capture | None = None
     stream_mode: str | None = None
@@ -49,77 +48,33 @@ class Policy:
     retention: dict[str, int] = {}  # noqa: RUF012
     origin: str = "code"
 
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        cls.lenses = flatten(cls.lenses)
-        cls.rules = flatten(cls.rules)
+    @classmethod
+    def lens(cls, name: str, **changes: Any) -> Lens:
+        """A copy of this policy's lens `name`; a constructor's lens is built again with `changes`."""
+        lens = _own_part(cls, "lens", cls.lenses, name)
+        return changed_lens(lens, changes) if changes else copy.copy(lens)
+
+    @classmethod
+    def rule(cls, name: str, **changes: Any) -> Rule:
+        """A copy of this policy's rule `name` with `changes`, such as `mode` or `notice`."""
+        rule = _own_part(cls, "rule", cls.rules, name)
+        kept: dict[str, Any] = {
+            "when": rule.when,
+            "then": rule.then,
+            "mode": rule.mode,
+            "notice": rule.notice,
+            "description": rule.description,
+        }
+        return Rule(rule.name, **{**kept, **changes})
 
 
-def policy_lenses(cls: type[Policy]) -> list[Lens]:
-    return flatten(cls.lenses)
-
-
-def policy_rules(cls: type[Policy]) -> list[Rule]:
-    return flatten(cls.rules)
-
-
-class LensPack(list[Lens]):
-    """Lenses taken by name from a pack's `lenses`, in the order named; all without names.
-
-    `overrides` set attributes such as `stages` on copies; the pack keeps its own.
-    """
-
-    def __init__(
-        self, lenses: Iterable[Lens | Sequence[Any]], *names: str, **overrides: Any
-    ) -> None:
-        taken = _take(flatten(lenses), names)
-        super().__init__(_with_overrides(lens, overrides) for lens in taken)
-
-
-class RulePack(list[Rule]):
-    """Rules taken by name from a pack's `rules`, in the order named; all without names.
-
-    The rules are copies, so setting `mode` or `notice` does not change the pack.
-    """
-
-    def __init__(
-        self,
-        rules: Iterable[Rule | Sequence[Any]],
-        *names: str,
-        mode: Mode | str | None = None,
-        notice: str | None = None,
-    ) -> None:
-        taken = [copy.copy(rule) for rule in _take(flatten(rules), names)]
-        for rule in taken:
-            if mode is not None:
-                rule.mode = Mode(mode)
-            if notice is not None:
-                rule.notice = notice
-        super().__init__(taken)
-
-
-def _take[T: (Lens, Rule)](items: Iterable[T], names: tuple[str, ...]) -> list[T]:
-    by_name = {item.name: item for item in items}
-    missing = [name for name in names if name not in by_name]
-    if missing:
-        raise ImproperlyConfigured(f"Cannot take {missing}: the choices are {sorted(by_name)}")
-    return [by_name[name] for name in names] if names else list(by_name.values())
-
-
-def _with_overrides(lens: Lens, overrides: Mapping[str, Any]) -> Lens:
-    if not overrides:
-        return copy.copy(lens)
-    return changed_lens(lens, overrides)
-
-
-def flatten[T: (Lens, Rule)](items: Iterable[T | Sequence[Any]]) -> list[T]:
-    flat: list[T] = []
-    for item in items:
-        if isinstance(item, Sequence):
-            flat.extend(item)
-        else:
-            flat.append(item)
-    return flat
+def _own_part[T: (Lens, Rule)](cls: type[Policy], kind: str, parts: Sequence[T], name: str) -> T:
+    by_name = {part.name: part for part in parts}
+    if name not in by_name:
+        raise ImproperlyConfigured(
+            f"Policy {cls.name!r} has no {kind} {name!r}: the choices are {sorted(by_name)}"
+        )
+    return by_name[name]
 
 
 MASKABLE = frozenset({"input", "output", "exchange"})
@@ -132,14 +87,21 @@ def validate_policy(cls: type[Policy]) -> None:
         raise ImproperlyConfigured(
             f"Policy {cls.name!r}: rule_mode {cls.rule_mode!r} is not one of {[str(m) for m in Mode]}"
         )
+    for attribute, kind in (("lenses", Lens), ("rules", Rule)):
+        for item in getattr(cls, attribute):
+            if not isinstance(item, kind):
+                raise ImproperlyConfigured(
+                    f"Policy {cls.name!r}: {item!r} in `{attribute}` is not a {kind.__name__}; "
+                    f"unpack a list with *, or take one with SecurityPack.{kind.__name__.lower()}(name)."
+                )
     lenses: dict[str, Lens] = {}
-    for lens in policy_lenses(cls):
+    for lens in cls.lenses:
         lens.validate()
         if lens.name in lenses:
             raise ImproperlyConfigured(f"Policy {cls.name!r} declares lens {lens.name!r} twice.")
         lenses[lens.name] = lens
     rules: set[str] = set()
-    for rule in policy_rules(cls):
+    for rule in cls.rules:
         if rule.name in rules:
             raise ImproperlyConfigured(f"Policy {cls.name!r} declares rule {rule.name!r} twice.")
         validate_rule(rule, lenses)

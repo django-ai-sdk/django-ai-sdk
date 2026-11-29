@@ -13,8 +13,6 @@ from django_ai_sdk.oversight.policy import (
     Policy,
     ResolvedPolicy,
     policy_errors,
-    policy_lenses,
-    policy_rules,
     validate_policy,
 )
 from django_ai_sdk.oversight.registry import (
@@ -204,8 +202,8 @@ def _parents(extends: list[str]) -> tuple[dict[str, ResolvedPolicy], list[str]]:
 
 
 def _inherited_names(parents: dict[str, ResolvedPolicy], cls: type[Policy]) -> list[str]:
-    own_lenses = {lens.name for lens in policy_lenses(cls)}
-    own_rules = {rule.name for rule in policy_rules(cls)}
+    own_lenses = {lens.name for lens in cls.lenses}
+    own_rules = {rule.name for rule in cls.rules}
     return [
         f"{what} {item!r} of {parent!r} is replaced: name yours differently"
         for parent, built in parents.items()

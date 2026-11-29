@@ -13,13 +13,13 @@ from django_ai_sdk.oversight.lenses import (
     Lens,
     Score,
 )
-from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, RulePack
+from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
 from django_ai_sdk.oversight.registry import (
-    add_policy_loader,
-    build_policy,
     get_policy_class,
     invalidate_policy,
     register_policy,
+    register_policy_loader,
+    resolve_policy,
     unregister_policy,
 )
 from django_ai_sdk.oversight.rules import Block, L, Mask, Notify, Queue, RestrictTools, Rule

@@ -19,9 +19,8 @@ from django_ai_sdk.oversight import (
     RestrictTools,
     Rule,
     Score,
-    LensPack,
-    RulePack,
     register_policy,
+    resolve_policy,
 )
 from django_ai_sdk.oversight import registry as resolution
 from django_ai_sdk.oversight.rules import Condition
@@ -71,10 +70,10 @@ class ChildPolicy(Policy):
 @register_policy
 class PickedPolicy(Policy):
     name = "test-picked"
-    lenses = [LensPack(SecurityPack.lenses, "injection_question", "secrets_question")]
+    lenses = [SecurityPack.lens("injection_question"), SecurityPack.lens("secrets_question")]
     rules = [
-        RulePack(SecurityPack.rules, "injection_in_question"),
-        RulePack(SecurityPack.rules, "secrets_in_question", mode=Mode.ENFORCE),
+        SecurityPack.rule("injection_in_question"),
+        SecurityPack.rule("secrets_in_question", mode=Mode.ENFORCE),
     ]
 
 
@@ -223,42 +222,57 @@ class TestPolicies:
         pack = {rule.name: rule for rule in SecurityPack.rules}
         assert pack["secrets_in_question"].mode is None
         assert build_policy("security").rules["secrets_in_question"].mode is Mode.REPORT
-        assert RulePack(SecurityPack.rules, "injection_in_question")[0] is not pack["injection_in_question"]
+        assert SecurityPack.rule("injection_in_question") is not pack["injection_in_question"]
+        assert SecurityPack.lens("injection_question") is not SecurityPack.lenses[0]
 
     def test_picking_an_unknown_name_says_what_there_is(self):
         with pytest.raises(ImproperlyConfigured, match="injection_question"):
-            LensPack(SecurityPack.lenses, "prompt_injektion")
+            SecurityPack.lens("prompt_injektion")
+        with pytest.raises(ImproperlyConfigured, match="injection_in_question"):
+            SecurityPack.rule("injection_in_question_x")
 
     def test_mode_only_applies_to_rules(self):
         with pytest.raises(TypeError, match="mode"):
-            LensPack(SecurityPack.lenses, "injection_question", mode=Mode.ENFORCE)
+            SecurityPack.lens("injection_question", mode=Mode.ENFORCE)
+        with pytest.raises(TypeError, match="stages"):
+            SecurityPack.rule("injection_in_question", stages=(Stage.REFLECT,))
 
-    def test_a_pack_without_names_takes_everything(self):
-        assert [rule.name for rule in RulePack(SecurityPack.rules)] == [
+    def test_a_rule_takes_its_mode_and_notice_on_a_copy(self):
+        rule = SecurityPack.rule("pii_in_question", mode="enforce", notice="Hidden.")
+        own = next(rule for rule in SecurityPack.rules if rule.name == "pii_in_question")
+        assert (rule.mode, rule.notice) == (Mode.ENFORCE, "Hidden.")
+        assert (own.mode, own.notice) == (None, "")
+        assert rule.to_dict() | {"mode": None, "notice": ""} == own.to_dict()
+
+    def test_every_lens_and_rule_is_taken_by_name(self):
+        assert [SecurityPack.rule(rule.name).name for rule in SecurityPack.rules] == [
             rule.name for rule in SecurityPack.rules
         ]
 
-    def test_a_lens_pack_sets_overrides_on_copies(self):
-        [taken] = LensPack(SecurityPack.lenses, "secrets_question", stages=(Stage.REFLECT,))
+    def test_a_pack_lens_sets_changes_on_copies(self):
+        taken = SecurityPack.lens("secrets_question", stages=(Stage.REFLECT,))
         [own] = [lens for lens in SecurityPack.lenses if getattr(lens, "name", "") == "secrets_question"]
         assert taken.stages == (Stage.REFLECT,) and own.stages != (Stage.REFLECT,)
 
-    def test_packs_and_lists_in_a_policy_are_flattened(self):
-        class Nested(Policy):
-            name = "test-nested"
-            lenses = [LensPack(SecurityPack.lenses, "pii_answer"), PickedPolicy.lenses]
-            rules = [PickedPolicy.rules, RulePack(SecurityPack.rules, "pii_in_answer")]
+    def test_a_list_in_a_policy_is_unpacked_not_flattened(self):
+        class Unpacked(Policy):
+            name = "test-unpacked"
+            lenses = [SecurityPack.lens("pii_answer"), *PickedPolicy.lenses]
+            rules = [*PickedPolicy.rules, SecurityPack.rule("pii_in_answer")]
 
-        assert [rule.name for rule in Nested.rules] == [
+        validate_policy(Unpacked)
+        assert [rule.name for rule in Unpacked.rules] == [
             "injection_in_question",
             "secrets_in_question",
             "pii_in_answer",
         ]
-        assert [getattr(lens, "name", "") for lens in Nested.lenses] == [
-            "pii_answer",
-            "injection_question",
-            "secrets_question",
-        ]
+
+        class Nested(Policy):
+            name = "test-nested"
+            lenses = [SecurityPack.lens("pii_answer"), PickedPolicy.lenses]  # type: ignore[list-item]
+
+        with pytest.raises(ImproperlyConfigured, match=r"is not a Lens; unpack a list with \*"):
+            validate_policy(Nested)
 
     def test_the_packs_are_registered_and_resolve(self):
         resolved = build_policy("default")
@@ -771,9 +785,9 @@ class TestDeclarations:
     def test_exfiltration_is_judged_on_the_whole_answer_only(self):
         from django_ai_sdk.oversight.packs.security import SecurityPack
 
-        [exfiltration] = LensPack(SecurityPack.lenses, "exfiltration_answer")
+        exfiltration = SecurityPack.lens("exfiltration_answer")
         assert exfiltration.stages == (Stage.FINISH,)
-        pii_tool_call, secrets_tool_call = LensPack(SecurityPack.lenses, "pii_tool_call", "secrets_tool_call")
+        pii_tool_call, secrets_tool_call = SecurityPack.lens("pii_tool_call"), SecurityPack.lens("secrets_tool_call")
         assert pii_tool_call.stages == secrets_tool_call.stages == (Stage.TOOL,)
 
     def test_only_entities_spans_are_masked_in_what_capture_keeps(self):
@@ -854,7 +868,7 @@ class TestCapabilitiesBeforeV2:
         assert (turn.outcome, turn.report_outcome, turn.severity) == ("allowed", "allowed", "")
         assert not await RuleMatch.objects.filter(turn=turn).aexists()
 
-    def test_an_extends_cycle_raises_naming_the_chain(self, registry_snapshot: Any):
+    async def test_an_extends_cycle_raises_naming_the_chain(self, registry_snapshot: Any):
         @register_policy
         class Ping(Policy):
             name = "test-cycle-ping"
@@ -865,9 +879,13 @@ class TestCapabilitiesBeforeV2:
             name = "test-cycle-pong"
             extends = ["test-cycle-ping"]  # noqa: RUF012
 
-        with pytest.raises(ImproperlyConfigured, match="extends itself") as raised:
+        chain = "test-cycle-ping -> test-cycle-pong -> test-cycle-ping"
+        with pytest.raises(LookupError, match="extends itself") as resolving:
+            await resolve_policy("test-cycle-ping")
+        assert chain in str(resolving.value)
+        with pytest.raises(ImproperlyConfigured, match="extends itself") as building:
             build_policy("test-cycle-ping")
-        assert "test-cycle-ping -> test-cycle-pong -> test-cycle-ping" in str(raised.value)
+        assert chain in str(building.value)
 
     async def test_a_disabled_lens_is_never_asked_and_reads_as_missing(self):
         from tests.oversight.helpers import fn_lens, policy, start

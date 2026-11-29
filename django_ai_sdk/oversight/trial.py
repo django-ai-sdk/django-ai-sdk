@@ -8,7 +8,6 @@ from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.policy import ResolvedPolicy
 from django_ai_sdk.oversight.reflection import judge_reflect_stage
-from django_ai_sdk.oversight.registry import broken_reason, get_resolved_policy
 from django_ai_sdk.oversight.types import Outcome, Stage, ToolCall
 
 if TYPE_CHECKING:
@@ -41,25 +40,21 @@ class DryRunResult:
 
 
 async def dry_run(
-    policy: str | ResolvedPolicy,
+    policy: ResolvedPolicy,
     *,
     question: str,
     answer: str = "",
     tool_calls: Sequence[ToolCall | dict[str, Any]] | None = None,
     user: AbstractBaseUser | AnonymousUser | None = None,
 ) -> DryRunResult:
-    """Run `policy` over one exchange as a turn would, then reflect, without recording it.
-
-    Raises LookupError when a named policy does not load.
-    """
-    if isinstance(policy, ResolvedPolicy):
-        resolved = policy
-    else:
-        resolved = await get_resolved_policy(policy)
-        if resolved is None:
-            raise LookupError(broken_reason(policy) or f"No oversight policy {policy!r}")
+    """Run `policy` over one exchange as a turn would, then reflect, without recording it."""
+    if not isinstance(policy, ResolvedPolicy):
+        raise TypeError(
+            f"dry_run takes a ResolvedPolicy, not {policy!r}: "
+            "dry_run(await resolve_policy(name), ...)"
+        )
     guard = TurnGuard.under_policy(
-        resolved,
+        policy,
         agent=SimpleNamespace(name="Dry run"),
         channel="dry_run",
         user=user,
@@ -68,7 +63,7 @@ async def dry_run(
         input=question,
     )
     guard.recording = False
-    return await _run_stages(guard, resolved, answer=answer, tool_calls=tool_calls or [])
+    return await _run_stages(guard, policy, answer=answer, tool_calls=tool_calls or [])
 
 
 async def _run_stages(

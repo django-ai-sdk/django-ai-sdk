@@ -39,11 +39,11 @@ class AuthoringConfig(AppConfig):
             routes="django_ai_sdk.contrib.ninja.oversight_authoring",
         )
         from django_ai_sdk.oversight.authoring.loader import aload_authored_policies
-        from django_ai_sdk.oversight.registry import add_policy_loader
+        from django_ai_sdk.oversight.registry import register_policy_loader
 
         register_check(check_authoring)
         register_check(check_authoring_deploy, deploy=True)
-        add_policy_loader(aload_authored_policies)
+        register_policy_loader(aload_authored_policies)
 
 
 def check_authoring(app_configs: Any = None, **kwargs: Any) -> list[Any]:

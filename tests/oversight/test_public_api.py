@@ -115,3 +115,13 @@ def test_a_registered_policy_class_is_looked_up_by_name():
     assert "find_policy_class" not in oversight.__all__
     with pytest.raises(LookupError):
         oversight.get_policy_class("no-such-policy")
+
+
+def test_composition_and_resolution_have_one_name_each():
+    from django_ai_sdk.oversight import registry
+
+    gone = {"LensPack", "RulePack", "build_policy", "add_policy_loader"}
+    assert gone.isdisjoint(oversight.__all__)
+    assert oversight.resolve_policy is registry.resolve_policy
+    assert oversight.register_policy_loader is registry.register_policy_loader
+    assert callable(oversight.Policy.lens) and callable(oversight.Policy.rule)

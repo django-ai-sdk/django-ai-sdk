@@ -86,12 +86,11 @@ class TestPatterns:
 class TestInjectionWithoutAModel:
     def readme_policy(self) -> str:
         from django_ai_sdk.oversight import SecurityPack
-        from django_ai_sdk.oversight.policy import LensPack, RulePack
 
         return policy(
             "fc-readme",
-            LensPack(SecurityPack.lenses, "injection_question"),
-            RulePack(SecurityPack.rules, "injection_in_question", mode=Mode.ENFORCE),
+            [SecurityPack.lens("injection_question")],
+            [SecurityPack.rule("injection_in_question", mode=Mode.ENFORCE)],
         )
 
     @pytest.mark.parametrize(

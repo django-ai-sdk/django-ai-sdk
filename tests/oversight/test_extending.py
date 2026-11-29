@@ -366,3 +366,64 @@ class TestTheSecurityPack:
             "pii_in_answer",
             "exfiltration_in_answer",
         ]
+
+    async def test_its_four_parts_are_registered_policies_cut_from_it(self):
+        from django_ai_sdk.oversight import resolve_policy
+
+        pack = await resolve_policy("security")
+        parts = {
+            "security.injection": (["injection_question"], ["injection_in_question"]),
+            "security.secrets": (
+                ["secrets_question", "secrets_tool_call"],
+                ["secrets_in_question", "secrets_in_tool_call"],
+            ),
+            "security.pii": (
+                ["pii_question", "pii_tool_call", "pii_answer"],
+                ["pii_in_question", "pii_in_answer"],
+            ),
+            "security.exfiltration": (["exfiltration_answer"], ["exfiltration_in_answer"]),
+        }
+        for name, (lenses, rules) in parts.items():
+            part = await resolve_policy(name)
+            assert (part.origin, list(part.lenses), list(part.rules)) == (
+                "pack:security",
+                lenses,
+                rules,
+            )
+            for lens in lenses:
+                assert part.lenses[lens].describe() == pack.lenses[lens].describe()
+            for rule in rules:
+                assert part.rules[rule].to_dict() == pack.rules[rule].to_dict()
+
+    async def test_a_part_extended_with_rule_mode_enforces_its_rules(self, registry_snapshot):
+        from django_ai_sdk.oversight import Policy, register_policy, resolve_policy
+
+        @register_policy
+        class Guarded(Policy):
+            name = "test-guarded-by-part"
+            extends = ["security.injection"]  # noqa: RUF012
+            rule_mode = "enforce"
+
+        resolved = await resolve_policy(Guarded)
+        assert resolved.rules["injection_in_question"].mode is Mode.ENFORCE
+
+    async def test_a_part_declared_under_an_inherited_name_replaces_it_in_place(
+        self, registry_snapshot
+    ):
+        from django_ai_sdk.oversight import Policy, SecurityPack, register_policy, resolve_policy
+
+        @register_policy
+        class Tuned(Policy):
+            name = "test-tuned-pack"
+            extends = ["security"]  # noqa: RUF012
+            lenses = [SecurityPack.lens("pii_question", kinds=["email"])]  # noqa: RUF012
+            rules = [SecurityPack.rule("pii_in_answer", mode="enforce")]  # noqa: RUF012
+
+        resolved = await resolve_policy("test-tuned-pack")
+        pack = await resolve_policy("security")
+        assert list(resolved.lenses) == list(pack.lenses)
+        assert list(resolved.rules) == list(pack.rules)
+        assert resolved.lenses["pii_question"]._preset[1]["kinds"] == ["email"]
+        assert resolved.sources["lens:pii_question"] == "test-tuned-pack"
+        assert resolved.rules["pii_in_answer"].mode is Mode.ENFORCE
+        assert resolved.rules["pii_in_question"].mode is Mode.REPORT
