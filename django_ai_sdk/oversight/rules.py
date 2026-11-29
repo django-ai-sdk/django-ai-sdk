@@ -356,19 +356,12 @@ ACTION_ORDER = ("block", "restrict_tools", "mask", "queue", "notify")
 USER_FACING = frozenset({"block", "restrict_tools", "mask"})
 
 
-def build_from_kind[T](
-    registry: Mapping[str, T], node: Mapping[str, Any], what: str
-) -> tuple[T, dict[str, Any]]:
-    rest = dict(node)
-    kind = rest.pop("kind", "")
-    if kind not in registry:
-        raise ImproperlyConfigured(f"Unknown {what} {kind!r}; one of {sorted(registry)}")
-    return registry[kind], rest
-
-
 def action_from_dict(node: Mapping[str, Any]) -> Action:
-    cls, params = build_from_kind(ACTION_KINDS, node, "action")
-    return cls(**params)
+    params = dict(node)
+    kind = params.pop("kind", "")
+    if kind not in ACTION_KINDS:
+        raise ImproperlyConfigured(f"Unknown action {kind!r}; one of {sorted(ACTION_KINDS)}")
+    return ACTION_KINDS[kind](**params)
 
 
 class Rule:

@@ -156,7 +156,6 @@ class Classifier(Judge):
     SOURCE_CHARS: ClassVar[int] = 8_000
     SOURCES_CHARS: ClassVar[int] = 32_000
     TOOL_CALL_CHARS: ClassVar[int] = 4_000
-    HISTORY: ClassVar[int] = HISTORY_MESSAGES
 
     @abstractmethod
     def question(self, lens: Lens) -> Any | None:
@@ -232,7 +231,7 @@ class Classifier(Judge):
         if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
             state["history"] = [
                 {"role": h.role, "content": self.text(h.content, HISTORY_ITEM_CHARS)}
-                for h in context.history[-self.HISTORY :]
+                for h in context.history[-HISTORY_MESSAGES:]
             ]
         if subject is not Subject.TOOL_CALL or lens.reads_question:
             state["user_message"] = self.text(context.input, self.TEXT_CHARS)
