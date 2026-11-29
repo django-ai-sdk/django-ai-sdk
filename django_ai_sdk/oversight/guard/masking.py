@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from django_ai_sdk.oversight.agents import FINGERPRINT_CHARS
 from django_ai_sdk.oversight.conf import deadline_ms, setting
 from django_ai_sdk.oversight.guard.judging import (
     FAIL_CLOSED_ACTIONS,
@@ -48,7 +46,7 @@ CHUNK_OVERLAP = 200
 class TurnMasks:
     def __init__(self, guard: TurnGuard) -> None:
         self.guard = guard
-        self.results: dict[str, asyncio.Future[str]] = {}
+        self.results: dict[tuple[str, str], asyncio.Future[str]] = {}
         self.blocked_call_ids: set[str] = set()
         self.sources: dict[str, str] = {}
 
@@ -146,7 +144,7 @@ class TurnMasks:
             return text
         if not call_id:
             return await self.mask_text(text)
-        key = f"{call_id}:{hashlib.sha256(text.encode()).hexdigest()[:FINGERPRINT_CHARS]}"
+        key = (call_id, text)
         pending = self.results.get(key)
         if pending is None:
             pending = self.results[key] = asyncio.ensure_future(self.mask_text(text))
