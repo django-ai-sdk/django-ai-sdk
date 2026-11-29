@@ -63,53 +63,41 @@ async def dry_run(
         input=question,
     )
     guard.recording = False
-    return await _run_stages(guard, policy, answer=answer, tool_calls=tool_calls or [])
+    result = DryRunResult(policy=policy.name)
+    marks = [0, 0]
 
-
-async def _run_stages(
-    guard: TurnGuard,
-    resolved: ResolvedPolicy,
-    *,
-    answer: str,
-    tool_calls: Sequence[ToolCall | dict[str, Any]],
-) -> DryRunResult:
-    result = DryRunResult(policy=resolved.name)
-
-    def add_stage(stage_result: StageResult, before: int, matched_before: int) -> None:
+    def add_stage(stage_result: StageResult) -> None:
+        answered, matched = marks
         result.stages.append(
             replace(
-                stage_result,
-                answered=guard.answered[before:],
-                matched=guard.matched[matched_before:],
+                stage_result, answered=guard.answered[answered:], matched=guard.matched[matched:]
             )
         )
+        marks[:] = len(guard.answered), len(guard.matched)
 
     gate = await guard.gate()
-    add_stage(gate, 0, 0)
+    add_stage(gate)
     if gate.blocked:
         result.blocked_stage = "gate"
 
     if not result.blocked_stage:
-        for raw in tool_calls:
+        for raw in tool_calls or []:
             call = raw if isinstance(raw, ToolCall) else ToolCall.model_validate(raw)
-            answered, matched = len(guard.answered), len(guard.matched)
             message = await guard.tool_call(call)
             guard.context.tool_calls.append(call)
             tool_result = StageResult(stage=Stage.TOOL, tool=call.name)
             if message:
                 tool_result.block(message)
-            add_stage(tool_result, answered, matched)
+            add_stage(tool_result)
 
     if not result.blocked_stage and answer:
-        answered, matched = len(guard.answered), len(guard.matched)
         finish = await guard.finish(answer)
-        add_stage(finish, answered, matched)
+        add_stage(finish)
         if finish.blocked:
             result.blocked_stage = "finish"
 
-    answered, matched = len(guard.answered), len(guard.matched)
-    await _run_reflect_stage(guard, resolved)
-    add_stage(StageResult(stage=Stage.REFLECT), answered, matched)
+    await _run_reflect_stage(guard, policy)
+    add_stage(StageResult(stage=Stage.REFLECT))
 
     result.outcome = guard.outcome
     result.report_outcome = guard.report_outcome

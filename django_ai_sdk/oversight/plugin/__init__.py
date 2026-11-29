@@ -53,9 +53,9 @@ def needs_own_turn_sync(turn: TurnRequest) -> bool:
     policy already chosen for the turn; without one it reads the declared policy, and when
     only get_oversight() could tell, it answers True.
     """
-    agent, oversight = policy_agent(turn), turn.oversight
-    if agent is None or oversight is False or not is_enabled():
+    if not _may_open_turn(turn):
         return False
+    agent, oversight = policy_agent(turn), turn.oversight
     if turn.chosen_policy is not None:
         return _needs_own_turn_under(turn.chosen_policy)
     try:
@@ -72,10 +72,13 @@ def needs_own_turn_sync(turn: TurnRequest) -> bool:
 
 async def needs_own_turn(turn: TurnRequest) -> bool:
     """True also when the policy cannot be determined."""
-    agent, oversight = policy_agent(turn), turn.oversight
-    if agent is None or oversight is False or not is_enabled():
+    if not _may_open_turn(turn):
         return False
     return _needs_own_turn_under(await choose_turn_policy(turn))
+
+
+def _may_open_turn(turn: TurnRequest) -> bool:
+    return policy_agent(turn) is not None and turn.oversight is not False and is_enabled()
 
 
 def _needs_own_turn_under(chosen: ChosenPolicy) -> bool:

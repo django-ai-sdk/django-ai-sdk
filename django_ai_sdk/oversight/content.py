@@ -40,8 +40,6 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.models import Turn, TurnContent
 
 
-SECTIONS_DROPPED_WHEN_EMPTY = frozenset({"texts"})
-
 FOUND = "[found]"
 
 MIN_LITERAL = 3
@@ -228,7 +226,7 @@ def expired(row: TurnContent) -> bool:
     return row.expires_at is not None and row.expires_at <= timezone.now()
 
 
-def add_to_content(turn: Turn, *, texts: dict[str, Any] | None = None) -> bool:
+def add_to_content(turn: Turn, *, texts: dict[str, Any]) -> bool:
     from django_ai_sdk.oversight.models import TurnContent
 
     if turn.content_id is None:
@@ -238,13 +236,7 @@ def add_to_content(turn: Turn, *, texts: dict[str, Any] | None = None) -> bool:
         content = row.stored if row is not None and not expired(row) else None
         if row is None or content is None:
             return False
-        content = {
-            **content,
-            "texts": {**(content.get("texts") or {}), **(texts or {})},
-        }
-        content = {
-            k: v for k, v in content.items() if v != {} or k not in SECTIONS_DROPPED_WHEN_EMPTY
-        }
+        content = {**content, "texts": {**(content.get("texts") or {}), **texts}}
         TurnContent.objects.filter(pk=row.pk).update(stored=content)
     return True
 
