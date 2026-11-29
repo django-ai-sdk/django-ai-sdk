@@ -530,22 +530,13 @@ async def refused_turn(name: str) -> Any:
 @pytest.mark.django_db(transaction=True)
 class TestBrokenDelivery:
     async def test_one_notifier_raising_does_not_stop_the_others(self):
-        from django_ai_sdk.oversight.notifiers import Notifier
+        from tests.oversight.helpers import BOOM, COLLECT, collected
 
-        sent: list[str] = []
-
-        class Boom(Notifier):
-            async def send(self, event):
-                raise RuntimeError("down")
-
-        class Collect(Notifier):
-            async def send(self, event):
-                sent.append(event["rule"])
-
+        sent = collected()
         name = notifying_policy("fx-notifier-isolation")
-        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Boom(), Collect()]}):
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [BOOM, COLLECT]}):
             await refused_turn(name)
-        assert sent == ["refuse"]
+        assert [event["rule"] for _, event in sent] == ["refuse"]
 
     async def test_a_failed_enqueue_leaves_the_turn_decided_and_recorded(self):
         from django_tasks.backends.immediate import ImmediateBackend
@@ -559,13 +550,13 @@ class TestBrokenDelivery:
     async def test_a_webhook_answering_5xx_leaves_the_turn_decided_and_recorded(self):
         import httpx
 
-        from django_ai_sdk.oversight.notifiers import WebhookNotifier
-
         url = "https://example.test/hook"
         down = httpx.Response(503, request=httpx.Request("POST", url))
         name = notifying_policy("fx-webhook-5xx")
         with (
-            override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [WebhookNotifier(url)]}),
+            override_settings(
+                AI_SDK_OVERSIGHT={"NOTIFIERS": [{"class": "WebhookNotifier", "url": url}]}
+            ),
             patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=down)) as post,
         ):
             await refused_turn(name)

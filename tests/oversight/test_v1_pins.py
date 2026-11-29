@@ -423,15 +423,22 @@ class TestRow17DryRunByName:
 
 
 class TestRow18NotifierValueForms:
-    def test_a_string_and_a_class_dict_build_the_same_notifier(self):
+    def test_a_short_and_a_dotted_class_dict_build_the_same_notifier(self):
         from django_ai_sdk.oversight.notifiers import configured_notifiers
 
         built = []
-        for spec in ("LogNotifier", {"class": "LogNotifier"}):
+        dotted = "django_ai_sdk.oversight.notifiers.LogNotifier"
+        for spec in ({"class": "LogNotifier"}, {"class": dotted}):
             with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [spec]}):
                 [notifier] = configured_notifiers()
             built.append((type(notifier).__name__, notifier.name))
         assert built == [("LogNotifier", "log"), ("LogNotifier", "log")]
+
+    def test_a_string_or_an_instance_is_left_out(self):  # gone in v2: C79, dicts only
+        from django_ai_sdk.oversight.notifiers import LogNotifier, configured_notifiers
+
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": ["LogNotifier", LogNotifier()]}):
+            assert configured_notifiers() == []
 
 
 class TestRow21ResolvedModeInRecords:
@@ -644,16 +651,12 @@ class TestRow33JudgesValueForms:
 class TestRow34AlertMergedIntoNotify:
     async def turn(self, name: str, *then: Any) -> tuple[Turn, dict[str, Any], list[str]]:
         from django_ai_sdk.oversight import tasks
-        from django_ai_sdk.oversight.notifiers import Notifier
 
-        received: list[str] = []
+        from tests.oversight.helpers import COLLECT, collected
 
-        class Collect(Notifier):
-            async def send(self, event):
-                received.append(self.name)
-
+        sent = collected()
         rule = Rule("tell", when=L("g").is_true, then=list(then), mode=ENFORCE)
-        notifiers = [Collect(name="a"), Collect(name="b")]
+        notifiers = [{**COLLECT, "name": "a"}, {**COLLECT, "name": "b"}]
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
             guard = await start(policy(name, [gate_flag(yes)], [rule]))
             with patch.object(tasks, "enqueue_notifications", wraps=tasks.enqueue_notifications):
@@ -661,7 +664,7 @@ class TestRow34AlertMergedIntoNotify:
                 await guard.close()
         turn = await Turn.objects.aget(id=guard.id)
         row = await RuleMatch.objects.aget(turn=turn, rule="tell")
-        return turn, row.actions, sorted(received)
+        return turn, row.actions, sorted(name for name, _ in sent)
 
     async def test_an_alert_marks_the_turn_and_tells_no_one(self):
         turn, actions, received = await self.turn("pin-r34-alert", Alert("high"))

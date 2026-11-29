@@ -19,7 +19,7 @@ from django_ai_sdk.oversight.conf import (
     setting,
 )
 from django_ai_sdk.oversight.judges.base import Judge, build_judge
-from django_ai_sdk.oversight.notifiers import configured_notifiers
+from django_ai_sdk.oversight.notifiers import configured_notifiers, is_notifier_config
 from django_ai_sdk.oversight.policy import (
     PREFIX,
     deadline_errors,
@@ -126,11 +126,11 @@ ACCEPTS: dict[str, tuple[Callable[[Any], bool], str]] = {
         'a dict of whole days of at least 1 by "content" and/or "metadata"',
     ),
     "NOTIFIERS": (
-        lambda value: isinstance(value, list | tuple),
+        lambda value: isinstance(value, list | tuple) and all(map(is_notifier_config, value)),
         (
-            'a list of {"class": ..., **kwargs} dicts, Notifier instances or class names,'
-            ' where a class name or "class" is a built-in notifier\'s name or a dotted path, such as'
-            ' ["LogNotifier", {"class": "WebhookNotifier", "url": ...}]'
+            'a list of {"class": ..., **kwargs} dicts, where "class" is a built-in notifier\'s'
+            " name or a dotted path, such as"
+            ' [{"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": ...}]'
         ),
     ),
     "RUNTIME_CACHE_SECONDS": (

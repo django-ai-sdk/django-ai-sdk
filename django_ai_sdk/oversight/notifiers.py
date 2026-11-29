@@ -8,6 +8,8 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from django.core.exceptions import ImproperlyConfigured
+
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.conf import build_configured, setting
 from django_ai_sdk.oversight.rules import Notify, Queue
@@ -142,11 +144,22 @@ class WebhookNotifier(Notifier):
             response.raise_for_status()
 
 
+def is_notifier_config(spec: Any) -> bool:
+    return isinstance(spec, dict) and isinstance(spec.get("class"), str) and bool(spec["class"])
+
+
+def build_notifier(spec: Any) -> Notifier:
+    """Build one NOTIFIERS entry: `{"class": built-in name or dotted path, **kwargs}`."""
+    if not is_notifier_config(spec):
+        raise ImproperlyConfigured(f'Notifier {spec!r} is not a {{"class": ..., **kwargs}} dict')
+    return build_configured(spec, Notifier, __name__)
+
+
 def configured_notifiers(names: list[str] | None = None) -> list[Notifier]:
     notifiers: list[Notifier] = []
     for spec in setting("NOTIFIERS") or []:
         try:
-            notifier = build_configured(spec, Notifier, __name__)
+            notifier = build_notifier(spec)
         except Exception:
             logger.exception("Oversight notifier {!r} could not be built", spec)
             continue

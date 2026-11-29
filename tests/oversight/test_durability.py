@@ -600,11 +600,13 @@ class TestStableEventIds:
             configured_notifiers,
         )
 
-        log, hook = LogNotifier(), WebhookNotifier("https://example.test/hook")
-        assert (log.name, hook.name) == ("log", "webhook")
+        def built(to: list[str]) -> list[tuple[type, str]]:
+            return [(type(n), n.name) for n in configured_notifiers(to)]
+
+        log, hook = {"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": "https://example.test/hook"}
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [log, hook]}):
-            assert configured_notifiers(Notify(to=["log"]).to) == [log]
-            assert configured_notifiers(Notify().to) == [log, hook]
+            assert built(Notify(to=["log"]).to) == [(LogNotifier, "log")]
+            assert built(Notify().to) == [(LogNotifier, "log"), (WebhookNotifier, "webhook")]
         assert Notify(to=["log"]).to_dict() == {
             "kind": "notify",
             "to": ["log"],
@@ -619,7 +621,7 @@ class TestStableEventIds:
         )
 
         url = "https://example.test/hook"
-        notifiers = ["LogNotifier", {"class": "WebhookNotifier", "url": url}]
+        notifiers = [{"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": url}]
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
             log, hook = configured_notifiers()
         assert isinstance(log, LogNotifier)

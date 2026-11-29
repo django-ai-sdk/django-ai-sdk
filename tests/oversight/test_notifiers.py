@@ -4,7 +4,15 @@ import base64
 import hashlib
 import hmac
 
-from django_ai_sdk.oversight.notifiers import WebhookNotifier
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.test import override_settings
+from django_ai_sdk.oversight.notifiers import (
+    LogNotifier,
+    WebhookNotifier,
+    build_notifier,
+    configured_notifiers,
+)
 
 EVENT = {"id": "evt_1", "type": "oversight.match", "rule": "r"}
 
@@ -37,3 +45,31 @@ class TestWebhookSigning:
         assert headers["webhook-id"] == "evt_1"
         assert "webhook-signature" not in headers
         assert "webhook-timestamp" not in headers
+
+
+class TestNotifierSettings:
+    def test_a_dict_builds_its_class_with_the_other_keys(self):
+        url = "https://example.test/hook"
+        hook = build_notifier({"class": "WebhookNotifier", "url": url, "secret": "s", "name": "siem"})
+        assert (type(hook), hook.url, hook.secret, hook.name) == (WebhookNotifier, url, "s", "siem")
+
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            "LogNotifier",
+            LogNotifier(),
+            LogNotifier,
+            {"name": "log"},
+            {"class": LogNotifier},
+            {"class": ""},
+        ],
+        ids=["name", "instance", "class", "no-class", "class-object", "empty-class"],
+    )
+    def test_anything_but_a_class_dict_is_refused(self, spec):
+        with pytest.raises(ImproperlyConfigured, match="dict"):
+            build_notifier(spec)
+
+    def test_an_entry_that_is_not_a_dict_is_left_out_and_the_rest_built(self):
+        notifiers = ["LogNotifier", {"class": "LogNotifier", "name": "kept"}]
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
+            assert [n.name for n in configured_notifiers()] == ["kept"]

@@ -23,6 +23,7 @@ from django_ai_sdk.oversight import (
 from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.checks import check_oversight, check_oversight_deploy
 from django_ai_sdk.oversight.conf import DEFAULTS
+from django_ai_sdk.oversight.notifiers import LogNotifier
 from django_ai_sdk.oversight.types import Stage, Subject
 from django_ai_sdk.permissions import AllowAll
 
@@ -56,6 +57,7 @@ class TestSettingsSchema:
             MAX_INPUT_CHARS=None,
             MAX_OTHER_TEXT_CHUNKS=4,
             JUDGES={"judge": {"class": "LLMJudge", "model": "m"}},
+            NOTIFIERS=[{"class": "LogNotifier"}, {"class": "myapp.Slack", "name": "ops"}],
         )
 
     @pytest.mark.parametrize(
@@ -76,6 +78,9 @@ class TestSettingsSchema:
             ("RETENTION", {"content": 0}),
             ("JUDGES", ["judge"]),
             ("NOTIFIERS", "myapp.Slack"),
+            ("NOTIFIERS", ["myapp.Slack"]),
+            ("NOTIFIERS", [{"url": "https://example.test/hook"}]),
+            ("NOTIFIERS", [LogNotifier()]),
         ],
     )
     def test_a_value_of_the_wrong_kind_is_an_error(self, key, value):
@@ -83,6 +88,13 @@ class TestSettingsSchema:
 
     def test_the_message_says_what_the_key_accepts(self):
         assert keys(FAIL_MODE="closd") == "AI_SDK_OVERSIGHT['FAIL_MODE'] must be one of 'closed', 'open'."
+
+    def test_the_notifiers_message_names_the_dict_form(self):
+        assert keys(NOTIFIERS=["LogNotifier"]) == (
+            "AI_SDK_OVERSIGHT['NOTIFIERS'] must be a list of {\"class\": ..., **kwargs} dicts,"
+            " where \"class\" is a built-in notifier's name or a dotted path, such as"
+            ' [{"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": ...}].'
+        )
 
     def test_every_setting_has_a_rule(self):
         from django_ai_sdk.oversight.checks import ACCEPTS
@@ -294,7 +306,7 @@ class TestChecks:
             with override_settings(AI_SDK_OVERSIGHT=configured):
                 return [m.msg for m in policy_checks(in_use) if m.id.endswith(id)]
 
-        notifiers = {"NOTIFIERS": ["django_ai_sdk.oversight.notifiers.LogNotifier"]}
+        notifiers = {"NOTIFIERS": [{"class": "django_ai_sdk.oversight.notifiers.LogNotifier"}]}
         assert any(repr(typo) in msg for msg in found(".E014", set(), **notifiers))
         assert not any(repr(loud) in msg for msg in found(".E014", set(), **notifiers))
         assert any(repr(loud) in msg for msg in found(".W015", {loud}))

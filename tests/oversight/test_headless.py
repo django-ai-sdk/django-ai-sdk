@@ -103,13 +103,10 @@ class TestHeadless:
     async def test_notifications_leave_from_the_worker(self):
         from django_ai_sdk.oversight import Notify
         from django_ai_sdk.oversight import tasks
-        from django_ai_sdk.oversight.notifiers import Notifier
 
-        sent: list[dict] = []
+        from tests.oversight.helpers import COLLECT, collected
 
-        class Collect(Notifier):
-            async def send(self, event):
-                sent.append(event)
+        sent = collected()
 
         @register_policy
         class Noisy(Policy):
@@ -119,7 +116,7 @@ class TestHeadless:
                 Rule("tell", when=L("always").is_true, then=Notify(severity="high"), mode=ENFORCE)
             ]
 
-        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Collect()]}):
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [COLLECT]}):
             guard = await start("test-noisy", "x")
             with patch.object(
                 tasks, "enqueue_notifications", wraps=tasks.enqueue_notifications
@@ -128,7 +125,7 @@ class TestHeadless:
                 queued.assert_called_once()
                 await guard.close()
         queued.assert_called_once()
-        assert [(e["rule"], e["turn_id"]) for e in sent] == [("tell", guard.id)]
+        assert [(e["rule"], e["turn_id"]) for _, e in sent] == [("tell", guard.id)]
         assert (await Turn.objects.aget(id=guard.id)).severity == "high"
 
     def test_reflect_reads_the_gate_answer_not_one_on_a_tool_result(self):
@@ -160,13 +157,10 @@ class TestHeadless:
     async def test_an_open_review_is_not_sent_again_in_its_thread(self):
         from django_ai_sdk.oversight import Notify, Queue
         from django_ai_sdk.oversight.models import ReviewItem
-        from django_ai_sdk.oversight.notifiers import Notifier
 
-        sent: list[dict] = []
+        from tests.oversight.helpers import COLLECT, collected
 
-        class Collect(Notifier):
-            async def send(self, event):
-                sent.append(event)
+        sent = collected()
 
         @register_policy
         class Watch(Policy):
@@ -186,7 +180,7 @@ class TestHeadless:
             await guard.gate()
             await guard.close()
 
-        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Collect()]}):
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [COLLECT]}):
             await turn("t-1")
             await turn("t-1")
             await turn("t-2")

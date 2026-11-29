@@ -5,7 +5,7 @@ import contextlib
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import patch
 
 from django.test import AsyncClient, override_settings
@@ -35,6 +35,7 @@ from django_ai_sdk.oversight import (
 )
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import Turn
+from django_ai_sdk.oversight.notifiers import Notifier
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, TurnContext
 from django_ai_sdk.permissions import AllowAll
 from haystack import component
@@ -457,3 +458,26 @@ def turn_context(text: str = "", output: str = "", sources: list[str] | None = N
         output=output,
         sources=[Source(title=f"s{i}", content=c) for i, c in enumerate(sources or [])],
     )
+
+
+class CollectNotifier(Notifier):
+    """NOTIFIERS builds a fresh notifier per send, so events land on the class: clear it first."""
+
+    sent: ClassVar[list[tuple[str, dict[str, Any]]]] = []
+
+    async def send(self, event: dict[str, Any]) -> None:
+        CollectNotifier.sent.append((self.name, event))
+
+
+class BoomNotifier(Notifier):
+    async def send(self, event: dict[str, Any]) -> None:
+        raise RuntimeError("down")
+
+
+COLLECT = {"class": "tests.oversight.helpers.CollectNotifier"}
+BOOM = {"class": "tests.oversight.helpers.BoomNotifier"}
+
+
+def collected() -> list[tuple[str, dict[str, Any]]]:
+    CollectNotifier.sent.clear()
+    return CollectNotifier.sent
