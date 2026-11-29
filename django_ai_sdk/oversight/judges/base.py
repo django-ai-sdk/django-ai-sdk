@@ -92,19 +92,38 @@ class Judge(ABC):
         return f"<{type(self).__name__} {self.display_name!r}>"
 
 
+@dataclass(frozen=True)
+class Unbuilt:
+    """A judge spec that does not build: asking it answers with the build error."""
+
+    label: str
+    error: Exception
+
+
+def build_judges(specs: list[Any]) -> list[Judge | Unbuilt]:
+    built: list[Judge | Unbuilt] = []
+    for spec in specs:
+        try:
+            built.append(build_judge(spec))
+        except Exception as exc:
+            built.append(Unbuilt(judge_label(spec), exc))
+    return built
+
+
 async def ask_judge(
-    judge: Judge | str | dict[str, Any], lens: Lens, context: TurnContext
+    judge: Judge | Unbuilt | str | dict[str, Any], lens: Lens, context: TurnContext
 ) -> Answer | None:
     """Any failure comes back as an Answer with `error`. Cancellation from outside re-raises."""
     started = time.perf_counter()
     label = judge_label(judge)
+    if isinstance(judge, Unbuilt):
+        return _unbuilt(label, lens, judge.error)
     try:
         judge = build_judge(judge)
         if judge.missing():
             return None
     except Exception as exc:
-        logger.warning("Judge {} for lens {} does not build: {}", label, lens.name, exc)
-        return Answer(answerer=label, error=type(exc).__name__)
+        return _unbuilt(label, lens, exc)
 
     def failed(error: str) -> Answer:
         return Answer(
@@ -159,6 +178,11 @@ async def ask_judge(
     return answer
 
 
+def _unbuilt(label: str, lens: Lens, exc: Exception) -> Answer:
+    logger.warning("Judge {} for lens {} does not build: {}", label, lens.name, exc)
+    return Answer(answerer=label, error=type(exc).__name__)
+
+
 @dataclass(frozen=True)
 class Maybe:
     """A judge alias asked only when JUDGES defines it."""
@@ -180,6 +204,8 @@ def judge_from_json(spec: Any) -> Any:
 def judge_label(spec: Any) -> str:
     if isinstance(spec, Judge):
         return spec.display_name
+    if isinstance(spec, Unbuilt):
+        return spec.label
     if isinstance(spec, dict):
         return str(spec.get("name") or spec.get("class") or "judge")
     return str(spec)

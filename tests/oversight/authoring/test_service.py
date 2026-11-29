@@ -461,7 +461,14 @@ async def test_a_code_policy_named_by_its_class_takes_its_name_back(registry_sna
 async def test_an_authored_policy_extending_code_saves_when_it_replaces_nothing():
     from tests.oversight.helpers import INJECTION
 
+    security = await get_resolved_policy("security")
+    lens_fields = {name: dict(vars(lens)) for name, lens in security.lenses.items()}
     await gate("security", INJECTION)
+    assert security.judges, "the gate builds the judges on the resolved policy"
+    built = {name: judges for name, judges in security.judges.items()}
+    await gate("security", INJECTION)
+    assert all(security.judges[name] is judges for name, judges in built.items())
+    assert {name: vars(lens) for name, lens in security.lenses.items()} == lens_fields
     out = await save("child", extends=["au-base", "security"], lenses=[], rules=[])
     assert (out.loaded, out.error) == (True, "")
     assert (await gate("child", "a xylophone")).blocked

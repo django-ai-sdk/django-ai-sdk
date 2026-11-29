@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import re
+import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.utils.module_loading import import_string
@@ -141,8 +143,21 @@ class LLMJudge(Judge):
             return f"{self.api_key_env} is not set"
         return ""
 
+    def loop_generator(self) -> Any:
+        """One generator per event loop: its async client is bound to the loop that opened it.
+
+        A changed key builds a new one.
+        """
+        generators = vars(self).setdefault("_generators", weakref.WeakKeyDictionary())
+        loop = asyncio.get_running_loop()
+        key = secret_setting(self.api_key_env) if self.api_key_env else ""
+        cached = generators.get(loop)
+        if cached is None or cached[0] != key:
+            cached = generators[loop] = (key, self.get_generator())
+        return cached[1]
+
     def get_generator(self) -> Any:
-        """A new generator per answer: its async client is bound to the loop that opens it."""
+        """A new generator."""
         factory = self.llm
         if isinstance(factory, str):
             factory = import_string(factory)
@@ -180,7 +195,7 @@ class LLMJudge(Judge):
             tool_chars=TOOL_ARGUMENTS_CHARS,
         ):
             return Answer(error=TOO_LONG)
-        generator = self.get_generator()
+        generator = self.loop_generator()
         answer_model = lens.answer_model()
         native_schema = schema_kwargs(generator, answer_model)
         kwargs = {**self.generation_kwargs, **native_schema}

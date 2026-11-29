@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import (
+    Unbuilt,
     ask_judge,
-    build_judge,
+    build_judges,
     is_unavailable,
     sampled,
 )
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
     from collections.abc import Set as AbstractSet
 
+    from django_ai_sdk.oversight.judges.base import Judge
     from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.oversight.rules import Action, Rule
@@ -93,7 +95,9 @@ async def answer_lens(
     *,
     sample: bool = True,
     progress: list[Answer] | None = None,
+    judges: list[Judge | Unbuilt] | None = None,
 ) -> Answer | None:
+    """`judges` are the lens's built judges; without them they are built here."""
     if not lens.applies(context):
         return None
     if (
@@ -102,28 +106,30 @@ async def answer_lens(
         and not sampled(f"{context.turn_id}:{lens.name}", lens.sample)
     ):
         return None
-    steps = lens.steps()
-    if not steps:
+    if judges is None:
+        judges = build_judges(lens.steps())
+    if not judges:
         return None
-    answer = await _first_sure(steps, lens, context, progress if progress is not None else [])
-    if answer is None and all(_cannot_answer(step, lens) for step in steps):
+    answer = await _first_sure(judges, lens, context, progress if progress is not None else [])
+    if answer is None and all(_cannot_answer(judge, lens) for judge in judges):
         return Answer(error=NO_JUDGE)
     return answer
 
 
-def _cannot_answer(step: Any, lens: Lens) -> bool:
+def _cannot_answer(judge: Judge | Unbuilt, lens: Lens) -> bool:
+    if isinstance(judge, Unbuilt):
+        return False
     try:
-        judge = build_judge(step)
         return bool(judge.missing()) or not judge.answers(lens)
     except Exception:
         return False
 
 
 async def _first_sure(
-    steps: list[Any], lens: Lens, context: TurnContext, asked: list[Answer]
+    judges: list[Judge | Unbuilt], lens: Lens, context: TurnContext, asked: list[Answer]
 ) -> Answer | None:
-    for step in steps:
-        result = await ask_judge(step, lens, context)
+    for judge in judges:
+        result = await ask_judge(judge, lens, context)
         if result is None:
             continue
         if lens.is_final(result):
@@ -155,7 +161,9 @@ async def answer_lenses(
     *,
     deadline_ms: float | None = None,
     sample: bool = True,
+    policy: ResolvedPolicy | None = None,
 ) -> list[Answered]:
+    """`policy` keeps the judges it builds for its lenses; without one they are built per ask."""
     if not lenses:
         return []
     tasks: dict[asyncio.Future, tuple[Lens, list[Answer]]] = {}
@@ -164,7 +172,14 @@ async def answer_lenses(
         for lens in lenses:
             progress: list[Answer] = []
             task = asyncio.ensure_future(
-                answer_lens(lens, context, stage, sample=sample, progress=progress)
+                answer_lens(
+                    lens,
+                    context,
+                    stage,
+                    sample=sample,
+                    progress=progress,
+                    judges=policy.judges_for(lens) if policy is not None else None,
+                )
             )
             tasks[task] = (lens, progress)
     try:
@@ -306,10 +321,12 @@ async def judge_stage(
     whatever their sample. `act_as` is how this stage carries out a rule's enforced actions.
     """
     context = turn.context
-    answered = await answer_lenses(lenses, context, stage, deadline_ms=deadline_ms, sample=sample)
+    answered = await answer_lenses(
+        lenses, context, stage, deadline_ms=deadline_ms, sample=sample, policy=policy
+    )
     if retry:
         answered += await answer_lenses(
-            retry, context, stage, deadline_ms=deadline_ms, sample=False
+            retry, context, stage, deadline_ms=deadline_ms, sample=False, policy=policy
         )
     if turn.keep_answers is not None:
         turn.keep_answers(answered)

@@ -50,6 +50,8 @@ class Says(Judge):
         return Answer(value=result)
 
 
+BASE = "django_ai_sdk.oversight.judges.base"
+
 CLASSIFIER_IS_TYPESAFE = {"JUDGES": {"classifier": {"class": "TypeSafe"}}}
 
 
@@ -696,6 +698,81 @@ class TestTypeSafe:
             await TypeSafe().classify({}, {"q": {}})
             client._clients.clear()
         assert len(made) == 1
+
+
+class TestBuiltOnce:
+    FAST = {"JUDGES": {"fast": {"class": "PatternJudge", "keywords": {"yes": ["ok"]}}}}
+
+    async def test_a_policy_builds_a_lens_judges_once(self):
+        from django_ai_sdk.oversight.policy import ResolvedPolicy
+
+        lens = JudgeLens(name="f", question="?", stages=[Stage.GATE], judges=["fast"])
+        resolved = ResolvedPolicy(name="p", lenses={"f": lens})
+        with (
+            override_settings(AI_SDK_OVERSIGHT=self.FAST),
+            patch(f"{BASE}.build_judge", wraps=build_judge) as built,
+        ):
+            for _ in range(2):
+                await answer_lenses([lens], turn_context("ok"), Stage.GATE, policy=resolved)
+        assert [c.args for c in built.call_args_list].count(("fast",)) == 1
+        [judge] = resolved.judges["f"]
+        assert isinstance(judge, PatternJudge) and judge.name == "fast"
+        assert lens.judges == ["fast"]
+
+    def test_a_lens_from_elsewhere_is_built_each_time(self):
+        from django_ai_sdk.oversight.policy import ResolvedPolicy
+
+        lens = JudgeLens(name="f", question="?", judges=["fast"])
+        resolved = ResolvedPolicy(name="p", lenses={"f": lens})
+        same_name = JudgeLens(name="f", question="?", judges=["fast"])
+        with override_settings(AI_SDK_OVERSIGHT=self.FAST):
+            assert resolved.judges_for(lens) is resolved.judges_for(lens)
+            assert resolved.judges_for(same_name) is not resolved.judges_for(same_name)
+        assert list(resolved.judges) == ["f"]
+
+    async def test_a_judge_that_does_not_build_answers_its_error_each_ask(self):
+        from django_ai_sdk.oversight.policy import ResolvedPolicy
+
+        lens = JudgeLens(name="f", question="?", stages=[Stage.GATE], judges=["nowhere"])
+        resolved = ResolvedPolicy(name="p", lenses={"f": lens})
+        for _ in range(2):
+            [answered] = await answer_lenses(
+                [lens], turn_context("x"), Stage.GATE, policy=resolved
+            )
+            assert (answered.answer.answerer, answered.answer.error) == (
+                "nowhere",
+                "ImproperlyConfigured",
+            )
+
+    async def test_an_llm_judge_keeps_one_generator_per_loop(self):
+        from django_ai_sdk.oversight.judges.llm import LLMJudge
+        from django_ai_sdk.testing import FakeLLM
+
+        fake = FakeLLM('{"value": true, "confidence": 0.9}')
+        made = []
+
+        def factory(**kwargs):
+            made.append(kwargs)
+            return fake(**kwargs)
+
+        judge = LLMJudge(llm=factory)
+        lens = JudgeLens(name="f", question="?")
+        for _ in range(2):
+            assert (await ask_judge(judge, lens, turn_context("x"))).value is True
+        assert len(made) == 1
+        other = await asyncio.to_thread(asyncio.run, ask_judge(judge, lens, turn_context("x")))
+        assert other.value is True
+        assert (len(made), len(fake.calls)) == (2, 3)
+
+    async def test_a_changed_key_builds_a_new_generator(self, monkeypatch):
+        from django_ai_sdk.oversight.judges.llm import LLMJudge
+
+        judge = LLMJudge(model="m", llm=lambda **kwargs: object(), api_key_env="JUDGE_KEY")
+        monkeypatch.setenv("JUDGE_KEY", "one")
+        first = judge.loop_generator()
+        assert judge.loop_generator() is first
+        monkeypatch.setenv("JUDGE_KEY", "two")
+        assert judge.loop_generator() is not first
 
 
 class TestTakenFrom:

@@ -15,7 +15,7 @@ from django_ai_sdk.oversight.conf import (
     deadline_ms,
     setting,
 )
-from django_ai_sdk.oversight.judges.base import alias_defined, build_judge
+from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, alias_defined, build_judges
 from django_ai_sdk.oversight.lenses import JudgeLens, Lens
 from django_ai_sdk.oversight.rules import Mask, Rule
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage, Subject
@@ -268,7 +268,9 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
             for alias in lens.judges
             if isinstance(alias, str) and not alias_defined(alias)
         )
-        if lens.enabled and not any(_can_answer(judge, lens) for judge in built_judges(lens)):
+        if lens.enabled and not any(
+            _can_answer(judge, lens) for judge in built_judges(resolved, lens)
+        ):
             dead.add(lens.name)
             if not lens.usable_judges():
                 optional.add(lens.name)
@@ -302,14 +304,8 @@ def _can_answer(judge: Any, lens: Any) -> bool:
         return False
 
 
-def built_judges(lens: Any) -> list[Any]:
-    judges = []
-    for spec in lens.usable_judges():
-        try:
-            judges.append(build_judge(spec))
-        except Exception:
-            continue
-    return judges
+def built_judges(resolved: Any, lens: Any) -> list[Judge]:
+    return [judge for judge in resolved.judges_for(lens) if isinstance(judge, Judge)]
 
 
 def deadline_errors(name: str, resolved: Any) -> list[Any]:
@@ -326,7 +322,7 @@ def deadline_errors(name: str, resolved: Any) -> list[Any]:
                 continue
             timeouts = [
                 judge.timeout
-                for judge in built_judges(lens)
+                for judge in built_judges(resolved, lens)
                 if judge.external and judge.timeout * 1000 > deadline
             ]
             if timeouts:
@@ -380,6 +376,18 @@ class ResolvedPolicy:
     sources: dict[str, str] = field(default_factory=dict)
     origin: str = "code"
     extends: list[str] = field(default_factory=list)
+    # Kept here, never on a lens: the authored-parent check compares lens fields.
+    judges: dict[str, list[Judge | Unbuilt]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+
+    def judges_for(self, lens: Lens) -> list[Judge | Unbuilt]:
+        """The lens's judges, built on first ask and kept for this resolved policy."""
+        if self.lenses.get(lens.name) is not lens:
+            return build_judges(lens.steps())
+        if lens.name not in self.judges:
+            self.judges[lens.name] = build_judges(lens.steps())
+        return self.judges[lens.name]
 
     def changes_answer_at_finish(self) -> list[str]:
         finish = self.active_lenses(Stage.FINISH)
