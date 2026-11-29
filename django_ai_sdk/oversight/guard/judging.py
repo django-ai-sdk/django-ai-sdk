@@ -8,7 +8,6 @@ from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import (
     Unbuilt,
     ask_judge,
-    build_judges,
     is_unavailable,
     sampled,
 )
@@ -37,8 +36,6 @@ if TYPE_CHECKING:
     ActAs = Callable[[Rule, list[Action]], list[Action]]
 
 logger = get_logger(__name__)
-
-STAGE_ORDER = tuple(Stage)
 
 
 @dataclass
@@ -93,11 +90,11 @@ async def answer_lens(
     context: TurnContext,
     stage: Stage,
     *,
+    judges: list[Judge | Unbuilt],
+    progress: list[Answer],
     sample: bool = True,
-    progress: list[Answer] | None = None,
-    judges: list[Judge | Unbuilt] | None = None,
 ) -> Answer | None:
-    """`judges` are the lens's built judges; without them they are built here."""
+    """Ask the lens's built `judges` in turn; `progress` collects each answer as it comes."""
     if not lens.applies(context):
         return None
     if (
@@ -106,11 +103,9 @@ async def answer_lens(
         and not sampled(f"{context.turn_id}:{lens.name}", lens.sample)
     ):
         return None
-    if judges is None:
-        judges = build_judges(lens.usable_judges())
     if not judges:
         return None
-    answer = await _first_sure(judges, lens, context, progress if progress is not None else [])
+    answer = await _first_sure(judges, lens, context, progress)
     if answer is None and all(_cannot_answer(judge, lens) for judge in judges):
         return Answer(error=NO_JUDGE)
     return answer
@@ -159,11 +154,11 @@ async def answer_lenses(
     context: TurnContext,
     stage: Stage,
     *,
+    policy: ResolvedPolicy,
     deadline_ms: float | None = None,
     sample: bool = True,
-    policy: ResolvedPolicy | None = None,
 ) -> list[Answered]:
-    """`policy` keeps the judges it builds for its lenses; without one they are built per ask."""
+    """Ask every lens at once with the judges `policy` keeps for it."""
     if not lenses:
         return []
     tasks: dict[asyncio.Future, tuple[Lens, list[Answer]]] = {}
@@ -176,9 +171,9 @@ async def answer_lenses(
                     lens,
                     context,
                     stage,
-                    sample=sample,
+                    judges=policy.judges_for(lens),
                     progress=progress,
-                    judges=policy.judges_for(lens) if policy is not None else None,
+                    sample=sample,
                 )
             )
             tasks[task] = (lens, progress)
@@ -229,8 +224,9 @@ def _still_to_answer(policy: ResolvedPolicy, name: str, stage: Stage, answered: 
     lens = policy.lenses.get(name)
     if lens is None or not lens.enabled or name in answered:
         return False
-    here = rank(STAGE_ORDER, stage)
-    return any(rank(STAGE_ORDER, s) > here for s in lens.stages)
+    order = tuple(Stage)
+    here = rank(order, stage)
+    return any(rank(order, s) > here for s in lens.stages)
 
 
 def match_rules(

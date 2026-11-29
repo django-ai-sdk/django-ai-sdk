@@ -439,7 +439,7 @@ class TestReflectLease:
         await expire_lease(turn_id)
         with patch("django_ai_sdk.oversight.tasks.enqueue_notifications"):
             assert await run_reflection(turn_id) == 1
-        kept = await sync_to_async(commit_reflection)(turn, *judged, lease=stale_lease)
+        kept = await sync_to_async(commit_reflection)(turn, judged, lease=stale_lease)
         assert kept is False
         assert await RuleMatch.objects.filter(turn_id=turn_id, rule="tell_later").acount() == 1
 

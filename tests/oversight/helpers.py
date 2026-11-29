@@ -31,8 +31,11 @@ from django_ai_sdk.oversight import (
     register_policy,
 )
 from django_ai_sdk.oversight.guard import TurnGuard
+from django_ai_sdk.oversight.guard.judging import Answered, answer_lens, answer_lenses
+from django_ai_sdk.oversight.judges.base import build_judges
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.notifiers import Notifier
+from django_ai_sdk.oversight.policy import ResolvedPolicy
 from django_ai_sdk.oversight.registry import find_policy_class
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, TurnContext
 from django_ai_sdk.permissions import AllowAll
@@ -405,6 +408,19 @@ async def kept(turn: Turn | None = None) -> dict[str, Any]:
     content = await sync_to_async(load_content)(fresh)
     assert content is not None, "the turn keeps no content"
     return content
+
+
+async def ask_lens(lens: Lens, context: TurnContext, stage: Stage, **kwargs: Any) -> Answer | None:
+    """Ask one lens with judges built for this ask alone."""
+    judges = build_judges(lens.usable_judges())
+    return await answer_lens(lens, context, stage, judges=judges, progress=[], **kwargs)
+
+
+async def ask_lenses(
+    lenses: list[Lens], context: TurnContext, stage: Stage, **kwargs: Any
+) -> list[Answered]:
+    """Ask lenses under a policy that holds none of them, so each ask builds its judges."""
+    return await answer_lenses(lenses, context, stage, policy=ResolvedPolicy(name="ad_hoc"), **kwargs)
 
 
 def yes(text, context):

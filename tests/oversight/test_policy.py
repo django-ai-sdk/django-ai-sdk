@@ -25,7 +25,7 @@ from django_ai_sdk.oversight import (
 from django_ai_sdk.oversight import registry as resolution
 from django_ai_sdk.oversight.rules import Condition
 from django_ai_sdk.oversight.content import found_literals
-from django_ai_sdk.oversight.guard.judging import Answered, match_rules, answer_lenses
+from django_ai_sdk.oversight.guard.judging import Answered, match_rules
 from django_ai_sdk.oversight.packs.security import SecurityPack
 from django_ai_sdk.oversight.registry import build_policy
 from django_ai_sdk.oversight.policy import ResolvedPolicy, validate_policy, validate_rule
@@ -39,6 +39,7 @@ from django_ai_sdk.oversight.types import (
     TextSpan,
     TurnContext,
 )
+from tests.oversight.helpers import ask_lenses
 
 
 def ans(value, confidence=1.0, error=""):
@@ -696,11 +697,11 @@ class TestAnswerChains:
         unsure = Said(lambda lens, v: Answer(value=False, confidence=0.5), name="quick")
         judge = Said(down, name="judge")
         lens = Lens(name="f", judges=[unsure, judge])
-        [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE)
+        [answered] = await ask_lenses([lens], TurnContext(input="x"), Stage.GATE)
         assert (answered.answer.value, answered.answer.answerer) == (False, "quick")
         assert answered.failed and answered.errored
         lens = Lens(name="g", judges=[judge, unsure])
-        [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE)
+        [answered] = await ask_lenses([lens], TurnContext(input="x"), Stage.GATE)
         assert answered.answer.answerer == "quick"
         assert not answered.failed and not answered.errored
 
@@ -719,7 +720,7 @@ class TestAnswerChains:
 
         unsure = Said(lambda lens, v: Answer(value=False, confidence=0.5), name="quick")
         lens = Lens(name="f", judges=[unsure, Said(slow)])
-        [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=50)
+        [answered] = await ask_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=50)
         assert answered.answer.answerer == "quick" and answered.failed
 
     @pytest.mark.parametrize("deadline_ms", [None, 50])
@@ -736,7 +737,7 @@ class TestAnswerChains:
 
         lens = Lens(name="f", judges=[Said(slow)])
         stage = asyncio.ensure_future(
-            answer_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=deadline_ms)
+            ask_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=deadline_ms)
         )
         if deadline_ms is None:
             await asyncio.sleep(0.05)
