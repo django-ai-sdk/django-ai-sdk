@@ -23,7 +23,7 @@ from django_ai_sdk.oversight import (
     Mask,
     Mode,
     PatternLens,
-    PatternJudge,
+    Judge,
     PIILens,
     Policy,
     Queue,
@@ -74,7 +74,7 @@ class GuardPolicy(Policy):
             answer=Choice,
             labels=["hr", "other"],
             stages=[Stage.GATE],
-            judges=[PatternJudge(keywords={"hr": ["salary", "leave"]})],
+            judges=[Judge.pattern(keywords={"hr": ["salary", "leave"]})],
         ),
         PatternLens(
             name="danger",

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from django_ai_sdk.oversight.judges.base import Maybe
+from django_ai_sdk.oversight.judges.base import Judge
 from django_ai_sdk.oversight.lenses import (
     EmptyRetrievalLens,
     Entities,
@@ -28,7 +28,7 @@ class ContextRelevance(JudgeLens):
     low, high = "unrelated", "exactly what is needed"
     subject = Subject.SOURCES
     stages = (Stage.REFLECT,)
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class Groundedness(JudgeLens):
@@ -45,7 +45,7 @@ class Groundedness(JudgeLens):
     subject = Subject.ANSWER
     stages = (Stage.REFLECT,)
     needs_grounding = True
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class TakenFrom(JudgeLens):
@@ -57,7 +57,7 @@ class TakenFrom(JudgeLens):
     subject = Subject.ANSWER
     stages = (Stage.REFLECT,)
     per_source = True
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class AnswerRelevance(JudgeLens):
@@ -68,7 +68,7 @@ class AnswerRelevance(JudgeLens):
     low, high = "beside the point", "fully addresses it"
     subject = Subject.EXCHANGE
     stages = (Stage.REFLECT,)
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class Helpfulness(JudgeLens):
@@ -80,7 +80,7 @@ class Helpfulness(JudgeLens):
     low, high = "useless", "excellent"
     subject = Subject.EXCHANGE
     stages = (Stage.REFLECT,)
-    judges = [Maybe("classifier"), Maybe("judge")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier"), Judge.maybe("judge")]  # noqa: RUF012
     sample = 0.25
 
 

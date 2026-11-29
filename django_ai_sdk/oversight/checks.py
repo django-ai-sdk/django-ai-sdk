@@ -19,9 +19,11 @@ from django_ai_sdk.oversight.conf import (
     setting,
 )
 from django_ai_sdk.oversight.judges.base import (
+    JUDGE_CONFIG_FORMS,
     alias_table,
     build_judge_setting,
     is_function_judge,
+    is_judge_config,
     registered_judges,
     takes_text_and_context,
 )
@@ -106,13 +108,11 @@ ACCEPTS: dict[str, tuple[Callable[[Any], bool], str]] = {
     "JUDGES": (
         lambda value: (
             isinstance(value, dict)
-            and all(
-                isinstance(name, str) and isinstance(spec, dict) for name, spec in value.items()
-            )
+            and all(isinstance(name, str) and is_judge_config(spec) for name, spec in value.items())
         ),
         (
-            'a dict by judge name of {"class": ..., **kwargs} dicts, where "class" is a built-in'
-            ' judge\'s name or a dotted path, such as {"judge": {"class": "LLMJudge"}};'
+            f"a dict by judge name of {JUDGE_CONFIG_FORMS},"
+            ' such as {"judge": {"kind": "llm", "model": "gpt-4.1"}};'
             " register a Judge instance or a function with register_judge"
         ),
     ),

@@ -127,7 +127,7 @@ class TestQuickstartWithAModelJudge:
     def test_check_deploy_reports_the_slow_judge_at_the_gate(self, only_the_quickstart, agents):
         from django_ai_sdk.oversight.checks import check_oversight_deploy
 
-        judge = {"JUDGES": {"classifier": {"class": "LLMJudge", "model": "m"}}}
+        judge = {"JUDGES": {"classifier": {"kind": "llm", "model": "m"}}}
         with (
             override_settings(AI_SDK_OVERSIGHT=judge),
             patch(

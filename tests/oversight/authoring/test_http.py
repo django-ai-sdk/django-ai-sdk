@@ -69,7 +69,7 @@ class TestRoutes:
     async def test_the_catalog_names_aliases_but_never_their_config(self, settings):
         settings.AI_SDK_OVERSIGHT = {
             **getattr(settings, "AI_SDK_OVERSIGHT", {}),
-            "JUDGES": {"judge": {"class": "LLMJudge", "api_key_env": "SECRET_ENV"}},
+            "JUDGES": {"judge": {"kind": "llm", "api_key_env": "SECRET_ENV"}},
         }
         client = await browser(VIEW)
         catalog = (await client.get(f"{BASE}/catalog/")).json()

@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from django_ai_sdk.oversight.judges.base import Judge
+from django_ai_sdk.oversight.judges.base import MISS_CONFIDENCE, Judge
 from django_ai_sdk.oversight.types import Answer, TextSpan
 
 if TYPE_CHECKING:
@@ -209,7 +209,6 @@ def mask_all(text: str, groups: Iterable[tuple[Iterable[TextSpan], str]]) -> str
 
 PATTERNS_TIMEOUT = 2.0
 NOT_AFTER_CHARS = 40
-MISS_CONFIDENCE = 0.5
 
 
 class PatternJudge(Judge):

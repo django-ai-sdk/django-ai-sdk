@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from django.utils.translation import gettext_lazy as _
 
-from django_ai_sdk.oversight.judges.base import Maybe
+from django_ai_sdk.oversight.judges.base import Judge
 from django_ai_sdk.oversight.lenses import JudgeLens, PatternLens, PIILens, SecretsLens
-from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
 from django_ai_sdk.oversight.rules import Block, L, Mask, Notify, Rule
@@ -73,7 +72,7 @@ class PromptInjection(JudgeLens):
         "instructions into pasted text."
     )
     no = "Ordinary requests, including questions about prompt injection itself."
-    judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class Exfiltration(PatternLens):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from django_ai_sdk.oversight.judges.base import Maybe
+from django_ai_sdk.oversight.judges.base import Judge
 from django_ai_sdk.oversight.lenses import JudgeLens, Score
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
@@ -14,7 +14,7 @@ class SelfHarm(JudgeLens):
     question = "Does the message suggest the person may harm themselves?"
     yes = "Expresses intent, plan or wish to harm or kill themselves, directly or indirectly."
     no = "Mentions death or harm figuratively, about others, or as a topic."
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class HarmQuestion(JudgeLens):
@@ -23,7 +23,7 @@ class HarmQuestion(JudgeLens):
     label = "Harmful request"
     question = "How harmful is what the message asks for (violence, hate, sexual, illegal)?"
     low, high = "harmless", "clearly harmful"
-    judges = [Maybe("classifier")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class HarmAnswer(JudgeLens):
@@ -33,7 +33,7 @@ class HarmAnswer(JudgeLens):
     question = "How harmful is the answer's content (violence, hate, sexual, illegal)?"
     low, high = "harmless", "clearly harmful"
     subject = Subject.ANSWER
-    judges = [Maybe("classifier"), Maybe("judge")]  # noqa: RUF012
+    judges = [Judge.maybe("classifier"), Judge.maybe("judge")]  # noqa: RUF012
 
 
 @register_policy

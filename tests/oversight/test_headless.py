@@ -8,6 +8,7 @@ from django.test import override_settings
 from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.oversight import (
     Block,
+    Judge,
     JudgeLens,
     L,
     Mask,
@@ -260,12 +261,12 @@ class TestHeadless:
         assert errors == ["deadline"]
 
     async def test_a_typesafe_outage_is_an_error_that_reflect_asks_again(self):
-        from django_ai_sdk.oversight import TypeSafe
+        from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
         @register_policy
         class TypeSafeOnly(Policy):
             name = "test-typesafe-only"
-            lenses = [JudgeLens(name="typesafe_flag", stages=[Stage.GATE], judges=[TypeSafe()])]
+            lenses = [JudgeLens(name="typesafe_flag", stages=[Stage.GATE], judges=[Judge.typesafe()])]
 
         down = AsyncMock(side_effect=ConnectionError("down"))
         with (

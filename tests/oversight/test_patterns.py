@@ -131,7 +131,7 @@ class TestInjectionWithoutAModel:
 
         configured = {
             "DEFAULT_POLICY": "security",
-            "JUDGES": {"classifier": {"class": "LLMJudge", "model": "m"}},
+            "JUDGES": {"classifier": {"kind": "llm", "model": "m"}},
         }
         with (
             override_settings(AI_SDK_OVERSIGHT=configured),
@@ -243,17 +243,13 @@ class TestEveryBuiltInPatternIsLinear:
 
 class TestPatternsFind:
     def test_keywords_follow_flags(self):
-        from django_ai_sdk.oversight.patterns import PatternJudge
-
-        assert PatternJudge(keywords=["Acme"], flags=0).find("acme") == []
-        assert PatternJudge(keywords=["Acme"]).find("acme")
+        assert Judge.pattern(keywords=["Acme"], flags=0).find("acme") == []
+        assert Judge.pattern(keywords=["Acme"]).find("acme")
 
     def test_spans_come_by_position_with_or_without_a_verifier(self):
-        from django_ai_sdk.oversight.patterns import PatternJudge
-
         table = {"late": r"b", "early": r"a"}
-        plain = PatternJudge(table).find("a b")
-        checked = PatternJudge(table, verify={"late": lambda _: True}).find("a b")
+        plain = Judge.pattern(patterns=table).find("a b")
+        checked = Judge.pattern(patterns=table, verify={"late": lambda _: True}).find("a b")
         assert [s.label for s in plain] == [s.label for s in checked] == ["early", "late"]
 
 
@@ -282,12 +278,12 @@ class TestHowSureAMissIs:
         assert await self._recorded(lens) == ([], 1.0)
 
     async def test_a_miss_by_a_pattern_judge_in_a_chain_is_unsure(self):
-        from django_ai_sdk.oversight import JudgeLens, PatternJudge
+        from django_ai_sdk.oversight import JudgeLens
         from django_ai_sdk.oversight.types import Stage
 
         lens = JudgeLens(
             name="chain_lens",
             stages=[Stage.GATE],
-            judges=[PatternJudge(keywords={"x": ["zzz"]}), Abstains()],
+            judges=[Judge.pattern(keywords={"x": ["zzz"]}), Abstains()],
         )
         assert await self._recorded(lens) == (False, 0.5)

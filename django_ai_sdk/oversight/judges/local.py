@@ -32,7 +32,7 @@ class LocalClassifier(Classifier):
     external: ClassVar[str] = ""
     timeout = 10.0
     name = "local"
-    TEXT_CHARS: ClassVar[int] = 1_600
+    TEXT_CHARS: int = 1_600
 
     def __init__(
         self,

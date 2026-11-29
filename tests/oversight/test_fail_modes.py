@@ -20,7 +20,7 @@ from django_ai_sdk.oversight import (
     Rule,
     register_policy,
 )
-from django_ai_sdk.oversight import Judge, LLMJudge
+from django_ai_sdk.oversight import Judge
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch
 from django_ai_sdk.oversight.registry import build_policy
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall
@@ -66,7 +66,7 @@ class TestClosedByDefault:
         assert "notes" not in (result.notice or {})
 
     async def test_a_question_too_long_for_the_judge_blocks(self):
-        judge = LLMJudge(model="m")
+        judge = Judge.llm(model="m")
         judge.get_generator = lambda: pytest.fail("must not be asked")
         name = policy(
             "fc-long",

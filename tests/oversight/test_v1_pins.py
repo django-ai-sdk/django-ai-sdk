@@ -22,10 +22,8 @@ from django_ai_sdk.oversight import (
     LanguageLens,
     LengthLens,
     LensPack,
-    LLMJudge,
     Mask,
     Notify,
-    PatternJudge,
     PatternLens,
     PIILens,
     Policy,
@@ -40,7 +38,9 @@ from django_ai_sdk.oversight import (
     register_judge,
 )
 from django_ai_sdk.oversight.judges.base import Judge, ask_judge, build_judge
+from django_ai_sdk.oversight.judges.llm import LLMJudge
 from django_ai_sdk.oversight.models import RuleMatch, Turn
+from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall, TurnContext
 
@@ -309,7 +309,7 @@ class TestRow11CheckLevels:
     def test_a_defined_alias_that_cannot_run_is_a_warning(self):
         from django_ai_sdk.oversight.checks import judge_checks
 
-        judges = {"judge": {"class": "LLMJudge", "api_key_env": "PIN_NO_SUCH_KEY"}}
+        judges = {"judge": {"kind": "llm", "api_key_env": "PIN_NO_SUCH_KEY"}}
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
             [message] = judge_checks()
         assert (message.id, message.level) == ("ai_sdk.oversight.W005", WARNING)
@@ -347,7 +347,7 @@ class TestRow13PatternMisses:
 
     async def test_a_pattern_judge_in_a_chain_is_half_sure_of_a_miss(self):
         lens = JudgeLens(
-            name="j", stages=[Stage.GATE], judges=[PatternJudge({"x": [r"\bzzz\b"]})]
+            name="j", stages=[Stage.GATE], judges=[Judge.pattern(patterns={"x": [r"\bzzz\b"]})]
         )
         answer = await lens_answer(lens, TurnContext(input="nothing here"))
         assert (answer.value, answer.confidence) == (False, 0.5)
@@ -616,38 +616,36 @@ class TestRow31UnknownJudgeNames:
 
 class TestRow32JudgeNamesInRecords:
     def test_each_judge_answers_under_its_default_name(self):
-        from django_ai_sdk.oversight import LocalClassifier, TypeSafe
-
         names = [
             judge.display_name
-            for judge in (PatternJudge(), LocalClassifier(), TypeSafe(), LLMJudge("gpt-x"), LLMJudge())
+            for judge in (Judge.pattern(), Judge.local(), Judge.typesafe(), Judge.llm(model="gpt-x"), Judge.llm())
         ]
         assert names == ["patterns", "local", "typesafe", "judge:gpt-x", "judge:default"]
-        assert TypeSafe().batch_key().startswith("TypeSafe:")
-        assert LocalClassifier().batch_key().startswith("LocalClassifier:")
+        assert Judge.typesafe().batch_key().startswith("TypeSafe:")
+        assert Judge.local().batch_key().startswith("LocalClassifier:")
 
     async def test_a_judges_key_renames_the_answerer(self):
-        judges = {"cheap": {"class": "PatternJudge", "keywords": ["refund"]}}
+        judges = {"cheap": {"kind": "pattern", "keywords": ["refund"]}}
         lens = JudgeLens(name="j", judges=["cheap"])
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
             answer = await ask_judge("cheap", lens, TurnContext(input="a refund"))
         assert (answer.value, answer.answerer) == (True, "cheap")
-        patterns = await ask_judge(PatternJudge(["refund"]), lens, TurnContext(input="a refund"))
+        patterns = await ask_judge(Judge.pattern(patterns=["refund"]), lens, TurnContext(input="a refund"))
         assert patterns.answerer == "patterns"
 
 
 class TestRow33JudgesValueForms:
     def test_each_form_builds_the_same_judge(self):
-        from django_ai_sdk.oversight import TypeSafe
+        from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
         judges = {
-            "short": {"class": "LLMJudge", "model": "m", "timeout": 3.0},
+            "short": {"kind": "llm", "model": "m", "timeout": 3.0},
             "dotted": {"class": "django_ai_sdk.oversight.judges.llm.LLMJudge", "model": "m", "timeout": 3.0},
-            "other": {"class": "LLMJudge", "model": "m", "timeout": 3.0},  # was "short" in v1
-            "named": {"class": "PatternJudge", "keywords": ["x"], "name": "kw"},
-            "safe": {"class": "TypeSafe"},
+            "other": {"kind": "llm", "model": "m", "timeout": 3.0},  # was "short" in v1
+            "named": {"kind": "pattern", "keywords": ["x"], "name": "kw"},
+            "safe": {"kind": "typesafe"},
         }
-        register_judge("instance", LLMJudge("m", timeout=3.0))  # was a JUDGES value in v1
+        register_judge("instance", Judge.llm(model="m", timeout=3.0))  # was a JUDGES value in v1
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
             built = {key: build_judge(key) for key in [*judges, "instance"]}
         assert {key: (type(j), j.name, j.timeout) for key, j in built.items()} == {
@@ -661,7 +659,7 @@ class TestRow33JudgesValueForms:
         assert {built[key].model for key in ("short", "dotted", "instance", "other")} == {"m"}
 
     def test_a_judges_value_is_a_dict(self):
-        judges = {"short": {"class": "LLMJudge", "model": "m"}, "other": "short", "instance": LLMJudge("m")}
+        judges = {"short": {"kind": "llm", "model": "m"}, "other": "short", "instance": Judge.llm(model="m")}
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
             for key in ("other", "instance"):  # changed in v2: C29
                 with pytest.raises(ImproperlyConfigured, match="not a dict"):

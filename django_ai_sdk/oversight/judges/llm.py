@@ -114,7 +114,7 @@ class LLMJudge(Judge):
 
     external: ClassVar[str] = "model gateway"
     timeout = JUDGE_TIMEOUT
-    TEXT_CHARS: ClassVar[int] = INPUT_CHARS
+    TEXT_CHARS: int = INPUT_CHARS
     instructions = JUDGE_INSTRUCTIONS
 
     def __init__(
@@ -129,7 +129,7 @@ class LLMJudge(Judge):
         name: str = "",
     ) -> None:
         self.model = model
-        self.llm = llm
+        self.llm_factory = llm
         self.base_url = base_url
         self.api_key_env = api_key_env
         self.generation_kwargs = generation_kwargs or {}
@@ -158,7 +158,7 @@ class LLMJudge(Judge):
 
     def get_generator(self) -> Any:
         """A new generator."""
-        factory = self.llm
+        factory = self.llm_factory
         if isinstance(factory, str):
             factory = import_string(factory)
         kwargs: dict[str, Any] = {"model": self.model} if self.model else {}

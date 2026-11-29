@@ -150,7 +150,7 @@ class Classifier(Judge):
     external: ClassVar[str] = "classifier"
     timeout = 20.0
 
-    TEXT_CHARS: ClassVar[int] = 30_000
+    TEXT_CHARS: int = 30_000
     SOURCE_CHARS: ClassVar[int] = 8_000
     SOURCES_CHARS: ClassVar[int] = 32_000
     TOOL_CALL_CHARS: ClassVar[int] = 4_000
@@ -169,6 +169,8 @@ class Classifier(Judge):
     def batch_key(self) -> str:
         """Only judges with the same configuration share a call."""
         described = {k: v for k, v in self.describe().items() if k != "name"}
+        if "TEXT_CHARS" in vars(self):
+            described["text_chars"] = self.TEXT_CHARS
         return f"{type(self).__qualname__}:{json.dumps(described, sort_keys=True, default=str)}"
 
     def answers(self, lens: Lens) -> bool:

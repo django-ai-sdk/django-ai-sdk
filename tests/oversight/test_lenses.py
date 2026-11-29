@@ -6,7 +6,7 @@ import time
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django_ai_sdk.oversight import (
-    Maybe,
+    Judge,
     CheckLens,
     Choice,
     Entities,
@@ -483,7 +483,7 @@ class TestFromDict:
         lens = lens_from_dict(
             {"kind": "judge", "name": "t", "judges": [{"alias": "judge", "optional": True}]}
         )
-        assert lens.judges == [Maybe("judge")]
+        assert lens.judges == [Judge.maybe("judge")]
         with pytest.raises(ImproperlyConfigured, match="optional alias"):
             lens_from_dict(
                 {"kind": "judge", "name": "t", "judges": [{"alias": "judge", "optional": False}]}

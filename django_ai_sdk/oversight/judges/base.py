@@ -6,6 +6,7 @@ import hashlib
 import inspect
 import json
 import os
+import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -21,9 +22,13 @@ from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
+    from django_ai_sdk.oversight.judges.llm import LLMJudge
+    from django_ai_sdk.oversight.judges.local import LocalClassifier
+    from django_ai_sdk.oversight.judges.typesafe import TypeSafe
     from django_ai_sdk.oversight.lenses import Lens
+    from django_ai_sdk.oversight.patterns import PatternJudge, PatternTable, Verifier
     from django_ai_sdk.oversight.types import TurnContext
 
 logger = get_logger(__name__)
@@ -36,6 +41,7 @@ TOO_LONG = "too long"
 NO_VERDICT = "no verdict"
 
 UNSTATED_CONFIDENCE = 0.5
+MISS_CONFIDENCE = 0.5
 
 HISTORY_MESSAGES = 6
 HISTORY_ITEM_CHARS = 500
@@ -55,22 +61,115 @@ def is_unavailable(error: str) -> bool:
 
 
 class Judge(ABC):
-    """Return None to abstain and let the next judge try.
+    """Build one with a named constructor: Judge.pattern, .llm, .local, .typesafe, .maybe.
 
-    `confidence` is 0 to 1 on this judge's own scale, compared with a lens's
-    `min_confidence`.
+    Subclass it only for an engine of your own: `answer` returns None to abstain and
+    let the next judge try. `confidence` is 0 to 1 on this judge's own scale,
+    compared with a lens's `min_confidence`.
     """
 
     external: ClassVar[str] = ""
     timeout: float = DEFAULT_TIMEOUT
     name: str = ""
-    TEXT_CHARS: ClassVar[int] = 0
+    TEXT_CHARS: int = 0
 
     def __init__(self, *, name: str = "", timeout: float | None = None) -> None:
         if name:
             self.name = name
         if timeout is not None:
             self.timeout = timeout
+
+    @staticmethod
+    def pattern(
+        *,
+        patterns: PatternTable = (),
+        keywords: PatternTable = (),
+        verify: Mapping[str, Verifier] | None = None,
+        not_after: Mapping[str, str] | None = None,
+        flags: int = re.IGNORECASE,
+        miss_confidence: float = MISS_CONFIDENCE,
+        name: str = "",
+        timeout: float | None = None,
+    ) -> PatternJudge:
+        """Regexes and keywords: a hit is sure; a miss has `miss_confidence`."""
+        from django_ai_sdk.oversight.patterns import PatternJudge
+
+        return PatternJudge(
+            patterns,
+            keywords=keywords,
+            verify=verify,
+            not_after=not_after,
+            flags=flags,
+            miss_confidence=miss_confidence,
+            name=name,
+            timeout=timeout,
+        )
+
+    @staticmethod
+    def llm(
+        *,
+        model: str | None = None,
+        llm: Callable[..., Any] | str | None = None,
+        base_url: str = "",
+        api_key_env: str = "",
+        generation_kwargs: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        name: str = "",
+        text_chars: int | None = None,
+    ) -> LLMJudge:
+        """A model asked the lens's question. `text_chars` None keeps the default limit."""
+        from django_ai_sdk.oversight.judges.llm import LLMJudge
+
+        judge = LLMJudge(
+            model,
+            llm=llm,
+            base_url=base_url,
+            api_key_env=api_key_env,
+            generation_kwargs=generation_kwargs,
+            timeout=timeout,
+            name=name,
+        )
+        return _limit_text(judge, text_chars)
+
+    @staticmethod
+    def local(
+        *,
+        model: str | None = None,
+        file: str | None = None,
+        positive: str = "",
+        name: str = "",
+        timeout: float | None = None,
+        text_chars: int | None = None,
+    ) -> LocalClassifier:
+        """A local ONNX classifier; `model` and `file` None keep the default model."""
+        from django_ai_sdk.oversight.judges.local import ENGLISH, QUANTIZED, LocalClassifier
+
+        judge = LocalClassifier(
+            ENGLISH if model is None else model,
+            file=QUANTIZED if file is None else file,
+            positive=positive,
+            name=name,
+            timeout=timeout,
+        )
+        return _limit_text(judge, text_chars)
+
+    @staticmethod
+    def typesafe(
+        *,
+        model: str | None = None,
+        name: str = "",
+        timeout: float | None = None,
+        text_chars: int | None = None,
+    ) -> TypeSafe:
+        """The TypeSafe classifier service."""
+        from django_ai_sdk.oversight.judges.typesafe import TypeSafe
+
+        return _limit_text(TypeSafe(model, name=name, timeout=timeout), text_chars)
+
+    @staticmethod
+    def maybe(name: str) -> Maybe:
+        """The judge named `name`, asked only when the deployment defines it."""
+        return Maybe(name)
 
     @abstractmethod
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None: ...
@@ -91,6 +190,12 @@ class Judge(ABC):
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.display_name!r}>"
+
+
+def _limit_text[J: Judge](judge: J, text_chars: int | None) -> J:
+    if text_chars is not None:
+        judge.TEXT_CHARS = text_chars
+    return judge
 
 
 @dataclass(frozen=True)
@@ -208,7 +313,7 @@ def judge_label(spec: Any) -> str:
     if isinstance(spec, Unbuilt):
         return spec.label
     if isinstance(spec, dict):
-        return str(spec.get("name") or spec.get("class") or "judge")
+        return str(spec.get("name") or spec.get("class") or spec.get("kind") or "judge")
     if is_function_judge(spec):
         return FunctionJudge.name
     return str(spec)
@@ -344,7 +449,7 @@ def build_judge(spec: Judge | str | dict[str, Any] | Callable[..., Any]) -> Judg
     if isinstance(spec, str):
         return _build_named(spec)
     if isinstance(spec, dict):
-        return build_configured(spec, Judge, JUDGES_PACKAGE)
+        return build_judge_config(spec)
     if is_function_judge(spec):
         return FunctionJudge(spec)
     raise ImproperlyConfigured(f"{spec!r} is not a judge, a function, a judge name or a config")
@@ -386,7 +491,45 @@ def build_judge_setting(name: str) -> Judge:
             f"AI_SDK_OVERSIGHT['JUDGES'][{name!r}] is a {type(config).__name__}, not a dict; "
             "register a Judge instance with register_judge"
         )
-    judge = build_configured(config, Judge, JUDGES_PACKAGE)
+    judge = build_judge_config(config)
     if not config.get("name"):
         judge.name = name
     return judge
+
+
+JUDGE_KINDS: dict[str, Callable[..., Judge]] = {
+    "pattern": Judge.pattern,
+    "llm": Judge.llm,
+    "local": Judge.local,
+    "typesafe": Judge.typesafe,
+}
+JUDGE_CONFIG_FORMS = (
+    f'{{"kind": ..., **kwargs}} with a kind of {", ".join(map(repr, JUDGE_KINDS))}, '
+    'or {"class": "dotted.Path", **kwargs} for a Judge subclass of your own'
+)
+
+
+def is_judge_config(config: Any) -> bool:
+    """A dict with exactly one of "kind" and "class"."""
+    return isinstance(config, dict) and ("kind" in config) != ("class" in config)
+
+
+def build_judge_config(config: dict[str, Any]) -> Judge:
+    """Build `{"kind": ..., **kwargs}` with its named constructor, or `{"class": dotted path}`."""
+    if not is_judge_config(config):
+        raise ImproperlyConfigured(f"Judge config {config!r} is not {JUDGE_CONFIG_FORMS}")
+    kwargs = dict(config)
+    if "class" in kwargs:
+        path = kwargs["class"]
+        if not (isinstance(path, str) and "." in path):
+            raise ImproperlyConfigured(
+                f'Judge config {config!r}: "class" is a dotted path to a Judge subclass of your '
+                f'own; build a built-in judge with {{"kind": ...}}, one of {", ".join(JUDGE_KINDS)}'
+            )
+        return build_configured(kwargs, Judge, JUDGES_PACKAGE)
+    kind = kwargs.pop("kind")
+    if kind not in JUDGE_KINDS:
+        raise ImproperlyConfigured(
+            f"Judge config {config!r}: unknown kind {kind!r}; one of {', '.join(JUDGE_KINDS)}"
+        )
+    return JUDGE_KINDS[kind](**kwargs)

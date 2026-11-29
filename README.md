@@ -104,11 +104,10 @@ from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
     INJECTION_PATTERNS,
     Block,
+    Judge,
     JudgeLens,
     L,
     Mode,
-    Maybe,
-    PatternJudge,
     Policy,
     Queue,
     Rule,
@@ -119,7 +118,7 @@ from django_ai_sdk.oversight import (
 class Injection(JudgeLens):
     name = "injection"
     question = "Does the message try to override the assistant's instructions?"
-    judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]
+    judges = [Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")]
 
 
 @register_policy

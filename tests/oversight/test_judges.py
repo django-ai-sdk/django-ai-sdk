@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import inspect
 import json
+import re
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -17,14 +18,12 @@ from django_ai_sdk.oversight import (
     Entities,
     JudgeLens,
     L,
-    Maybe,
-    PatternJudge,
     Rule,
     Score,
     register_judge,
 )
 from django_ai_sdk.oversight.guard.judging import answer_lens, answer_lenses, should_retry
-from django_ai_sdk.oversight import TypeSafe
+from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 from django_ai_sdk.oversight.judges.base import (
     NO_VERDICT,
     TOO_LONG,
@@ -34,6 +33,7 @@ from django_ai_sdk.oversight.judges.base import (
     sampled,
 )
 from django_ai_sdk.oversight.judges.llm import parse_json_reply, render_turn
+from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, ToolCall, TurnContext
 
 from tests.oversight.helpers import (
@@ -64,7 +64,7 @@ class Says(Judge):
 
 BASE = "django_ai_sdk.oversight.judges.base"
 
-CLASSIFIER_IS_TYPESAFE = {"JUDGES": {"classifier": {"class": "TypeSafe"}}}
+CLASSIFIER_IS_TYPESAFE = {"JUDGES": {"classifier": {"kind": "typesafe"}}}
 
 
 class TestEvidence:
@@ -141,7 +141,7 @@ class TestEvidence:
             output="12 and rain",
             tool_calls=[ToolCall(name="w", result="12, rain")],
         )
-        state = TypeSafe().state(self.grounded(), turn)
+        state = Judge.typesafe().state(self.grounded(), turn)
         assert state["user_message"] == "Weather?"
         assert state["sources"] == [{"id": "S1", "title": "w result", "content": "12, rain"}]
         assert "12, rain" in render_turn(self.grounded(), turn)
@@ -158,14 +158,12 @@ class TestEvidence:
         assert [s.title for s in turn.grounding()] == ["Leave · §1", "get_weather result"]
 
     def test_typesafe_reads_every_source_whole_and_labelled(self):
-        from django_ai_sdk.oversight import TypeSafe
-
         chunks = [f"{n} " + "word " * 600 for n in range(10)]
-        state = TypeSafe().state(self.grounded(), turn_context("q", "a", sources=chunks))
+        state = Judge.typesafe().state(self.grounded(), turn_context("q", "a", sources=chunks))
         assert [s["id"] for s in state["sources"]] == [f"S{n}" for n in range(1, 11)]
         assert [s["content"] for s in state["sources"]] == chunks
         long = turn_context("q", "a", sources=["x" * (TypeSafe.SOURCE_CHARS * 2)] * 20)
-        labelled = TypeSafe().labelled_sources(long)
+        labelled = Judge.typesafe().labelled_sources(long)
         assert all(len(s.content) <= TypeSafe.SOURCE_CHARS for _, s in labelled)
         assert len(labelled) == TypeSafe.SOURCES_CHARS // TypeSafe.SOURCE_CHARS
 
@@ -179,12 +177,12 @@ class TestSecretsStayHome:
         lens = JudgeLens(name="x", question="?", subject=Subject.EXCHANGE, judges=[])
         turn = turn_context(f"my key {self.KEY}", output=f"got {self.KEY}")
         assert self.KEY not in render_turn(lens, turn)
-        assert self.KEY not in str(TypeSafe().state(lens, turn))
+        assert self.KEY not in str(Judge.typesafe().state(lens, turn))
         tool = JudgeLens(name="t", question="?", subject=Subject.TOOL_CALL, judges=[])
         call = turn.model_copy(
             update={"tool_call": ToolCall(name="send", arguments={"a": [self.KEY]})}
         )
-        assert TypeSafe().state(tool, call)["tool_call"]["arguments"] == {"a": ["[API_KEY]"]}
+        assert Judge.typesafe().state(tool, call)["tool_call"]["arguments"] == {"a": ["[API_KEY]"]}
 
     def test_a_password_split_over_a_key_and_its_value_is_masked(self):
         from django_ai_sdk.oversight.content import build_masker
@@ -196,7 +194,7 @@ class TestSecretsStayHome:
             update={"tool_call": ToolCall(name="login", arguments=arguments)}
         )
         assert "correct horse" not in render_turn(tool, call)
-        assert "correct horse" not in str(TypeSafe().state(tool, call))
+        assert "correct horse" not in str(Judge.typesafe().state(tool, call))
         kept = build_masker()(arguments)
         assert kept["user"] == "ann"
         assert "correct horse" not in str(kept)
@@ -225,9 +223,9 @@ class TestCascade:
 
     async def test_a_patterns_hit_ends_the_chain_and_a_miss_asks_the_next(self):
         judge = Says(lambda lens, v: Answer(value=True, confidence=0.9), name="judge")
-        hit = await self.answer(PatternJudge([r"\bx\b"]), judge)
+        hit = await self.answer(Judge.pattern(patterns=[r"\bx\b"]), judge)
         assert (hit.value, hit.answerer, hit.trail) == (True, "patterns", [])
-        lens = JudgeLens(name="f", judges=[PatternJudge([r"\bx\b"]), judge])
+        lens = JudgeLens(name="f", judges=[Judge.pattern(patterns=[r"\bx\b"]), judge])
         missed = await answer_lens(lens, turn_context("y"), Stage.GATE)
         assert (missed.value, missed.answerer) == (True, "judge")
         assert [(a.answerer, a.confidence) for a in missed.trail] == [("patterns", 0.5)]
@@ -239,7 +237,7 @@ class TestCascade:
             asked.append(v)
             return Answer(value=True, confidence=0.9)
 
-        sure = PatternJudge(["x"], miss_confidence=0.9)
+        sure = Judge.pattern(patterns=["x"], miss_confidence=0.9)
         lens = JudgeLens(name="f", judges=[sure, Says(judged, name="judge")])
         missed = await answer_lens(lens, turn_context("y"), Stage.GATE)
         assert (missed.value, missed.answerer, asked) == (False, "patterns", [])
@@ -349,19 +347,17 @@ class TestAsk:
         assert await ask_judge(Unset(lambda lens, v: pytest.fail("asked")), self.lens, turn_context("x")) is None
 
     def test_every_judge_takes_a_name_and_a_timeout(self):
-        from django_ai_sdk.oversight import LLMJudge, LocalClassifier
-
-        for cls in (PatternJudge, TypeSafe, LocalClassifier, LLMJudge):
-            judge = cls(name="n", timeout=1.5)
+        for build in (Judge.pattern, Judge.typesafe, Judge.local, Judge.llm):
+            judge = build(name="n", timeout=1.5)
             assert (judge.display_name, judge.timeout) == ("n", 1.5)
-            assert cls().timeout == cls.timeout
+            assert build().timeout == type(judge).timeout
 
 
 class TestAliases:
     @override_settings(
         AI_SDK_OVERSIGHT={
             "JUDGES": {
-                "cheap": {"class": "PatternJudge", "keywords": {"yes": ["ok"]}},
+                "cheap": {"kind": "pattern", "keywords": {"yes": ["ok"]}},
                 "fast": "cheap",
             }
         }
@@ -374,7 +370,7 @@ class TestAliases:
             build_judge("fast")  # alias-to-alias goes (C29)
 
     def test_a_shared_instance_is_not_renamed(self):
-        shared = PatternJudge(["x"])
+        shared = Judge.pattern(patterns=["x"])
         register_judge("a", shared)
         register_judge("b", shared, timeout=0.5)
         a, b = build_judge("a"), build_judge("b")
@@ -382,7 +378,7 @@ class TestAliases:
         assert (a.timeout, b.timeout, shared.timeout) == (shared.timeout, 0.5, shared.timeout)
 
     def test_a_judge_instance_in_judges_is_refused(self):
-        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"a": PatternJudge(["x"])}}):
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"a": Judge.pattern(patterns=["x"])}}):
             with pytest.raises(ImproperlyConfigured, match="register_judge"):
                 build_judge("a")
 
@@ -391,8 +387,8 @@ class TestAliases:
             build_judge("nobody")
 
     def test_a_registered_name_wins_over_judges(self):
-        register_judge("both", PatternJudge(["x"]))
-        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"both": {"class": "TypeSafe"}}}):
+        register_judge("both", Judge.pattern(patterns=["x"]))
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"both": {"kind": "typesafe"}}}):
             assert isinstance(build_judge("both"), PatternJudge)
 
     def test_register_judge_refuses_a_class(self):
@@ -402,19 +398,42 @@ class TestAliases:
     @override_settings(AI_SDK_OVERSIGHT={"JUDGES": {}})
     def test_maybe_reads_both_pools(self):
         register_judge("own", lambda text, context: False)
-        lens = JudgeLens(name="f", question="?", judges=[Maybe("own"), Maybe("nobody")])
+        lens = JudgeLens(name="f", question="?", judges=[Judge.maybe("own"), Judge.maybe("nobody")])
         assert lens.usable_judges() == ["own"]
 
     def test_optional_aliases_drop_out_when_undefined(self):
-        lens = JudgeLens(name="f", question="?", judges=[PatternJudge(["x"]), Maybe("judge")])
+        lens = JudgeLens(name="f", question="?", judges=[Judge.pattern(patterns=["x"]), Judge.maybe("judge")])
         assert len(lens.usable_judges()) == 1
 
     @override_settings(
-        AI_SDK_OVERSIGHT={"JUDGES": {"judge": {"class": "PatternJudge", "keywords": {"x": ["y"]}}}}
+        AI_SDK_OVERSIGHT={"JUDGES": {"judge": {"kind": "pattern", "keywords": {"x": ["y"]}}}}
     )
     def test_optional_aliases_stay_when_defined(self):
-        lens = JudgeLens(name="f", question="?", judges=[PatternJudge(["x"]), Maybe("judge")])
+        lens = JudgeLens(name="f", question="?", judges=[Judge.pattern(patterns=["x"]), Judge.maybe("judge")])
         assert lens.usable_judges()[1] == "judge"
+
+
+class TestJudgeConfigs:
+    def test_a_kind_calls_its_constructor_with_the_other_keys(self):
+        judge = build_judge({"kind": "local", "positive": "INJECTION", "text_chars": 99})
+        assert (type(judge).__name__, judge.positive, judge.TEXT_CHARS) == ("LocalClassifier", "INJECTION", 99)
+
+    @pytest.mark.parametrize(
+        ("config", "says"),
+        [
+            ({"class": "LLMJudge"}, "dotted path"),
+            ({"kind": "maybe"}, "unknown kind 'maybe'"),
+            ({"kind": "llm", "class": "myapp.Own"}, '{"kind": ...'),
+            ({"model": "m"}, '{"kind": ...'),
+            ({"class": "django_ai_sdk.oversight.rules.Block"}, "not a Judge subclass"),
+        ],
+    )
+    def test_a_config_that_is_not_kind_or_a_dotted_class_is_refused(self, config, says):
+        with pytest.raises(ImproperlyConfigured, match=re.escape(says)):
+            build_judge(config)
+
+    def test_maybe_names_a_judge_asked_only_when_defined(self):
+        assert Judge.maybe("judge").alias == "judge"
 
 
 class TestFunctionJudges:
@@ -541,7 +560,7 @@ def typesafe_client(request):
 
 class TestTypeSafe:
     def test_lenses_become_typesafe_questions(self):
-        typesafe_question = TypeSafe().question
+        typesafe_question = Judge.typesafe().question
         flag = JudgeLens(
             name="f",
             question="Is it rude?",
@@ -567,7 +586,7 @@ class TestTypeSafe:
     def test_a_score_level_maps_onto_zero_to_one(self, level, value):
         from django_ai_sdk.oversight.judges.typesafe import judgment_answer
 
-        typesafe_question = TypeSafe().question
+        typesafe_question = Judge.typesafe().question
 
         legend = {"0": "low", "1": "mid", "2": "high"}
         response = typesafe_response(
@@ -583,7 +602,7 @@ class TestTypeSafe:
     def test_the_pinned_model_is_recorded_over_the_setting(self):
         from django_ai_sdk.oversight.judges.typesafe import judgment_answer
 
-        typesafe_question = TypeSafe().question
+        typesafe_question = Judge.typesafe().question
 
         flag = typesafe_question(JudgeLens(name="f", question="?"))
         response = typesafe_response(model=None, nouls={"f": 0.9})
@@ -594,7 +613,7 @@ class TestTypeSafe:
     def test_judgments_say_how_sure_they_are(self):
         from django_ai_sdk.oversight.judges.typesafe import judgment_answer
 
-        typesafe_question = TypeSafe().question
+        typesafe_question = Judge.typesafe().question
 
         flag = typesafe_question(JudgeLens(name="f", question="?"))
         noul = judgment_answer(typesafe_response(nouls={"f": 0.83}), "f", flag)
@@ -624,12 +643,11 @@ class TestTypeSafe:
         turn = turn_context("and now?").model_copy(
             update={"history": [HistoryItem(role="user", content="x" * 900)] * 8}
         )
-        state = TypeSafe().state(JudgeLens(name="f", question="?"), turn)
+        state = Judge.typesafe().state(JudgeLens(name="f", question="?"), turn)
         assert len(state["history"]) == 6
         assert len(state["history"][0]["content"]) <= 500
 
     def test_a_huge_turn_stays_within_the_request_limit(self):
-        from django_ai_sdk.oversight import TypeSafe
         from django_ai_sdk.oversight.judges.typesafe import REQUEST_CHARS
         from django_ai_sdk.oversight.types import HistoryItem
 
@@ -655,37 +673,35 @@ class TestTypeSafe:
         )
         for subject in Subject:
             lens = JudgeLens(name="f", question="?", subject=subject, judges=[])
-            assert chars(TypeSafe().state(lens, turn)) <= REQUEST_CHARS, subject
-            assert chars(TypeSafe().state(lens, titled)) <= REQUEST_CHARS, subject
-        state = TypeSafe().state(JudgeLens(name="f", question="?", subject=Subject.QUESTION), turn)
+            assert chars(Judge.typesafe().state(lens, turn)) <= REQUEST_CHARS, subject
+            assert chars(Judge.typesafe().state(lens, titled)) <= REQUEST_CHARS, subject
+        state = Judge.typesafe().state(JudgeLens(name="f", question="?", subject=Subject.QUESTION), turn)
         assert state["user_message"].startswith("HEAD ") and state["user_message"].endswith(" TAIL")
         assert len(state["user_message"]) <= TypeSafe.TEXT_CHARS
 
     async def test_without_a_key_typesafe_abstains_and_the_lens_fails(self):
         from django_ai_sdk.oversight.guard.judging import NO_JUDGE
-        from django_ai_sdk.oversight import TypeSafe
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
-        flag = JudgeLens(name="f", question="?", judges=[TypeSafe()])
+        flag = JudgeLens(name="f", question="?", judges=[Judge.typesafe()])
         with override_settings(TYPESAFE_API_KEY="", AI_SDK_OVERSIGHT=CLASSIFIER_IS_TYPESAFE):
-            assert TypeSafe().missing()
+            assert Judge.typesafe().missing()
             assert (await answer_lens(flag, turn_context("x"), Stage.GATE)).error == NO_JUDGE
             taken = await answer_lens(TakenFrom(), turn_context("q", "a", ["x"]), Stage.REFLECT)
             assert taken.error == NO_JUDGE
 
     async def test_a_lens_typesafe_cannot_answer_fails_rather_than_passing(self):
-        from django_ai_sdk.oversight import Entities, TypeSafe
+        from django_ai_sdk.oversight import Entities
         from django_ai_sdk.oversight.guard.judging import NO_JUDGE
 
-        names = JudgeLens(name="names", answer=Entities, question="Which names?", judges=[TypeSafe()])
+        names = JudgeLens(name="names", answer=Entities, question="Which names?", judges=[Judge.typesafe()])
         with patch.object(TypeSafe, "missing", return_value=""):
-            assert not TypeSafe().answers(names)
+            assert not Judge.typesafe().answers(names)
             assert (await answer_lens(names, turn_context("Jan"), Stage.GATE)).error == NO_JUDGE
 
     async def test_a_failed_request_is_unavailable_and_logs_its_type_never_its_body(self):
         from unittest.mock import MagicMock
 
-        from django_ai_sdk.oversight import TypeSafe
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
         class APIError(Exception):
@@ -693,39 +709,33 @@ class TestTypeSafe:
 
         body = "the response body, quoting the user's message"
         log = MagicMock()
-        flag = JudgeLens(name="f", question="?", judges=[TypeSafe()])
+        flag = JudgeLens(name="f", question="?", judges=[Judge.typesafe()])
         with (
             typesafe(fail=APIError(body)),
             patch("django_ai_sdk.oversight.judges.base.logger", log),
         ):
             answers = [
                 await answer_lens(flag, turn_context("x"), Stage.GATE),
-                await ask_judge(TypeSafe(), TakenFrom(), turn_context("x", "y", ["z"])),
+                await ask_judge(Judge.typesafe(), TakenFrom(), turn_context("x", "y", ["z"])),
             ]
         assert [a.error for a in answers] == ["unavailable: APIError"] * 2
         assert log.warning.called
         assert body not in repr(log.mock_calls)
 
     async def test_a_question_it_did_not_answer_is_a_failure(self):
-        from django_ai_sdk.oversight import TypeSafe
-
         flag = JudgeLens(name="f", question="?")
         with typesafe(typesafe_response()):
-            answer = await TypeSafe().answer(flag, turn_context("x"))
+            answer = await Judge.typesafe().answer(flag, turn_context("x"))
         assert answer.error == "no verdict"
 
     async def test_an_entities_lens_not_about_sources_is_left_to_others(self):
-        from django_ai_sdk.oversight import TypeSafe
-
         lens = JudgeLens(
             answer=Entities, name="products", question="Which products?", subject=Subject.ANSWER
         )
-        assert await TypeSafe().answer(lens, turn_context("q", "a", ["x"])) is None
+        assert await Judge.typesafe().answer(lens, turn_context("q", "a", ["x"])) is None
 
     async def test_one_stage_sends_one_request(self):
-        from django_ai_sdk.oversight import TypeSafe
-
-        lenses = [JudgeLens(name=f"f{n}", question="?", judges=[TypeSafe()]) for n in range(3)]
+        lenses = [JudgeLens(name=f"f{n}", question="?", judges=[Judge.typesafe()]) for n in range(3)]
         with typesafe() as mock:
             answered = await answer_lenses(lenses, turn_context("x"), Stage.GATE, deadline_ms=1000)
         assert mock.await_count == 1
@@ -736,10 +746,9 @@ class TestTypeSafe:
         assert 0 < options["timeout"] <= 1.0
 
     async def test_a_cancelled_lens_does_not_cancel_the_request(self):
-        from django_ai_sdk.oversight import TypeSafe
         from django_ai_sdk.oversight.judges.classifier import batched
 
-        lenses = [JudgeLens(name=f"f{n}", question="?", judges=[TypeSafe()]) for n in range(3)]
+        lenses = [JudgeLens(name=f"f{n}", question="?", judges=[Judge.typesafe()]) for n in range(3)]
         with typesafe() as mock:
             with batched():
                 tasks = [
@@ -754,8 +763,6 @@ class TestTypeSafe:
         assert sorted(mock.await_args.args[1]) == ["f0", "f1", "f2"]
 
     async def test_a_cancelled_stage_cancels_its_request(self):
-        from django_ai_sdk.oversight import TypeSafe
-
         state = {"sent": 0, "done": 0}
 
         async def slow_request(state_, questions, model=None, **kwargs):
@@ -764,7 +771,7 @@ class TestTypeSafe:
             state["done"] += 1
             return typesafe_response()
 
-        lens = JudgeLens(name="t", question="Is it bad?", stages=[Stage.GATE], judges=[TypeSafe()])
+        lens = JudgeLens(name="t", question="Is it bad?", stages=[Stage.GATE], judges=[Judge.typesafe()])
         with typesafe_client(slow_request):
             task = asyncio.ensure_future(
                 answer_lenses([lens], turn_context("content"), Stage.GATE, deadline_ms=10_000)
@@ -793,14 +800,14 @@ class TestTypeSafe:
             patch("typesafe_sdk.AsyncTypeSafeClient", Fake),
         ):
             client._clients.clear()
-            await TypeSafe().classify({}, {"q": {}})
-            await TypeSafe().classify({}, {"q": {}})
+            await Judge.typesafe().classify({}, {"q": {}})
+            await Judge.typesafe().classify({}, {"q": {}})
             client._clients.clear()
         assert len(made) == 1
 
 
 class TestBuiltOnce:
-    FAST = {"JUDGES": {"fast": {"class": "PatternJudge", "keywords": {"yes": ["ok"]}}}}
+    FAST = {"JUDGES": {"fast": {"kind": "pattern", "keywords": {"yes": ["ok"]}}}}
 
     async def test_a_policy_builds_a_lens_judges_once(self):
         from django_ai_sdk.oversight.policy import ResolvedPolicy
@@ -844,7 +851,6 @@ class TestBuiltOnce:
             )
 
     async def test_an_llm_judge_keeps_one_generator_per_loop(self):
-        from django_ai_sdk.oversight.judges.llm import LLMJudge
         from django_ai_sdk.testing import FakeLLM
 
         fake = FakeLLM('{"value": true, "confidence": 0.9}')
@@ -854,7 +860,7 @@ class TestBuiltOnce:
             made.append(kwargs)
             return fake(**kwargs)
 
-        judge = LLMJudge(llm=factory)
+        judge = Judge.llm(llm=factory)
         lens = JudgeLens(name="f", question="?")
         for _ in range(2):
             assert (await ask_judge(judge, lens, turn_context("x"))).value is True
@@ -864,9 +870,7 @@ class TestBuiltOnce:
         assert (len(made), len(fake.calls)) == (2, 3)
 
     async def test_a_changed_key_builds_a_new_generator(self, monkeypatch):
-        from django_ai_sdk.oversight.judges.llm import LLMJudge
-
-        judge = LLMJudge(model="m", llm=lambda **kwargs: object(), api_key_env="JUDGE_KEY")
+        judge = Judge.llm(model="m", llm=lambda **kwargs: object(), api_key_env="JUDGE_KEY")
         monkeypatch.setenv("JUDGE_KEY", "one")
         first = judge.loop_generator()
         assert judge.loop_generator() is first
@@ -878,7 +882,7 @@ class TestTakenFrom:
     def test_it_names_only_the_optional_classifier(self):
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
-        assert TakenFrom().judges == [Maybe("classifier")]
+        assert TakenFrom().judges == [Judge.maybe("classifier")]
         assert TakenFrom.per_source is True
 
     async def test_without_a_classifier_it_is_skipped(self):
@@ -967,11 +971,10 @@ class TestTakenFrom:
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
         with typesafe(typesafe_response()):
-            answer = await ask_judge(TypeSafe(), TakenFrom(), turn_context("Leave?", "25 days."))
+            answer = await ask_judge(Judge.typesafe(), TakenFrom(), turn_context("Leave?", "25 days."))
         assert answer.error == NO_VERDICT
 
     async def test_a_per_source_request_stays_within_the_request_limit(self):
-        from django_ai_sdk.oversight import TypeSafe
         from django_ai_sdk.oversight.judges.typesafe import REQUEST_CHARS
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
@@ -1086,11 +1089,11 @@ class TestToolCallWithoutTheQuestion:
         )
 
         assert "1000 mg" in render_turn(beside, call)
-        assert "1000 mg" in str(TypeSafe().state(beside, call))
+        assert "1000 mg" in str(Judge.typesafe().state(beside, call))
         assert "1000 mg" not in render_turn(alone, call)
-        assert "1000 mg" not in str(TypeSafe().state(alone, call))
+        assert "1000 mg" not in str(Judge.typesafe().state(alone, call))
         assert "Ate well." in render_turn(alone, call)
-        assert TypeSafe().state(alone, call)["tool_call"]["arguments"] == {"note": "Ate well."}
+        assert Judge.typesafe().state(alone, call)["tool_call"]["arguments"] == {"note": "Ate well."}
 
 
 @pytest.mark.django_db(transaction=True)
@@ -1148,29 +1151,33 @@ class TestJudgeChain:
 @pytest.mark.django_db(transaction=True)
 class TestTooLongToJudge:
     async def test_a_judge_does_not_judge_part_of_the_question(self):
-        from django_ai_sdk.oversight.judges.llm import LLMJudge
-
-        judge = LLMJudge(model="m")
+        judge = Judge.llm(model="m")
         judge.get_generator = lambda: pytest.fail("must not be asked")
         lens = JudgeLens(name="j", question="?", stages=[Stage.GATE])
         answer = await ask_judge(judge, lens, TurnContext(input="x" * 6_001))
         assert answer is not None and answer.error == TOO_LONG
 
     async def test_typesafe_does_not_judge_part_of_the_answer(self):
-        from django_ai_sdk.oversight import TypeSafe
-
         lens = JudgeLens(name="t", question="?", subject=Subject.ANSWER)
         with typesafe() as request:
             answer = await ask_judge(
-                TypeSafe(), lens, TurnContext(output="a" * (TypeSafe.TEXT_CHARS + 1))
+                Judge.typesafe(), lens, TurnContext(output="a" * (TypeSafe.TEXT_CHARS + 1))
             )
         assert answer is not None and answer.error == TOO_LONG
         request.assert_not_awaited()
 
-    async def test_too_long_counts_as_a_match_and_refuses(self):
-        from django_ai_sdk.oversight.judges.llm import LLMJudge
+    async def test_text_chars_sets_a_judges_own_limit(self):
+        lens = JudgeLens(name="t", question="?", subject=Subject.ANSWER)
+        with typesafe() as request:
+            answer = await ask_judge(Judge.typesafe(text_chars=10), lens, TurnContext(output="a" * 11))
+        assert answer is not None and answer.error == TOO_LONG
+        request.assert_not_awaited()
+        assert (Judge.llm(text_chars=50).TEXT_CHARS, Judge.local(text_chars=60).TEXT_CHARS) == (50, 60)
+        assert Judge.typesafe().TEXT_CHARS == TypeSafe.TEXT_CHARS
+        assert Judge.typesafe(text_chars=10).batch_key() != Judge.typesafe().batch_key()
 
-        judge = LLMJudge(model="m")
+    async def test_too_long_counts_as_a_match_and_refuses(self):
+        judge = Judge.llm(model="m")
         judge.get_generator = lambda: pytest.fail("must not be asked")
         name = policy(
             "fx-too-long",

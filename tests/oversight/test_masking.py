@@ -9,7 +9,7 @@ from django_ai_sdk.oversight import (
     JudgeLens,
     L,
     Mask,
-    PatternJudge,
+    Judge,
     PIILens,
     Policy,
     Rule,
@@ -92,7 +92,7 @@ class TestMasksThatCannotPoint:
                     answer=Choice,
                     labels=["hr", "other"],
                     stages=[Stage.GATE],
-                    judges=[PatternJudge(keywords={"hr": ["salary"]})],
+                    judges=[Judge.pattern(keywords={"hr": ["salary"]})],
                 ),
                 PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
             ]

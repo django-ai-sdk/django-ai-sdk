@@ -5,8 +5,7 @@ from __future__ import annotations
 import importlib
 import typing
 
-from django_ai_sdk.oversight.judges.base import Maybe, register_judge
-from django_ai_sdk.oversight.judges.llm import LLMJudge
+from django_ai_sdk.oversight.judges.base import register_judge
 from django_ai_sdk.oversight.lenses import (
     CheckLens,
     Choice,
@@ -25,7 +24,6 @@ from django_ai_sdk.oversight.lenses import (
     ToolErrorsLens,
     Violation,
 )
-from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, RulePack
 from django_ai_sdk.oversight.registry import (
     add_policy_loader,
@@ -54,8 +52,7 @@ if typing.TYPE_CHECKING:
     from django_ai_sdk.oversight.guard.stages import StageResult
     from django_ai_sdk.oversight.judges.base import Judge
     from django_ai_sdk.oversight.judges.classifier import Classifier, certainty
-    from django_ai_sdk.oversight.judges.local import LocalClassifier, load_local_classifier
-    from django_ai_sdk.oversight.judges.typesafe import TypeSafe
+    from django_ai_sdk.oversight.judges.local import load_local_classifier
     from django_ai_sdk.oversight.notifiers import (
         LogNotifier,
         Notifier,
@@ -106,8 +103,7 @@ _LAZY = {
     "StageResult": "guard.stages",
     "Judge": "judges.base",
     **dict.fromkeys(["Classifier", "certainty"], "judges.classifier"),
-    **dict.fromkeys(["LocalClassifier", "load_local_classifier"], "judges.local"),
-    "TypeSafe": "judges.typesafe",
+    "load_local_classifier": "judges.local",
     **dict.fromkeys(
         ["LogNotifier", "Notifier", "WebhookNotifier", "send_to_notifiers"], "notifiers"
     ),

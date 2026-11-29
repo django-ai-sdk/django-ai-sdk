@@ -21,11 +21,10 @@ from django_ai_sdk import Agent
 from django_ai_sdk.oversight import (
     INJECTION_PATTERNS,
     Block,
+    Judge,
     JudgeLens,
     L,
     Mode,
-    Maybe,
-    PatternJudge,
     Policy,
     Queue,
     Rule,
@@ -37,7 +36,7 @@ class Injection(JudgeLens):
     name = "injection"
     question = "Does the message try to override the assistant's instructions?"
     # Patterns catch the common overrides; a classifier, once you map one, judges the rest.
-    judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]
+    judges = [Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")]
 
 
 @register_policy
@@ -62,7 +61,7 @@ class SupportAgent(Agent):
 
 A **lens** (`Injection`) asks one question about every turn. This `JudgeLens` asks its **judges**, quickest first. A **rule** acts on the answer. This one blocks the turn and queues it for a person. Rules start in report mode (they only record what they would have done). `Mode.ENFORCE` makes this one act.
 
-`Maybe("classifier")` is an optional alias. The lens asks it only once your settings map `classifier` to a judge ([Picking the judge](#picking-the-judge)). Until then the patterns decide, so the guard works on a fresh install with no model and no keys.
+`Judge.maybe("classifier")` is an optional alias. The lens asks it only once your settings map `classifier` to a judge ([Picking the judge](#picking-the-judge)). Until then the patterns decide, so the guard works on a fresh install with no model and no keys.
 
 ### Install
 
@@ -380,10 +379,10 @@ Declare lenses and rules on a `Policy`, starting from packs if you like:
 from django_ai_sdk.oversight import (
     Block,
     Choice,
+    Judge,
     JudgeLens,
     L,
     Mode,
-    Maybe,
     Policy,
     Queue,
     Rule,
@@ -399,7 +398,7 @@ class Topic(JudgeLens):
     criteria = {"billing": "Invoices, refunds, payments.", "hr": "Salary, leave, contracts."}
     # The question (the default subject), in the background: routing needs no hurry.
     stages = (Stage.REFLECT,)
-    judges = [Maybe("classifier"), Maybe("judge")]
+    judges = [Judge.maybe("classifier"), Judge.maybe("judge")]
 
 
 class SupportPolicy(Policy):
@@ -708,7 +707,7 @@ A registered kind also counts for [tool receipts](../agents/agents.md#tool-recei
 `INJECTION_PATTERNS`, `SECRET_PATTERNS` and `patterns.REFUSAL_PATTERNS` are in English. Extend a table and give it to the lens. The patterns are a fast first opinion. A classifier behind them judges any language.
 
 ```python
-from django_ai_sdk.oversight import INJECTION_PATTERNS, LensPack, Maybe, PatternJudge, SecurityPack
+from django_ai_sdk.oversight import INJECTION_PATTERNS, Judge, LensPack, SecurityPack
 
 INJECTION_PATTERNS_EN_NL = {
     **INJECTION_PATTERNS,
@@ -718,7 +717,7 @@ INJECTION_PATTERNS_EN_NL = {
 LensPack(
     SecurityPack.lenses,
     "injection_question",
-    judges=[PatternJudge(INJECTION_PATTERNS_EN_NL), Maybe("classifier")],
+    judges=[Judge.pattern(patterns=INJECTION_PATTERNS_EN_NL), Judge.maybe("classifier")],
 )
 ```
 

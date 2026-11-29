@@ -355,7 +355,7 @@ def deadline_errors(name: str, resolved: Any) -> list[Any]:
                     f"{stage.value} deadline of {deadline:g} ms: on a slow answer the "
                     "lens fails, and the rule blocks (or, with FAIL_MODE 'open', lets "
                     "it through unjudged).",
-                    hint="Answer the lens with a LocalClassifier "
+                    hint="Answer the lens with Judge.local() "
                     f"instead, raise AI_SDK_OVERSIGHT['DEADLINE_MS']['{stage.value}'] to "
                     "the judge's timeout, or move the lens to reflect.",
                     id=f"{PREFIX}.E013",

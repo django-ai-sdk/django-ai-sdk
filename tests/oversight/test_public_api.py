@@ -9,12 +9,19 @@ MANUAL = Path(__file__).resolve().parents[2] / "docs/content/manual/oversight.md
 
 
 def test_judges_are_exported_from_the_package_and_load_on_first_use():
-    assert {"TypeSafe", "LocalClassifier", "Judge", "Classifier", "certainty"} <= set(
-        oversight.__all__
-    )
+    assert {"Judge", "Classifier", "certainty"} <= set(oversight.__all__)
     assert "load_local_classifier" in oversight.__all__
-    assert "TypeSafe" not in vars(oversight)
-    assert oversight.TypeSafe.__name__ == "TypeSafe"
+    assert "Classifier" not in vars(oversight)
+    assert oversight.Classifier.__name__ == "Classifier"
+
+
+def test_judge_engines_are_built_with_judge_constructors_not_exported():
+    from django_ai_sdk.oversight import judges
+
+    engines = {"PatternJudge", "LLMJudge", "LocalClassifier", "TypeSafe", "Maybe"}
+    assert not engines & set(oversight.__all__)
+    assert not engines & set(judges.__all__)
+    assert judges.__all__ == ["Classifier", "Judge"]
 
 
 def shown(value) -> str:

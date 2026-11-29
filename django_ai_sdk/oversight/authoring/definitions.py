@@ -76,7 +76,7 @@ def _judge_spec(spec: Any) -> Any:
         extra = sorted(set(spec) - {"class", "name"} - INLINE_ARGS["keywords"])
         if extra:
             raise ValueError(f"PatternJudge takes only keywords here, not {extra}")
-        return dict(spec)
+        return {"kind": "pattern", **{k: v for k, v in spec.items() if k != "class"}}
     raise ValueError(f"judge {spec!r} is an alias, or PatternJudge with keywords")
 
 
