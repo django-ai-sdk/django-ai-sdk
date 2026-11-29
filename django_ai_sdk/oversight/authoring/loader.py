@@ -11,7 +11,7 @@ from django_ai_sdk.oversight.authoring.definitions import (
     check_definition,
     is_authored,
 )
-from django_ai_sdk.oversight.registry import get_policy_class, register_policy, unregister_policy
+from django_ai_sdk.oversight.registry import find_policy_class, register_policy, unregister_policy
 
 logger = get_logger(__name__)
 
@@ -58,7 +58,7 @@ def _register(seen: LoadedPolicies, row: Any) -> None:
         logger.error("Authored policy {!r} does not load: {}", name, exc)
         _unregister(seen, name, keep_broken=True)
         return
-    if is_authored(get_policy_class(name)):
+    if is_authored(find_policy_class(name)):
         unregister_policy(name)
     register_policy(cls)
     seen.loaded[name] = row.updated_at
@@ -66,7 +66,7 @@ def _register(seen: LoadedPolicies, row: Any) -> None:
 
 
 def _unregister(seen: LoadedPolicies, name: str, *, keep_broken: bool = False) -> None:
-    if is_authored(get_policy_class(name)):
+    if is_authored(find_policy_class(name)):
         unregister_policy(name)
     seen.loaded.pop(name, None)
     if not keep_broken:

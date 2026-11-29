@@ -28,7 +28,7 @@ from django_ai_sdk.oversight.conf import setting as oversight_setting
 from django_ai_sdk.oversight.judges.base import Judge, alias_table, registered_judges
 from django_ai_sdk.oversight.lenses import ANSWER_TYPES, LENS_KINDS
 from django_ai_sdk.oversight.permissions import OversightAccess, reader_id
-from django_ai_sdk.oversight.registry import get_policies, get_policy_class, run_policy_loaders
+from django_ai_sdk.oversight.registry import find_policy_class, get_policies, run_policy_loaders
 from django_ai_sdk.oversight.rules import ACTION_KINDS, META_OPS, OPS
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Mode, Stage, Subject
@@ -250,7 +250,7 @@ def _policy_out(row: AuthoredPolicy) -> PolicyOut:
         **row.definition(),
         active=row.active,
         loaded=loaded_policies.loaded.get(row.name) == row.updated_at
-        and is_authored(get_policy_class(row.name)),
+        and is_authored(find_policy_class(row.name)),
         error=loaded_policies.broken.get(row.name, ""),
         updated_by=row.updated_by_id,
         updated_at=row.updated_at,

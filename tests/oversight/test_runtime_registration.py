@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from django_ai_sdk.oversight import Block, L, PatternLens, Policy, Rule
 from django_ai_sdk.oversight.registry import build_policy
-from django_ai_sdk.oversight.registry import get_policy_class, register_policy, unregister_policy
+from django_ai_sdk.oversight.registry import find_policy_class, register_policy, unregister_policy
 from django_ai_sdk.oversight.registry import _loaders, add_policy_loader, get_resolved_policy, invalidate_policy
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Outcome, Stage
@@ -27,7 +27,7 @@ class TestDrafts:
     def test_build_takes_a_class_that_is_not_registered(self, registry_snapshot):
         resolved = build_policy("draft", policy_class=draft())
         assert set(resolved.rules) == {"no_refunds"}
-        assert get_policy_class("draft") is None
+        assert find_policy_class("draft") is None
 
     @pytest.mark.django_db(transaction=True)
     async def test_dry_run_takes_a_built_draft(self, registry_snapshot):
@@ -43,7 +43,7 @@ class TestLoaders:
 
         async def loader():
             calls.append(1)
-            if get_policy_class("loaded") is None:
+            if find_policy_class("loaded") is None:
                 register_policy(draft("loaded"))
 
         add_policy_loader(loader)
@@ -87,7 +87,7 @@ class TestLoaders:
         register_policy(draft("gone"))
         assert await get_resolved_policy("gone") is not None
         unregister_policy("gone")
-        assert get_policy_class("gone") is None
+        assert find_policy_class("gone") is None
         assert await get_resolved_policy("gone") is None
 
 

@@ -28,6 +28,7 @@ from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, Rul
 from django_ai_sdk.oversight.registry import (
     add_policy_loader,
     build_policy,
+    get_policy_class,
     invalidate_policy,
     register_policy,
     unregister_policy,

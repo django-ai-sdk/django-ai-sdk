@@ -6,7 +6,7 @@ from django_ai_sdk.oversight.authoring.models import AuthoredPolicy
 from django_ai_sdk.oversight.authoring.schemas import PolicyIn, TryIn
 from django_ai_sdk.oversight.authoring.services import AuthoringService
 from django_ai_sdk.oversight.guard import TurnGuard
-from django_ai_sdk.oversight.registry import get_policy_class
+from django_ai_sdk.oversight.registry import find_policy_class
 from django_ai_sdk.oversight.registry import get_resolved_policy
 from django_ai_sdk.permissions import ConflictError, PermissionDenied
 
@@ -127,10 +127,55 @@ class TestSaving:
     async def test_deleting_refuses_the_turns_that_name_it(self):
         await save()
         assert await AuthoringService.delete_policy("refunds", user=await author())
-        assert get_policy_class("refunds") is None
+        assert find_policy_class("refunds") is None
         assert not await AuthoredPolicy.objects.aexists()
         assert (await gate("refunds", "hello")).blocked
         assert not await AuthoringService.delete_policy("refunds", user=await author())
+
+
+@pytest.mark.usefixtures("no_reflect_queue")
+@pytest.mark.django_db(transaction=True)
+class TestAgentLookingUpAnAuthoredPolicy:
+    def agent_choosing(self, name: str):
+        from django_ai_sdk.oversight import get_policy_class
+
+        agent = make_agent([], None)
+
+        async def get_oversight(*, channel, user):
+            return get_policy_class(name)
+
+        agent.get_oversight = get_oversight
+        return agent
+
+    async def test_get_oversight_runs_the_authored_policy_it_looks_up(self, fresh_loader):
+        from django_ai_sdk.oversight import open_turn
+        from django_ai_sdk.oversight.registry import invalidate_policy, unregister_policy
+        from django_ai_sdk.oversight.authoring.loader import LoadedPolicies
+
+        await save()
+        # A fresh process: nothing loaded until the turn runs the policy loaders.
+        unregister_policy("refunds")
+        vars(fresh_loader).update(vars(LoadedPolicies()))
+        invalidate_policy()
+        async with open_turn(
+            self.agent_choosing("refunds"), channel="api", input="I want a refund"
+        ) as opened:
+            gate = await opened.guard.gate()
+        assert gate.blocked and gate.message == "Refunds go through support."
+        assert opened.guard.policy is not None and opened.guard.policy.origin == "authored"
+
+    async def test_an_unknown_name_fails_closed(self):
+        from django_ai_sdk.oversight import open_turn
+
+        from tests.oversight.helpers import closed_turn, fail_closed_mode
+
+        with fail_closed_mode():
+            async with open_turn(
+                self.agent_choosing("no-such-policy"), channel="api", input="hello"
+            ) as opened:
+                assert (await opened.guard.gate()).blocked
+                turn = await closed_turn(opened.guard)
+        assert (turn.outcome, turn.error) == ("blocked", "policy could not be chosen")
 
 
 @pytest.mark.usefixtures("no_reflect_queue")
@@ -281,7 +326,7 @@ class TestTrying:
         assert out.outcome == "blocked" and out.ended_at == "gate"
         assert "no_refunds" in out.stages[0].rules
         assert not await AuthoredPolicy.objects.aexists()
-        assert get_policy_class("refunds") is None
+        assert find_policy_class("refunds") is None
 
 
 @pytest.mark.usefixtures("no_reflect_queue")
@@ -299,10 +344,10 @@ class TestOtherProcesses:
 
         unregister_policy("refunds")
         await aload_authored_policies(other)
-        assert get_policy_class("refunds") is not None
+        assert find_policy_class("refunds") is not None
         await AuthoringService.delete_policy("refunds", user=await author())
         await aload_authored_policies(other)
-        assert get_policy_class("refunds") is None
+        assert find_policy_class("refunds") is None
 
     async def test_a_save_that_commits_out_of_order_is_seen(self):
         from datetime import timedelta
@@ -322,7 +367,7 @@ class TestOtherProcesses:
             rules=rules, updated_at=first.updated_at - timedelta(seconds=1)
         )
         await aload_authored_policies(other)
-        cls = get_policy_class("refunds")
+        cls = find_policy_class("refunds")
         assert cls is not None and cls.rules[0].mode == "report"
 
     async def test_a_policy_that_no_longer_loads_is_refused_not_skipped(self):
@@ -336,7 +381,7 @@ class TestOtherProcesses:
         unregister_policy("au-base")
         loaded_policies.stamp = None
         await aload_authored_policies()
-        assert get_policy_class("refunds") is None
+        assert find_policy_class("refunds") is None
         assert "au-base" in loaded_policies.broken["refunds"]
         assert (await gate("refunds", "hello")).blocked
 
@@ -346,7 +391,7 @@ class TestOtherProcesses:
         await save()
         await AuthoredPolicy.objects.acreate(name="refunds-eu", extends=["refunds"])
         await aload_authored_policies(fresh_loader)
-        assert get_policy_class("refunds-eu") is None
+        assert find_policy_class("refunds-eu") is None
         assert "authored" in fresh_loader.broken["refunds-eu"]
 
 
@@ -412,7 +457,7 @@ async def test_a_code_policy_that_does_not_load_cannot_be_stood_in_for(registry_
     await aload_authored_policies()
     loaded_policies.stamp = None
     await aload_authored_policies()
-    assert get_policy_class("care") is None
+    assert find_policy_class("care") is None
     assert "care" in get_invalid_policies()
 
 
@@ -450,9 +495,9 @@ async def test_a_code_policy_registered_later_takes_its_name_back(registry_snaps
         rules = [Rule("block_pay", when=L("pay").is_true, then=Block(), mode="enforce")]  # noqa: RUF012
 
     await save("care")
-    assert get_policy_class("care") is not Care
+    assert find_policy_class("care") is not Care
     assert register_policy(Care) is Care  # changes in v2: decision 12
-    assert get_policy_class("care") is Care
+    assert find_policy_class("care") is Care
     assert (await gate("care", "what about my salary?")).blocked
 
 

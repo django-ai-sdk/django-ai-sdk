@@ -404,7 +404,7 @@ class TestChecks:
 
         register_policy(First)
         register_policy(Second)
-        assert registry_snapshot.get_policy_class("test-twice") is First
+        assert registry_snapshot.find_policy_class("test-twice") is First
         assert "ai_sdk.oversight.E010" in check_ids()
 
     def test_the_default_capture_is_masked(self):

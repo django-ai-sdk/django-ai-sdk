@@ -303,7 +303,7 @@ class TestFailModeAtEachStage:
             assert (await guard.finish("answer")).blocked
 
     def test_a_mask_over_a_tool_call_lens_is_not_registered(self):
-        from django_ai_sdk.oversight.registry import get_invalid_policies, get_policy_class
+        from django_ai_sdk.oversight.registry import get_invalid_policies, find_policy_class
 
         name = policy(
             "fx-tool-mask",
@@ -318,7 +318,7 @@ class TestFailModeAtEachStage:
             ],
             [Rule("r", when=L("t").is_true, then=Mask(), mode=ENFORCE)],
         )
-        assert get_policy_class(name) is None
+        assert find_policy_class(name) is None
         assert "tool call" in get_invalid_policies()[name]
 
     @pytest.mark.parametrize("answerer", [broken, slow_yes], ids=["raises", "times-out"])

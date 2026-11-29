@@ -602,11 +602,11 @@ class TestRow31UnknownJudgeNames:
 
     async def test_an_unknown_validator_is_e004_and_errors_only_its_lens(self):
         from django_ai_sdk.oversight.checks import lens_checks
-        from django_ai_sdk.oversight.registry import get_invalid_policies, get_policy_class
+        from django_ai_sdk.oversight.registry import get_invalid_policies, find_policy_class
 
         lens = flag(validators=["pin_no_such_validator"])
         name = policy("pin-r31-validator", [lens], [])
-        assert get_policy_class(name) is not None  # changed in v2: decision 11
+        assert find_policy_class(name) is not None  # changed in v2: decision 11
         assert name not in get_invalid_policies()  # changed in v2: decision 11
         ids = [message.id for message in lens_checks(name, build_policy(name))]
         assert "ai_sdk.oversight.E004" in ids  # changed in v2: decision 11

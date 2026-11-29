@@ -36,7 +36,7 @@ from django_ai_sdk.oversight import (
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.notifiers import Notifier
-from django_ai_sdk.oversight.registry import get_policy_class
+from django_ai_sdk.oversight.registry import find_policy_class
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, TurnContext
 from django_ai_sdk.permissions import AllowAll
 from haystack import component
@@ -186,7 +186,7 @@ def policy_class(policy: Any) -> Any:
         return policy
     if not policy:
         return None
-    return get_policy_class(policy) or type(policy, (Policy,), {"name": policy})
+    return find_policy_class(policy) or type(policy, (Policy,), {"name": policy})
 
 
 def masking_policy(name: str, fn: Any, *, subject: Subject = Subject.QUESTION) -> str:

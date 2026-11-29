@@ -16,7 +16,7 @@ from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight.guard.notices import BLOCKED_TEXT
 from django_ai_sdk.oversight.models import RuleMatch, Turn
 from django_ai_sdk.oversight.policy import Policy
-from django_ai_sdk.oversight.registry import get_policy_class
+from django_ai_sdk.oversight.registry import find_policy_class
 from django_ai_sdk.oversight import open_turn
 from django_ai_sdk.permissions import AllowAll
 from tests.factories.db import UserFactory
@@ -60,7 +60,7 @@ class TestRun:
         with pytest.raises(Blocked):
             await agent.run([ChatMessage(role="user", content="Hello")])
         assert model.asked == []
-        assert get_policy_class("test-unregistered") is None
+        assert find_policy_class("test-unregistered") is None
 
     async def test_a_policy_name_is_refused(self):
         agent, model = agent_with("Sure.")

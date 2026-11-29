@@ -92,3 +92,15 @@ def test_one_form_per_job_for_runs_and_forgetting():
     assert {"apply_oversight", "forget_thread"}.isdisjoint(oversight.__all__)
     assert not hasattr(plugin, "apply_oversight") and not hasattr(plugin, "merge_oversight_hooks")
     assert not hasattr(content, "forget_thread")
+
+
+def test_a_registered_policy_class_is_looked_up_by_name():
+    import pytest
+
+    from django_ai_sdk.oversight import registry
+
+    assert "get_policy_class" in oversight.__all__
+    assert oversight.get_policy_class is registry.get_policy_class
+    assert "find_policy_class" not in oversight.__all__
+    with pytest.raises(LookupError):
+        oversight.get_policy_class("no-such-policy")

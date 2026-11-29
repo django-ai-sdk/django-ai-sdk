@@ -14,7 +14,7 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 
 | For | Names |
 | --- | --- |
-| Policies | `Policy`, `LensPack`, `RulePack`, `register_policy`, `unregister_policy`, `add_policy_loader`, `invalidate_policy`, `build_policy` (a policy resolved with its parents and settings, or a draft class with `policy_class=`), `ResolvedPolicy`, `Capture`, `Mode`, `Severity`, `Stage`, `Subject`, `Outcome` |
+| Policies | `Policy`, `LensPack`, `RulePack`, `register_policy`, `unregister_policy`, `get_policy_class` (the class registered under a name, such as an authored policy's; `LookupError` for an unknown name), `add_policy_loader`, `invalidate_policy`, `build_policy` (a policy resolved with its parents and settings, or a draft class with `policy_class=`), `ResolvedPolicy`, `Capture`, `Mode`, `Severity`, `Stage`, `Subject`, `Outcome` |
 | Lenses | `Lens`, `JudgeLens`, `PatternLens`, `CheckLens`, `PIILens`, `SecretsLens`, `RefusalLens`, `LengthLens`, `LanguageLens`, `EmptyRetrievalLens`, `ToolErrorsLens`, `Flag`, `Choice`, `Score`, `Entities`, `Violation`, `register_pii_kind`, `Answer`, `TextSpan` (a span of an `Entities` answer), `TurnContext` |
 | Rules | `Rule`, `L`, `Block`, `Mask`, `RestrictTools`, `Queue`, `Alert`, `Notify` |
 | Judges | `Judge`, `Classifier`, `certainty`, `PatternJudge`, `LLMJudge`, `LocalClassifier`, `load_local_classifier`, `TypeSafe`, `Maybe` (a judge name a lens skips while nothing defines it), `register_judge` (names a `Judge` or a function `(text, context)`, so a lens or JSON can name it) |
@@ -83,7 +83,7 @@ Outside the dict:
 | On `Agent` | Meaning |
 | --- | --- |
 | `oversight` | A `Policy` subclass registered with `@register_policy`, `None` (the default: `DEFAULT_POLICY`) or `False` (no oversight). A name (`"support"`, `""`) raises `TypeError` and anything else (an instance, `True`) `ImproperlyConfigured` when the class is defined. |
-| `async get_oversight(*, channel, user, **kwargs)` | The policy for this turn; returns `oversight` unless overridden. It may read the database; keep `**kwargs`, as more about the turn may be passed later. Channels: `chat`, `api`, `subagent`, `workflow:<workflow>:<step>`, `workflow:adhoc:<step>` (a submitted definition), `dry_run`, a name the app passed, or `default` (`DEFAULT_CHANNEL`) when the caller passed none; `channel` is never `None`. It returns a class, `None` or `False`; a name blocks the turn (`TypeError`). |
+| `async get_oversight(*, channel, user, **kwargs)` | The policy for this turn; returns `oversight` unless overridden. It may read the database; keep `**kwargs`, as more about the turn may be passed later. Channels: `chat`, `api`, `subagent`, `workflow:<workflow>:<step>`, `workflow:adhoc:<step>` (a submitted definition), `dry_run`, a name the app passed, or `default` (`DEFAULT_CHANNEL`) when the caller passed none; `channel` is never `None`. It returns a class, `None` or `False`; a name blocks the turn (`TypeError`). For an authored policy it returns `get_policy_class("refunds")`: the turn runs the policy loaders first, and an unknown name blocks the turn. |
 | `run(messages, ..., *, channel=None, oversight=None)` | One turn under the policy, on `channel` (a name the app picks; `None` records `default`). `None` is the agent's own; a class replaces it for this call; `False` runs unguarded (trusted code only). A name raises `TypeError`. Raises `Blocked`. |
 | `as_view(...)` | Chat: one turn on channel `chat`. A block streams the policy's message. |
 

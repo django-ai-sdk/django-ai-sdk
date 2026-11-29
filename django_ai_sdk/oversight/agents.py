@@ -10,7 +10,11 @@ from django.core.exceptions import ImproperlyConfigured
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.conf import is_enabled, setting
 from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
-from django_ai_sdk.oversight.registry import get_resolved_policy, registered_name
+from django_ai_sdk.oversight.registry import (
+    get_resolved_policy,
+    registered_name,
+    run_policy_loaders,
+)
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
@@ -81,6 +85,8 @@ async def declared_policy(
 
 
 async def _declared_value(agent: Any, *, channel: str | None, user: Any) -> tuple[Any, str]:
+    # get_oversight() may look up an authored policy, which a loader registers.
+    await run_policy_loaders()
     getter = getattr(agent, "get_oversight", None)
     if not callable(getter):
         return getattr(agent, "oversight", None), "Agent.oversight"

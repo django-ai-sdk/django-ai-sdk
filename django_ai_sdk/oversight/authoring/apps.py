@@ -48,13 +48,13 @@ class AuthoringConfig(AppConfig):
 
 def check_authoring(app_configs: Any = None, **kwargs: Any) -> list[Any]:
     from django_ai_sdk.oversight.authoring.definitions import is_authored
-    from django_ai_sdk.oversight.registry import get_policy_class
+    from django_ai_sdk.oversight.registry import find_policy_class
 
     found = settings_checks()
     if found:
         return found
     for name in authoring_setting("MUST_EXTEND"):
-        cls = get_policy_class(name)
+        cls = find_policy_class(name)
         if cls is None or is_authored(cls):
             found.append(
                 Error(

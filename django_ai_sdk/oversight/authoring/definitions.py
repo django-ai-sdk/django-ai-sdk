@@ -20,8 +20,8 @@ from django_ai_sdk.oversight.policy import (
 from django_ai_sdk.oversight.registry import (
     ancestors,
     build_policy,
+    find_policy_class,
     get_invalid_policies,
-    get_policy_class,
 )
 from django_ai_sdk.oversight.rules import Rule
 from django_ai_sdk.oversight.types import Capture, rank
@@ -164,7 +164,7 @@ def _shape_problems(name: str, definition: dict[str, Any], extends: list[str]) -
     problems: list[str] = []
     if not NAME.match(name or ""):
         problems.append("the name is lowercase letters, digits, '-' and '_', up to 100")
-    existing = get_policy_class(name)
+    existing = find_policy_class(name)
     if existing is not None and not is_authored(existing):
         problems.append(f"{name!r} is a policy declared in code: pick another name")
     elif name in get_invalid_policies():
@@ -177,10 +177,10 @@ def _shape_problems(name: str, definition: dict[str, Any], extends: list[str]) -
         problems.append(f"at most {MAX_LENSES} lenses")
     if len(definition.get("rules") or []) > MAX_RULES:
         problems.append(f"at most {MAX_RULES} rules")
-    missing = [p for p in extends if get_policy_class(p) is None]
+    missing = [p for p in extends if find_policy_class(p) is None]
     if missing:
         problems.append(f"no policy {missing} to extend")
-    authored = [p for p in extends if is_authored(get_policy_class(p))]
+    authored = [p for p in extends if is_authored(find_policy_class(p))]
     if authored:
         problems.append(f"{authored} are authored: extend only policies declared in code and packs")
     if name in extends:

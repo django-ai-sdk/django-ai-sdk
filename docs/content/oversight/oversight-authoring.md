@@ -80,7 +80,7 @@ The catalog lists what a definition may use: lens kinds, answer types, actions, 
 }
 ```
 
-A lens is the JSON form of a lens in code (`lens_from_dict`): `{"kind": "pattern" | "check" | "judge", "answer": "flag" | "choice" | "score" | "entities", ...}`, or `{"preset": "pii", "kinds": [...]}` for a built-in one. Conditions are the JSON form of `L()`: `{"lens", "op", "value"}`, combined with `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`. A rule starts in `report` unless it says otherwise, like a rule in code. An agent runs an authored policy when it is `DEFAULT_POLICY`. Which policy an agent runs is code's choice. What an authored policy holds is the operator's.
+A lens is the JSON form of a lens in code (`lens_from_dict`): `{"kind": "pattern" | "check" | "judge", "answer": "flag" | "choice" | "score" | "entities", ...}`, or `{"preset": "pii", "kinds": [...]}` for a built-in one. Conditions are the JSON form of `L()`: `{"lens", "op", "value"}`, combined with `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`. A rule starts in `report` unless it says otherwise, like a rule in code. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, or when it is `DEFAULT_POLICY`. Which policy an agent runs is code's choice. What an authored policy holds is the operator's.
 
 From Python, `AuthoringService` does the same, with the same checks:
 

@@ -83,8 +83,21 @@ def unregister_policy(name: str) -> None:
     invalidate_policy(name)
 
 
-def get_policy_class(name: str) -> type[Policy] | None:
+def find_policy_class(name: str) -> type[Policy] | None:
     return _registry.get(name)
+
+
+def get_policy_class(name: str) -> type[Policy]:
+    """The class registered under `name`, such as an authored policy's, for get_oversight().
+
+    Raises LookupError for an unknown name, so the turn is blocked unless FAIL_MODE is
+    "open". Authored policies are registered by policy loaders, which a turn runs before it
+    calls get_oversight(); code outside a turn awaits run_policy_loaders() first.
+    """
+    cls = _registry.get(name)
+    if cls is None:
+        raise LookupError(f"No oversight policy {name!r}")
+    return cls
 
 
 def registered_name(policy: type[Policy]) -> str:
@@ -149,7 +162,7 @@ def _from_code(
 ) -> ResolvedPolicy:
     if name in chain:
         raise ImproperlyConfigured(f"Policy {name!r} extends itself: {' -> '.join((*chain, name))}")
-    cls = policy_class or get_policy_class(name)
+    cls = policy_class or find_policy_class(name)
     if cls is None:
         raise LookupError(f"No oversight policy {name!r}")
     policy = cls()
@@ -256,7 +269,7 @@ def _load_policy(name: str) -> ResolvedPolicy | None:
         resolved = build_policy(name)
     except Exception as exc:
         _broken[name] = str(exc) or type(exc).__name__
-        if isinstance(exc, LookupError) and get_policy_class(name) is None:
+        if isinstance(exc, LookupError) and find_policy_class(name) is None:
             logger.info("Oversight policy {!r} is unknown", name)
         else:
             logger.exception("Oversight policy {!r} cannot be loaded: {}", name, exc)
@@ -271,13 +284,13 @@ def broken_reason(name: str) -> str:
 
 def ancestors(name: str) -> list[str]:
     found: list[str] = []
-    todo = list(getattr(get_policy_class(name), "extends", []) or [])
+    todo = list(getattr(find_policy_class(name), "extends", []) or [])
     while todo:
         parent = todo.pop(0)
         if parent in found or parent == name:
             continue
         found.append(parent)
-        todo.extend(getattr(get_policy_class(parent), "extends", []) or [])
+        todo.extend(getattr(find_policy_class(parent), "extends", []) or [])
     return found
 
 
