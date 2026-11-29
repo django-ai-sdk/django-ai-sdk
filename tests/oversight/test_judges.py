@@ -357,6 +357,17 @@ class TestAsk:
             assert (judge.display_name, judge.timeout) == ("n", 1.5)
             assert build().timeout == type(judge).timeout
 
+    def test_a_misspelled_constructor_keyword_raises(self):
+        for build in (Judge.pattern, Judge.typesafe, Judge.local, Judge.llm):
+            with pytest.raises(TypeError, match="timout"):
+                build(timout=1.5)
+
+    def test_a_local_judge_given_no_model_keeps_the_default(self):
+        from django_ai_sdk.oversight.judges.local import ENGLISH, QUANTIZED
+
+        judge = Judge.local(model=None, file=None)
+        assert (judge.model, judge.file) == (ENGLISH, QUANTIZED)
+
 
 class TestAliases:
     @override_settings(

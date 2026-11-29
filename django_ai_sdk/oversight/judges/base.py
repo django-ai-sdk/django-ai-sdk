@@ -6,7 +6,6 @@ import hashlib
 import inspect
 import json
 import os
-import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -23,13 +22,13 @@ from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
     import weakref
-    from collections.abc import Callable, Collection, Mapping
+    from collections.abc import Callable
 
     from django_ai_sdk.oversight.judges.llm import LLMJudge
     from django_ai_sdk.oversight.judges.local import LocalClassifier
     from django_ai_sdk.oversight.judges.typesafe import TypeSafe
     from django_ai_sdk.oversight.lenses import Lens
-    from django_ai_sdk.oversight.patterns import PatternJudge, PatternTable, Verifier
+    from django_ai_sdk.oversight.patterns import PatternJudge
     from django_ai_sdk.oversight.types import TurnContext
 
 logger = get_logger(__name__)
@@ -85,99 +84,53 @@ class Judge(ABC):
             self.TEXT_CHARS = text_chars
 
     @staticmethod
-    def pattern(
-        *,
-        patterns: PatternTable = (),
-        keywords: PatternTable = (),
-        kinds: Collection[str] = (),
-        verify: Mapping[str, Verifier] | None = None,
-        not_after: Mapping[str, str] | None = None,
-        flags: int = re.IGNORECASE,
-        miss_confidence: float = MISS_CONFIDENCE,
-        name: str = "",
-        timeout: float | None = None,
-    ) -> PatternJudge:
+    def pattern(**options: Any) -> PatternJudge:
         """Regexes and keywords: a hit is sure; a miss has `miss_confidence`.
 
-        A table is a dict {label: [regex]} or a list, whose hits take the lens name.
-        `kinds` names registered personal data kinds, read before `patterns`.
+        Keywords: patterns, keywords, kinds, verify, not_after, flags,
+        miss_confidence, name, timeout. A table is a dict {label: [regex]} or a
+        list, whose hits take the lens name. `kinds` names registered personal
+        data kinds, read before `patterns`.
         """
         from django_ai_sdk.oversight.patterns import PatternJudge
 
-        judge = PatternJudge(
-            patterns,
-            keywords=keywords,
-            kinds=kinds,
-            verify=verify,
-            not_after=not_after,
-            flags=flags,
-            miss_confidence=miss_confidence,
-            name=name,
-            timeout=timeout,
-        )
+        judge = PatternJudge(**options)
         judge.compiled()
         return judge
 
     @staticmethod
-    def llm(
-        *,
-        model: str | None = None,
-        llm: Callable[..., Any] | str | None = None,
-        base_url: str = "",
-        api_key_env: str = "",
-        generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = None,
-        name: str = "",
-        text_chars: int | None = None,
-    ) -> LLMJudge:
-        """A model asked the lens's question. `text_chars` None keeps the default limit."""
+    def llm(**options: Any) -> LLMJudge:
+        """A model asked the lens's question.
+
+        Keywords: model, llm, base_url, api_key_env, generation_kwargs, timeout,
+        name, text_chars. `text_chars` None keeps the default limit.
+        """
         from django_ai_sdk.oversight.judges.llm import LLMJudge
 
-        return LLMJudge(
-            model,
-            llm=llm,
-            base_url=base_url,
-            api_key_env=api_key_env,
-            generation_kwargs=generation_kwargs,
-            timeout=timeout,
-            name=name,
-            text_chars=text_chars,
-        )
+        return LLMJudge(**options)
 
     @staticmethod
-    def local(
-        *,
-        model: str | None = None,
-        file: str | None = None,
-        positive: str = "",
-        name: str = "",
-        timeout: float | None = None,
-        text_chars: int | None = None,
-    ) -> LocalClassifier:
-        """A local ONNX classifier; `model` and `file` None keep the default model."""
-        from django_ai_sdk.oversight.judges.local import ENGLISH, QUANTIZED, LocalClassifier
+    def local(**options: Any) -> LocalClassifier:
+        """A local ONNX classifier.
+
+        Keywords: model, file, positive, name, timeout, text_chars. `model` and
+        `file` None keep the default model.
+        """
+        from django_ai_sdk.oversight.judges.local import LocalClassifier
 
         return LocalClassifier(
-            ENGLISH if model is None else model,
-            file=QUANTIZED if file is None else file,
-            positive=positive,
-            name=name,
-            timeout=timeout,
-            text_chars=text_chars,
+            **{key: value for key, value in options.items() if value is not None}
         )
 
     @staticmethod
-    def typesafe(
-        *,
-        model: str | None = None,
-        name: str = "",
-        timeout: float | None = None,
-        text_chars: int | None = None,
-    ) -> TypeSafe:
-        """The TypeSafe classifier service."""
+    def typesafe(**options: Any) -> TypeSafe:
+        """The TypeSafe classifier service.
+
+        Keywords: model, name, timeout, text_chars.
+        """
         from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
-        return TypeSafe(model, name=name, timeout=timeout, text_chars=text_chars)
+        return TypeSafe(**options)
 
     @staticmethod
     def maybe(name: str) -> Maybe:
