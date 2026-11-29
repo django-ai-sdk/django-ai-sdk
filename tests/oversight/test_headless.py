@@ -25,7 +25,7 @@ from django_ai_sdk.permissions import AllowAll
 from tests.oversight.helpers import (
     ENFORCE,
     Contact,
-    FnLens,
+    fn_lens,
     make_agent,
     start,
 )
@@ -112,7 +112,7 @@ class TestHeadless:
         @register_policy
         class Noisy(Policy):
             name = "test-noisy"
-            lenses = [FnLens(name="always", stages=[Stage.GATE], fn=lambda text, v: True)]
+            lenses = [fn_lens(name="always", stages=[Stage.GATE], fn=lambda text, v: True)]
             rules = [
                 Rule("tell", when=L("always").is_true, then=Notify(severity="high"), mode=ENFORCE)
             ]
@@ -134,7 +134,7 @@ class TestHeadless:
 
         from django_ai_sdk.oversight.reflection import answers_from
 
-        worry = FnLens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)
+        worry = fn_lens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)
         at = datetime(2026, 1, 1, tzinfo=UTC)
 
         def row(stage: str, value: bool, later: int) -> SimpleNamespace:
@@ -166,7 +166,7 @@ class TestHeadless:
         @register_policy
         class Watch(Policy):
             name = "test-watch"
-            lenses = [FnLens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)]
+            lenses = [fn_lens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)]
             rules = [
                 Rule(
                     "alert_lead",
@@ -223,7 +223,7 @@ class TestHeadless:
         @register_policy
         class SlowPolicy(Policy):
             name = "test-slow"
-            lenses = [FnLens(name="slow", stages=[Stage.GATE], fn=slow)]
+            lenses = [fn_lens(name="slow", stages=[Stage.GATE], fn=slow)]
 
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 20}}):
             guard = await start("test-slow", "x")
@@ -249,7 +249,7 @@ class TestHeadless:
         class SlowTool(Policy):
             name = "test-slow-tool"
             lenses = [
-                FnLens(name="slow_tool", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=slow)
+                fn_lens(name="slow_tool", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=slow)
             ]
 
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"tool": 20}}):
@@ -318,7 +318,7 @@ class TestHeadless:
         class SummaryPolicy(Policy):
             name = "test-summary"
             lenses = [
-                FnLens(
+                fn_lens(
                     name="said",
                     stages=[Stage.GATE],
                     fn=lambda text, v: Answer(value=True, rationale="quote"),

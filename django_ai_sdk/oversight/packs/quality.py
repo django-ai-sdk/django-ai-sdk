@@ -2,13 +2,10 @@ from __future__ import annotations
 
 from django_ai_sdk.oversight.judges.base import Judge
 from django_ai_sdk.oversight.lenses import (
-    EmptyRetrievalLens,
     Entities,
-    LanguageLens,
     Lens,
     RefusalLens,
     Score,
-    ToolErrorsLens,
 )
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
@@ -92,9 +89,9 @@ class QualityPack(Policy):
         AnswerRelevance,
         Helpfulness,
         RefusalLens,
-        LanguageLens,
-        EmptyRetrievalLens,
-        ToolErrorsLens,
+        Lens.language(),
+        Lens.empty_retrieval(),
+        Lens.tool_errors(),
     ]
     rules = [
         Rule(

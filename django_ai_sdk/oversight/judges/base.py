@@ -171,8 +171,20 @@ class Judge(ABC):
         """The judge named `name`, asked only when the deployment defines it."""
         return Maybe(name)
 
+    @staticmethod
+    def all_checks(
+        checks: list[str | Callable[..., Any]], *, timeout: float | None = None
+    ) -> AllChecks:
+        """Every check, a registered function name or a function: yes if any says yes,
+        their reasons joined with "; ". It answers a Flag, as "check".
+        """
+        return AllChecks(checks, timeout=timeout)
+
     @abstractmethod
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None: ...
+
+    def validate(self, lens: Lens) -> None:
+        """Raise ImproperlyConfigured when this judge cannot answer `lens`."""
 
     @property
     def display_name(self) -> str:
@@ -399,6 +411,57 @@ class FunctionJudge(Judge):
         if result is None and lens.answer.kind == "flag":
             result = False
         return Answer(value=result)
+
+
+class AllChecks(Judge):
+    """Runs every check, so the record names all that said yes, as one answer."""
+
+    name = "check"
+
+    def __init__(
+        self, checks: list[str | Callable[..., Any]], *, timeout: float | None = None
+    ) -> None:
+        super().__init__(timeout=timeout)
+        self.checks = list(checks)
+
+    def validate(self, lens: Lens) -> None:
+        if not self.checks:
+            raise ImproperlyConfigured(f"Lens {lens.name!r}: all_checks names no checks.")
+        if lens.answer.kind != "flag":
+            raise ImproperlyConfigured(
+                f"Lens {lens.name!r}: all_checks answers a Flag, not {lens.answer.kind}."
+            )
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
+        found = False
+        reasons: list[str] = []
+        for check in self.checks:
+            said = await FunctionJudge(check_function(check)).answer(lens, context)
+            if said is not None and said.value:
+                found = True
+                if said.rationale:
+                    reasons.append(said.rationale)
+        return Answer(value=found, rationale="; ".join(reasons))
+
+
+def check_function(check: str | Callable[..., Any]) -> Callable[..., Any]:
+    if callable(check):
+        return check
+    found = registered_judges().get(check)
+    if found is None or isinstance(found, Judge):
+        raise ImproperlyConfigured(f"No function judge {check!r}; register it with register_judge.")
+    return found
+
+
+def judge_names(specs: list[Any]) -> list[str]:
+    """The names a judges list asks the pool for, the checks of an all_checks included."""
+    names: list[str] = []
+    for spec in specs:
+        if isinstance(spec, str):
+            names.append(spec)
+        elif isinstance(spec, AllChecks):
+            names.extend(check for check in spec.checks if isinstance(check, str))
+    return names
 
 
 def is_function_judge(spec: Any) -> bool:

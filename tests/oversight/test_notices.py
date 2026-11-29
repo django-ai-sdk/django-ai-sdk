@@ -19,7 +19,7 @@ from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     closed_turn,
     start,
 )
@@ -29,22 +29,22 @@ from tests.oversight.helpers import (
 class ToldPolicy(Policy):
     name = "test-told"
     lenses = [  # noqa: RUF012
-        FnLens(
+        fn_lens(
             name="fraud",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="wire" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="probe",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="probe" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="quiet",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="quietly" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="big",
             subject=Subject.TOOL_CALL,
             stages=[Stage.TOOL],

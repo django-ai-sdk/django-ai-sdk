@@ -1,23 +1,19 @@
 from __future__ import annotations
 
-import asyncio
-import inspect
 import re
 from collections.abc import Mapping
 from dataclasses import MISSING, asdict, dataclass, field, fields
-from functools import cache, cached_property
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, Field, create_model
 
 from django_ai_sdk.oversight.judges.base import (
-    DEFAULT_TIMEOUT,
     Judge,
     Maybe,
     judge_defined,
     judge_from_json,
-    registered_judges,
 )
 from django_ai_sdk.oversight.patterns import (
     DEFAULT_PII_KINDS,
@@ -34,8 +30,6 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from django.utils.functional import Promise
 
     from django_ai_sdk.oversight.patterns import PatternTable, Verifier
     from django_ai_sdk.oversight.types import TurnContext
@@ -230,14 +224,6 @@ def answer_from_json(
     return cls(**{**kept, **options})
 
 
-class Violation(Exception):  # noqa: N818 - read like Django's ValidationError
-    """Raised by a check lens's validator: the answer is yes, `message` its rationale."""
-
-    def __init__(self, message: str | Promise) -> None:
-        super().__init__(message)
-        self.message = message
-
-
 JUDGE_FIELDS = frozenset({"judges", "question", "guidance", "min_confidence", "reads_question"})
 
 
@@ -269,6 +255,7 @@ class Lens:
     judges_tool_results: bool = True
     reads_question: bool = True
     _answer_title: str = ""
+    _preset: tuple[str, dict[str, Any]] | tuple[()] = ()
 
     def __init__(self, **values: Any) -> None:
         """A field left out takes the class's own value, so the lens classes that still
@@ -308,6 +295,60 @@ class Lens:
             return bool(context.grounding(earlier=True))
         return True
 
+    @staticmethod
+    def length(*, max_chars: int = 0, name: str = "length", **fields: Any) -> Lens:
+        """A Flag: the subject is longer than `max_chars`."""
+        return _preset_lens(
+            "length",
+            {"max_chars": max_chars},
+            {"name": name, **fields},
+            judges=[_LengthCheck(max_chars)],
+        )
+
+    @staticmethod
+    def language(
+        *, name: str = "language", subject: Subject = Subject.EXCHANGE, **fields: Any
+    ) -> Lens:
+        """A Flag: answered in another language than asked. No answer when unsure."""
+        return _preset_lens(
+            "language", {}, {"name": name, "subject": subject, **fields}, judges=[_LanguageCheck()]
+        )
+
+    @staticmethod
+    def empty_retrieval(
+        *,
+        name: str = "empty_retrieval",
+        label: str = "Nothing retrieved",
+        subject: Subject = Subject.SOURCES,
+        **fields: Any,
+    ) -> Lens:
+        """A Flag: the turn's tool calls found no sources."""
+        return _preset_lens(
+            "empty_retrieval",
+            {},
+            {"name": name, "label": label, "subject": subject, **fields},
+            judges=[_EmptyRetrievalCheck()],
+            lens_class=_EmptyRetrievalLens,
+        )
+
+    @staticmethod
+    def tool_errors(
+        *,
+        name: str = "tool_errors",
+        label: str = "Tool failures",
+        answer: AnswerType | None = None,
+        subject: Subject = Subject.EXCHANGE,
+        **fields: Any,
+    ) -> Lens:
+        """A Score: the share of the turn's tool calls that failed. No answer without calls."""
+        return _preset_lens(
+            "tool_errors",
+            {},
+            {"name": name, "label": label, "answer": answer or Score(), "subject": subject}
+            | fields,
+            judges=[_ToolErrorsCheck()],
+        )
+
     def validate(self) -> None:
         self._validate_reading()
         if not self.judges:
@@ -316,6 +357,9 @@ class Lens:
             raise ImproperlyConfigured(
                 f"Judge lens {self.name!r}: `min_confidence` must be 0 to 1."
             )
+        for judge in self.judges:
+            if isinstance(judge, Judge):
+                judge.validate(self)
 
     def _validate_reading(self) -> None:
         if not self.name:
@@ -438,87 +482,54 @@ class PatternLens(Lens):
         return answer.ok
 
 
-def get_validator(validator: Callable[..., Any] | str) -> Callable[..., Any]:
-    if callable(validator):
-        return validator
-    found = registered_judges().get(validator)
-    if found is None or isinstance(found, Judge):
-        raise ImproperlyConfigured(
-            f"No function judge {validator!r}; register it with register_judge."
-        )
-    return found
+def _preset_lens(
+    preset: str,
+    args: dict[str, Any],
+    fields: dict[str, Any],
+    *,
+    lens_class: type[Lens] | None = None,
+    **owned: Any,
+) -> Lens:
+    """A constructor's lens, remembering its arguments so a change re-runs it.
+
+    `owned` are the fields the constructor sets itself; passing one is an error.
+    Lenses that answer by their own checks are final at any confidence, as v1 check lenses.
+    """
+    owned.setdefault("min_confidence", 0)
+    if taken := sorted(set(owned) & set(fields)):
+        raise ImproperlyConfigured(f"Lens.{preset}() sets its own {', '.join(taken)}")
+    lens_class = lens_class or Lens
+    return lens_class(**owned, **fields, _preset=(preset, {**args, **fields}))
 
 
-@dataclass(kw_only=True, init=False, repr=False)
-class CheckLens(Lens):
-    """Override `check` to return a value, an Answer, or None to abstain. A sync `check` runs in a thread."""
-
-    kind = "check"
-    asks_judges = False
-    validators: list[Callable[..., Any] | str] = field(default_factory=list)
-    timeout: float = DEFAULT_TIMEOUT
-
-    def check(self, text: str, context: TurnContext) -> Any:
-        found: list[str] = []
-        for validator in self.validators:
-            run = get_validator(validator)
-            try:
-                run(text, context) if _takes_context(run) else run(text)
-            except Violation as violation:
-                found.append(str(violation.message))
-        return Answer(value=bool(found), rationale="; ".join(found))
-
-    def validate(self) -> None:
-        self._validate_reading()
-        overridden = type(self).check is not CheckLens.check
-        if not overridden and not self.validators:
-            raise ImproperlyConfigured(
-                f"Check lens {self.name!r} has no `validators` and does not override `check`."
-            )
-        if not overridden and not isinstance(self.answer, Flag):
-            raise ImproperlyConfigured(
-                f"Check lens {self.name!r}: validators answer a Flag; override `check` "
-                f"to answer {self.answer.kind}."
-            )
-
-    def steps(self) -> list[Any]:
-        return [_Checker(self.timeout)]
-
-    def is_final(self, answer: Answer) -> bool:
-        return answer.ok
+def changed_lens(lens: Lens, changes: Mapping[str, Any]) -> Lens:
+    """A copy of `lens` with `changes`; a constructor's lens is built again by it."""
+    if lens._preset:
+        preset, args = lens._preset
+        return PRESETS[preset](**{**args, **changes})
+    declared = {
+        key: value
+        for key, value in vars(lens).items()
+        if not isinstance(getattr(type(lens), key, None), cached_property)
+    }
+    return type(lens)(**{**declared, **changes})
 
 
-class _Checker(Judge):
-    name = "check"
-
-    def __init__(self, timeout: float) -> None:
-        self.timeout = timeout
-
-    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
-        assert isinstance(lens, CheckLens)
-        text = context.text(lens.subject)
-        if inspect.iscoroutinefunction(lens.check):
-            result = await lens.check(text, context)
-        else:
-            result = await asyncio.to_thread(lens.check, text, context)
-        if inspect.isawaitable(result):
-            result = await result
-        if result is None or isinstance(result, Answer):
-            return result
-        return Answer(value=result)
+def _check_lens(
+    *, validators: list[Any] | None = None, timeout: float | None = None, **fields: Any
+) -> Lens:
+    """The JSON check lens: its validators run as one Judge.all_checks."""
+    if taken := sorted({"judges", "min_confidence"} & set(fields)):
+        raise ImproperlyConfigured(f"Check lens has no attribute {', '.join(taken)}")
+    judges = [Judge.all_checks(validators or [], timeout=timeout)]
+    return Lens(judges=judges, min_confidence=0, **fields)
 
 
-@cache
-def _takes_context(validator: Callable[..., Any]) -> bool:
-    try:
-        params = inspect.signature(validator).parameters.values()
-    except (TypeError, ValueError):
-        return False
-    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
-    return len(positional) >= 2 or any(p.kind is p.VAR_POSITIONAL for p in params)
-
-
-LENS_KINDS: dict[str, type[Lens]] = {cls.kind: cls for cls in (PatternLens, CheckLens, Lens)}
+LENS_KINDS: dict[str, Callable[..., Lens]] = {
+    "pattern": PatternLens,
+    "check": _check_lens,
+    "judge": Lens,
+}
 
 
 def lens_from_dict(node: Mapping[str, Any]) -> Lens:
@@ -533,8 +544,10 @@ def lens_from_dict(node: Mapping[str, Any]) -> Lens:
         if preset not in PRESETS:
             raise ImproperlyConfigured(f"Unknown lens preset {preset!r}; one of {sorted(PRESETS)}")
         cls, kind = PRESETS[preset], node.pop("kind", "")
-        if kind and kind != cls.kind:
-            raise ImproperlyConfigured(f"Preset {preset!r} is a {cls.kind} lens, not a {kind} one")
+        if kind and kind != PRESET_KINDS[preset]:
+            raise ImproperlyConfigured(
+                f"Preset {preset!r} is a {PRESET_KINDS[preset]} lens, not a {kind} one"
+            )
     else:
         cls, node = build_from_kind(LENS_KINDS, node, "lens kind")
     if isinstance(node.get("judges"), list):
@@ -593,18 +606,20 @@ class RefusalLens(Lens):
     _answer_title = "RefusalLensAnswer"
 
 
-@dataclass(kw_only=True, init=False, repr=False)
-class LengthLens(CheckLens):
-    name = "length"
-    max_chars: int = 0
+class _LengthCheck(Judge):
+    name = "check"
 
-    async def check(self, text: str, context: TurnContext) -> Answer:
-        return Answer(value=len(text) > self.max_chars, rationale=f"{len(text)} characters")
+    def __init__(self, max_chars: int) -> None:
+        super().__init__()
+        self.max_chars = max_chars
 
-    def validate(self) -> None:
-        super().validate()
+    def validate(self, lens: Lens) -> None:
         if not isinstance(self.max_chars, int) or self.max_chars < 1:
-            raise ImproperlyConfigured(f"Length lens {self.name!r} needs `max_chars` of 1 or more.")
+            raise ImproperlyConfigured(f"Length lens {lens.name!r} needs `max_chars` of 1 or more.")
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
+        text = context.text(lens.subject)
+        return Answer(value=len(text) > self.max_chars, rationale=f"{len(text)} characters")
 
 
 _STOPWORDS: dict[str, frozenset[str]] = {
@@ -628,13 +643,12 @@ def guess_language(text: str) -> tuple[str, float]:
     return lang, round(best / sum(counts.values()), 3)
 
 
-class LanguageLens(CheckLens):
-    """Whether the answer is in another language than the question. Abstains when unsure."""
+class _LanguageCheck(Judge):
+    """No answer when unsure."""
 
-    name = "language"
-    subject = Subject.EXCHANGE
+    name = "check"
 
-    async def check(self, text: str, context: TurnContext) -> Answer | None:
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         asked, _ = guess_language(context.input)
         replied, confidence = guess_language(context.output)
         if not asked or not replied:
@@ -646,43 +660,49 @@ class LanguageLens(CheckLens):
         )
 
 
-class EmptyRetrievalLens(CheckLens):
-    name = "empty_retrieval"
-    label = "Nothing retrieved"
-    subject = Subject.SOURCES
+class _EmptyRetrievalLens(Lens):
+    """Asked whenever the turn made tool calls: no fresh sources is then the yes."""
 
     def applies(self, context: TurnContext) -> bool:
         return bool(context.tool_calls)
 
-    async def check(self, text: str, context: TurnContext) -> Answer:
+
+class _EmptyRetrievalCheck(Judge):
+    name = "check"
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         found = len(context.fresh_sources())
         return Answer(value=bool(context.tool_calls) and not found, rationale=f"{found} sources")
 
 
-class ToolErrorsLens(CheckLens):
-    """The share of the turn's tool calls that failed."""
+class _ToolErrorsCheck(Judge):
+    """No answer without tool calls."""
 
-    name = "tool_errors"
-    label = "Tool failures"
-    answer = Score()
-    subject = Subject.EXCHANGE
+    name = "check"
 
-    async def check(self, text: str, context: TurnContext) -> Answer | None:
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         if not context.tool_calls:
             return None
         failed = sum(call.error for call in context.tool_calls)
         return Answer(value=failed / len(context.tool_calls), rationale=f"{failed} failed")
 
 
-PRESETS: dict[str, type[Lens]] = {
-    cls.name: cls
-    for cls in (
-        PIILens,
-        SecretsLens,
-        RefusalLens,
-        LengthLens,
-        LanguageLens,
-        EmptyRetrievalLens,
-        ToolErrorsLens,
-    )
+PRESETS: dict[str, Callable[..., Lens]] = {
+    "pii": PIILens,
+    "secrets": SecretsLens,
+    "refusal": RefusalLens,
+    "length": Lens.length,
+    "language": Lens.language,
+    "empty_retrieval": Lens.empty_retrieval,
+    "tool_errors": Lens.tool_errors,
+}
+# The JSON lens kind each preset reads as, until the JSON drops "kind".
+PRESET_KINDS: dict[str, str] = {
+    "pii": "pattern",
+    "secrets": "pattern",
+    "refusal": "judge",
+    "length": "check",
+    "language": "check",
+    "empty_retrieval": "check",
+    "tool_errors": "check",
 }

@@ -20,7 +20,7 @@ from django_ai_sdk.oversight.types import (
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     closed_turn,
     kept,
     make_agent,
@@ -35,7 +35,7 @@ class TestReflect:
         policy(
             name,
             [
-                FnLens(
+                fn_lens(
                     name="names",
                     answer=Entities(),
                     subject=Subject.ANSWER,
@@ -106,8 +106,8 @@ class TestReflect:
         name = policy(
             "fx-ref-quote",
             [
-                FnLens(name="who", answer=Entities(), stages=[Stage.GATE], fn=who),
-                FnLens(
+                fn_lens(name="who", answer=Entities(), stages=[Stage.GATE], fn=who),
+                fn_lens(
                     name="why",
                     stages=[Stage.REFLECT],
                     fn=lambda text, context: Answer(value=True, rationale=f"Quotes: {context.input}"),
@@ -214,7 +214,7 @@ async def test_a_lens_that_failed_earlier_is_asked_again_at_reflect():
 
     from django_ai_sdk.oversight.types import TurnContext
 
-    lens = FnLens(name="risky", stages=[Stage.GATE], fn=lambda text, context: True)
+    lens = fn_lens(name="risky", stages=[Stage.GATE], fn=lambda text, context: True)
     rule = Rule("r", when=L("risky").is_true, then=Notify(severity="critical", to=[]), mode=ENFORCE)
     resolved = build_policy(policy("test-reflect-retry", [lens], [rule]))
 

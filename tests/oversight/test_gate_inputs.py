@@ -35,7 +35,7 @@ from tests.factories.db import UserFactory
 from tests.oversight.helpers import (
     ENFORCE,
     INJECTION,
-    FnLens,
+    fn_lens,
     LenientPolicy,
     Storage,
     a_thread,
@@ -186,7 +186,7 @@ class TestHistoryBounds:
 
         policy(
             name,
-            [FnLens(name="j", stages=[Stage.GATE], fn=judge)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=judge)],
             [Rule("r", when=L("j").is_true, then=Block("no"), mode=ENFORCE)],
             **attrs,
         )

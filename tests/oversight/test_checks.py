@@ -446,9 +446,8 @@ class TestEachErrorIsRaised:
         assert len(found) == 1 and "'broken'" in found[0]
 
     def test_a_validator_nobody_registered_is_e004(self, registry_snapshot: Any):
-        from django_ai_sdk.oversight import CheckLens
-
-        policy("fc-e004-check", [CheckLens(name="c", validators=["no_such_check"])], [])
+        checks = [Judge.all_checks(["no_such_check"])]
+        policy("fc-e004-check", [Lens(name="c", judges=checks, min_confidence=0)], [])
         found = [m.msg for m in errors_with("E004")]
         assert any("'fc-e004-check'" in msg and "'no_such_check'" in msg for msg in found)
 

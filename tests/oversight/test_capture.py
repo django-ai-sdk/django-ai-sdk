@@ -34,7 +34,7 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject, TextSpan, Tool
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 
 from tests.oversight.helpers import (
-    FnLens,
+    fn_lens,
     Storage,
     chat,
     closed_turn,
@@ -94,12 +94,12 @@ class PrivacyPolicy(Policy):
     name = "test-privacy"
     lenses = [
         PIILens(name="pii_in", stages=[Stage.GATE]),
-        FnLens(name="who", answer=Entities(), stages=[Stage.GATE], fn=_naming_judge),
-        FnLens(name="judged", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_judged),
-        FnLens(
+        fn_lens(name="who", answer=Entities(), stages=[Stage.GATE], fn=_naming_judge),
+        fn_lens(name="judged", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_judged),
+        fn_lens(
             name="taken", answer=Entities(), subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_taken
         ),
-        FnLens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=_later),
+        fn_lens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=_later),
     ]
     rules = [
         Rule("mask_pii_in", when=L("pii_in").is_true, then=Mask(), mode=Mode.REPORT),
@@ -111,7 +111,7 @@ class PrivacyPolicy(Policy):
 class NamingPolicy(Policy):
     name = "test-privacy-naming"
     lenses = [
-        FnLens(
+        fn_lens(
             name="who",
             answer=Entities(),
             stages=[Stage.GATE],

@@ -7,21 +7,15 @@ import typing
 
 from django_ai_sdk.oversight.judges.base import register_judge
 from django_ai_sdk.oversight.lenses import (
-    CheckLens,
     Choice,
-    EmptyRetrievalLens,
     Entities,
     Flag,
-    LanguageLens,
-    LengthLens,
     Lens,
     PatternLens,
     PIILens,
     RefusalLens,
     Score,
     SecretsLens,
-    ToolErrorsLens,
-    Violation,
 )
 from django_ai_sdk.oversight.policy import LensPack, Policy, ResolvedPolicy, RulePack
 from django_ai_sdk.oversight.registry import (

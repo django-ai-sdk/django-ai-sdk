@@ -23,7 +23,7 @@ from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
 from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     Storage,
     broken,
     chat,
@@ -108,7 +108,7 @@ class TestTools:
         name = policy(
             "test-live-arguments",
             [
-                FnLens(
+                fn_lens(
                     name="names_her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -142,7 +142,7 @@ class TestTools:
         name = policy(
             "test-own-refusal",
             [
-                FnLens(
+                fn_lens(
                     name="to_her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -184,7 +184,7 @@ class TestTools:
         name = policy(
             "test-call-id-again",
             [
-                FnLens(
+                fn_lens(
                     name="her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -216,7 +216,7 @@ class TestTools:
         name = policy(
             "test-openai-arguments",
             [
-                FnLens(
+                fn_lens(
                     name="her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -418,7 +418,7 @@ class TestToolStage:
         name = policy(
             f"test-tool-mask-fails-{mode}",
             [
-                FnLens(name="risky", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken),
+                fn_lens(name="risky", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken),
                 PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
             ],
             [
@@ -520,14 +520,14 @@ class TestToolResultMasking:
         turn = await closed_turn(guard)
         row = await RuleMatch.objects.aget(turn=turn, rule="would_stop", stage="tool")
         assert not row.acted and turn.outcome == "allowed"
-        down = FnLens(name="down", stages=[Stage.GATE], fn=broken)
+        down = fn_lens(name="down", stages=[Stage.GATE], fn=broken)
         guard = await start(policy("test-report-result-down", [down], rules("down")))
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
 
     async def test_a_failed_lens_only_a_report_block_and_an_alert_read_withholds_nothing(self):
         from django_ai_sdk.oversight import Notify, Block
 
-        down = FnLens(name="down", stages=[Stage.GATE], fn=broken)
+        down = fn_lens(name="down", stages=[Stage.GATE], fn=broken)
         rules = [
             Rule("would_stop", when=L("down").is_true, then=Block()),
             Rule("tell", when=L("down").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE),

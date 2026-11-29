@@ -31,7 +31,7 @@ from haystack.tools import Tool, Toolset
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     Generator,
     GuardPolicy,
     Storage,
@@ -199,7 +199,7 @@ class TestOversightInTheRun:
         assert model.asked == []
 
     async def test_a_tool_taken_away_mid_run_is_gone_from_the_next_call(self):
-        sends = FnLens(
+        sends = fn_lens(
             name="sends", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=lambda t, v: "send" in t
         )
         name = policy(

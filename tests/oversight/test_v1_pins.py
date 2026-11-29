@@ -15,12 +15,8 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
     Block,
-    CheckLens,
-    EmptyRetrievalLens,
     Lens,
     L,
-    LanguageLens,
-    LengthLens,
     LensPack,
     Mask,
     Notify,
@@ -31,8 +27,6 @@ from django_ai_sdk.oversight import (
     Rule,
     RulePack,
     SecretsLens,
-    ToolErrorsLens,
-    Violation,
     build_policy,
     register_policy,
     register_judge,
@@ -47,7 +41,7 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall, Turn
 from tests.oversight.helpers import (
     ENFORCE,
     INJECTION,
-    FnLens,
+    fn_lens,
     LenientPolicy,
     agent_with,
     broken,
@@ -65,8 +59,10 @@ pytestmark = [
 ]
 
 
-def flag(name: str = "c", **attrs: Any) -> CheckLens:
-    return CheckLens(name=name, stages=[Stage.GATE], **attrs)
+def flag(name: str = "c", *, validators: list[Any], **attrs: Any) -> Lens:
+    # v1 CheckLens(validators=[...]): one lens with Judge.all_checks (decision 1).
+    judges = [Judge.all_checks(validators)]
+    return Lens(name=name, stages=[Stage.GATE], judges=judges, min_confidence=0, **attrs)
 
 
 def blocks(lens: str = "c") -> Rule:
@@ -84,13 +80,13 @@ async def lens_answer(lens: Any, context: TurnContext) -> Answer | None:
 
 
 def says(message: str):
-    def validator(text: str) -> None:
-        raise Violation(message)
+    def check(text: str, context: Any) -> Answer:
+        return Answer(value=True, rationale=message)
 
-    return validator
+    return check
 
 
-def fine(text: str) -> None:
+def fine(text: str, context: Any) -> None:
     return None
 
 
@@ -193,12 +189,12 @@ class TestRow05CheckAnswerers:
             tool_calls=[ToolCall(name="a", error=True), ToolCall(name="b")],
         )
         lenses = [
-            CheckLens(name="v", validators=[says("x")]),
-            FnLens(name="f", fn=yes),
-            LengthLens(max_chars=3),
-            LanguageLens(),
-            EmptyRetrievalLens(),
-            ToolErrorsLens(),
+            flag("v", validators=[says("x")]),
+            fn_lens(name="f", fn=yes),
+            Lens.length(max_chars=3),
+            Lens.language(),
+            Lens.empty_retrieval(),
+            Lens.tool_errors(),
         ]
         answerers = {lens.name: (await lens_answer(lens, context)).answerer for lens in lenses}
         assert answerers == dict.fromkeys(
@@ -216,7 +212,7 @@ class TestRow07LanguageAndToolErrorsAbstain:
     async def test_they_abstain_when_unsure_or_without_calls(self):
         name = policy(
             "pin-r7",
-            [LanguageLens(), ToolErrorsLens()],
+            [Lens.language(), Lens.tool_errors()],
             [
                 Rule("lost", when=L("language").missing, then=Notify(to=[]), mode=ENFORCE),
                 Rule("no_calls", when=L("tool_errors").missing, then=Notify(to=[]), mode=ENFORCE),
@@ -229,7 +225,7 @@ class TestRow07LanguageAndToolErrorsAbstain:
     async def test_a_half_sure_language_answer_is_final(self):
         name = policy(
             "pin-r7-half",
-            [LanguageLens()],
+            [Lens.language()],
             [Rule("mixed", when=L("language").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         result = await dry_run(name, question="Wat het een", answer="the het cat")
@@ -517,10 +513,10 @@ class TestRow26PresetDefaultNames:
                 PIILens,
                 SecretsLens,
                 RefusalLens,
-                LengthLens,
-                LanguageLens,
-                EmptyRetrievalLens,
-                ToolErrorsLens,
+                Lens.length,
+                Lens.language,
+                Lens.empty_retrieval,
+                Lens.tool_errors,
             )
         ]
         assert names == [

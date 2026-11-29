@@ -24,7 +24,7 @@ from django_ai_sdk.oversight.stream import HELD_OUTPUT, WITHHELD_OUTPUT
 from tests.factories.db import UserFactory
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     Storage,
     a_thread,
     call,
@@ -42,7 +42,7 @@ def held_policy(policy: str, withhold: bool) -> None:
     class Held(Policy):
         name = policy
         lenses = [
-            FnLens(
+            fn_lens(
                 name="withhold",
                 subject=Subject.ANSWER,
                 stages=[Stage.FINISH],
@@ -129,7 +129,7 @@ class TestAutoHoldsTheAnswer:
         class SlowFinish(Policy):
             name = "test-held-slow"
             lenses = [
-                FnLens(
+                fn_lens(
                     name="bad",
                     subject=Subject.ANSWER,
                     stages=[Stage.FINISH],

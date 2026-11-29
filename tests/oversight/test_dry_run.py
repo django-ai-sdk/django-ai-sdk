@@ -7,7 +7,7 @@ from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Outcome, Stage, Subject, ToolCall
 
-from tests.oversight.helpers import FnLens, broken, policy
+from tests.oversight.helpers import fn_lens, broken, policy
 
 
 @pytest.mark.django_db(transaction=True)
@@ -69,7 +69,7 @@ class TestDryRun:
     async def test_a_failed_reflect_lens_is_unknown_as_in_reflect(self):
         name = policy(
             "dry-failed-reflect",
-            [FnLens(name="grounded", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=broken)],
+            [fn_lens(name="grounded", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=broken)],
             [Rule("ungrounded", when=~L("grounded").is_true, then=Notify(to=[]), mode=Mode.ENFORCE)],
         )
         result = await dry_run(name, question="hello", answer="An answer.")

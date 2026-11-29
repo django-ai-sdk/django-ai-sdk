@@ -8,7 +8,6 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django_ai_sdk.oversight import (
     Judge,
-    CheckLens,
     Choice,
     Entities,
     Flag,
@@ -16,7 +15,6 @@ from django_ai_sdk.oversight import (
     L,
     PatternLens,
     Score,
-    Violation,
     register_judge,
 )
 from django_ai_sdk.oversight.judges.base import ask_judge
@@ -35,13 +33,9 @@ from django_ai_sdk.oversight.patterns import (
     register_pii_kind,
 )
 from django_ai_sdk.oversight.lenses import (
-    EmptyRetrievalLens,
-    LanguageLens,
-    LengthLens,
     PIILens,
     RefusalLens,
     SecretsLens,
-    ToolErrorsLens,
 )
 from django_ai_sdk.oversight.types import (
     Answer,
@@ -52,7 +46,7 @@ from django_ai_sdk.oversight.types import (
     TurnContext,
 )
 
-from tests.oversight.helpers import FnLens, turn_context
+from tests.oversight.helpers import fn_lens, turn_context
 
 
 async def answer(lens, turn: TurnContext) -> Answer | None:
@@ -353,17 +347,23 @@ class TestRegisterPIIKind:
 
 def even(text, context):
     if int(text) % 2:
-        raise Violation("Odd amounts are not allowed.")
+        return Answer(value=True, rationale="Odd amounts are not allowed.")
+    return False
 
 
 def short_answers_only(text, context):
     if len(context.output) > 5:
-        raise Violation("The answer is long.")
+        return Answer(value=True, rationale="The answer is long.")
+    return None
 
 
-class TestCheckLens:
-    async def test_a_violation_is_a_yes_with_its_message_as_the_reason(self):
-        lens = CheckLens(name="even", validators=[even])
+def checks(*names_or_functions) -> Lens:
+    return Lens(name="even", judges=[Judge.all_checks(list(names_or_functions))], min_confidence=0)
+
+
+class TestCodeChecks:
+    async def test_a_yes_carries_its_reason_and_answers_as_check(self):
+        lens = checks(even)
         odd = await answer(lens, turn_context("3"))
         assert (odd.value, odd.rationale, odd.answerer) == (
             True,
@@ -372,49 +372,67 @@ class TestCheckLens:
         )
         assert (await answer(lens, turn_context("4"))).value is False
 
-    async def test_a_validator_may_read_the_turn(self):
-        lens = CheckLens(name="short", subject=Subject.ANSWER, validators=[short_answers_only])
+    async def test_a_check_may_read_the_turn(self):
+        lens = Lens(name="short", subject=Subject.ANSWER, judges=[short_answers_only])
         assert (await answer(lens, turn_context(output="a long answer"))).value is True
         assert (await answer(lens, turn_context(output="ok"))).value is False
 
-    async def test_validators_by_name(self):
+    async def test_checks_by_name(self):
         register_judge("test_even")(even)
-        lens = CheckLens(name="even", validators=["test_even"])
+        lens = checks("test_even")
         assert (await answer(lens, turn_context("5"))).value is True
 
-    async def test_an_unknown_validator_errors_only_that_lens(self):
-        lens = CheckLens(name="x", validators=["nobody_registered_this"])
+    async def test_an_unknown_check_errors_only_that_lens(self):
+        lens = checks("nobody_registered_this")
         lens.validate()  # decision 11: E004 at check time, not a broken policy
         found = await answer(lens, turn_context("5"))
         assert (found.value, found.error) == (None, "ImproperlyConfigured")
 
-    def test_validators_answer_a_flag(self):
-        with pytest.raises(ImproperlyConfigured, match="validators answer a Flag"):
-            CheckLens(name="x", validators=[even], answer=Score()).validate()
-        FnLens(name="x", answer=Score(), fn=lambda text, context: 0.5).validate()
+    def test_all_checks_answer_a_flag(self):
+        with pytest.raises(ImproperlyConfigured, match="all_checks answers a Flag"):
+            Lens(name="x", judges=[Judge.all_checks([even])], answer=Score()).validate()
+        fn_lens(name="x", answer=Score(), fn=lambda text, context: 0.5).validate()
 
-    def test_a_check_lens_needs_validators_or_its_own_check(self):
-        with pytest.raises(ImproperlyConfigured, match="no `validators`"):
-            CheckLens(name="x").validate()
+    def test_all_checks_names_at_least_one_check(self):
+        with pytest.raises(ImproperlyConfigured, match="names no checks"):
+            Lens(name="x", judges=[Judge.all_checks([])]).validate()
+
+    async def test_every_check_runs_and_any_yes_is_the_answer(self):
+        def shouting(text, context):
+            return Answer(value=True, rationale="All caps.") if text.isupper() else None
+
+        def unsigned(text, context):
+            return Answer(value="thanks" not in text.lower(), rationale="No thanks.")
+
+        quiet = await answer(checks(shouting, unsigned), turn_context("Thanks"))
+        assert (quiet.value, quiet.rationale, quiet.answerer) == (False, "", "check")
+        loud = await answer(checks(shouting, unsigned), turn_context("LOUD"))
+        assert (loud.value, loud.rationale) == (True, "All caps.; No thanks.")
+
+    def test_a_check_preset_sets_its_own_judges(self):
+        with pytest.raises(ImproperlyConfigured, match="sets its own judges"):
+            Lens.length(max_chars=3, judges=["judge"])
+        with pytest.raises(ImproperlyConfigured, match="max_chars"):
+            Lens.length().validate()
 
     async def test_presets_answer_facts_about_the_turn(self):
-        long = await answer(LengthLens(max_chars=3), turn_context("four"))
+        long = await answer(Lens.length(max_chars=3), turn_context("four"))
         assert (long.value, long.rationale) == (True, "4 characters")
         mismatch = await answer(
-            LanguageLens(),
+            Lens.language(),
             turn_context(
                 "Wat is het adres van de winkel?", "The shop is on the main street and it is open."
             ),
         )
         assert mismatch.value is True
         looked = TurnContext(tool_calls=[ToolCall(name="search", result=None)])
-        assert (await answer(EmptyRetrievalLens(), looked)).value is True
-        assert EmptyRetrievalLens().applies(looked) and not EmptyRetrievalLens().applies(
+        assert (await answer(Lens.empty_retrieval(), looked)).value is True
+        assert Lens.empty_retrieval().applies(looked) and not Lens.empty_retrieval().applies(
             TurnContext()
         )
         calls = [ToolCall(name="a", error=True), ToolCall(name="b")]
-        assert (await answer(ToolErrorsLens(), TurnContext(tool_calls=calls))).value == 0.5
-        assert await answer(ToolErrorsLens(), TurnContext()) is None
+        assert (await answer(Lens.tool_errors(), TurnContext(tool_calls=calls))).value == 0.5
+        assert await answer(Lens.tool_errors(), TurnContext()) is None
 
 
 class TestFlag:
@@ -453,7 +471,7 @@ class TestOneLens:
 class TestAttributesBelongWhereTheyAreRead:
     def test_an_attribute_no_lens_of_its_kind_has(self):
         with pytest.raises(ImproperlyConfigured, match="judges"):
-            CheckLens(name="x", validators=[even], judges=["judge"])
+            lens_from_dict({"kind": "check", "name": "x", "validators": ["v"], "judges": ["j"]})
 
     def test_an_option_of_another_answer_type(self):
         with pytest.raises(TypeError, match="labels"):
@@ -497,7 +515,8 @@ class TestFromDict:
     async def test_a_check_lens_names_registered_validators(self):
         register_judge("test_even")(even)
         lens = lens_from_dict({"kind": "check", "name": "even", "validators": ["test_even"]})
-        assert isinstance(lens, CheckLens)
+        assert (await answer(lens, turn_context("3"))).rationale == "Odd amounts are not allowed."
+        assert lens.min_confidence == 0
         path = lens_from_dict({"kind": "check", "name": "x", "validators": ["os.system"]})
         found = await answer(path, turn_context("ls"))  # a name, never an import path
         assert (found.value, found.error) == (None, "ImproperlyConfigured")

@@ -419,7 +419,7 @@ A lens or rule declared on the policy replaces an inherited one of the same name
 A lens is declared by how it is answered, and the attributes it takes follow from that. An attribute that does not apply to its kind, or to its answer type, is an error when the policy is checked.
 
 ```python
-from django_ai_sdk.oversight import CheckLens, PatternLens, Subject, Violation, register_judge
+from django_ai_sdk.oversight import Answer, Lens, PatternLens, Subject, register_judge
 
 
 class OrderNumber(PatternLens):          # regexes and keywords find spans
@@ -428,19 +428,22 @@ class OrderNumber(PatternLens):          # regexes and keywords find spans
 
 
 @register_judge("even_amount")
-def even_amount(text, context):
+def even_amount(text, context):          # plain Python: a function judge
     if any(int(word) % 2 for word in text.split() if word.isdigit()):
-        raise Violation("Odd amounts are not allowed.")
+        return Answer(value=True, rationale="Odd amounts are not allowed.")
+    return False
 
 
-class EvenAmount(CheckLens):             # plain Python
-    name = "even_amount"
-    subject = Subject.ANSWER
-    validators = [even_amount]           # each raises Violation to say yes
+even_amounts = Lens(
+    name="even_amount",
+    subject=Subject.ANSWER,
+    judges=[even_amount],                # or Judge.all_checks([...]) to run several
+    min_confidence=0,
+)
 ```
 
 - A `PatternLens` answers `Entities`: which labels it found, with where (`spans`), so a `Mask` can mask them. `patterns` maps a label to regexes, `keywords` a label to whole words, `verify` a label to a check its matches must pass (a checksum). `L(name).is_true` means it found something. Built in: `PIILens` and `SecretsLens`.
-- A `CheckLens` answers with `check(text, context)`. By default that runs its `validators`, `fn(text)` or `fn(text, context)`, and answers a `Flag`: yes when one raises `Violation`, with its message as the reason. Override `check` to answer anything else, as `LengthLens`, `LanguageLens`, `EmptyRetrievalLens` and `ToolErrorsLens` do. `register_judge` names a validator, so a lens in JSON can use it.
+- A function `(text, context)` is a judge: `False` or `None` is no, `True`, a value or an `Answer` is the answer, and it answers as `check`. `Judge.all_checks([...])` runs several and says yes if any does, their reasons joined. `Lens.length`, `Lens.language`, `Lens.empty_retrieval` and `Lens.tool_errors` are built this way. `register_judge` names a function, so a lens in JSON can use it.
 - A `Lens` asks its `judges` ([below](#picking-the-judge)) and answers a `Flag` by default. Set `answer` to `Choice`, `Score` or `Entities` for another type. Only a judge lens has a `question`, `guidance` and `min_confidence`. Each answer option belongs to the type that reads it: `yes` and `no` to `Flag`, `labels`, `default` and `criteria` to `Choice`, `low`, `middle` and `high` to `Score`, `labels` and `per_source` to `Entities`. A lens's `subject` (what it reads) defaults to the question and its `stages` to where that subject is first there to judge: the question at `gate`, a tool call at `tool`, the answer and the sources at `finish`. Reflect reads all but tool calls. A lens at a stage that never reads its subject is refused (`ai_sdk.oversight.E001`).
 
 ### Start small

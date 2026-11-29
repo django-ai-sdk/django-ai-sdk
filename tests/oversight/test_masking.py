@@ -26,7 +26,7 @@ from django_ai_sdk.oversight.types import (
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     broken,
     closed_turn,
     found_without_spans,
@@ -70,7 +70,7 @@ class TestMasksThatCannotPoint:
 
     @pytest.mark.parametrize("fn", [found_without_spans, broken])
     async def test_masked_capture_keeps_only_the_shown_answer_it_could_not_mask(self, fn):
-        lens = FnLens(
+        lens = fn_lens(
             name="names", answer=Entities(), subject=Subject.ANSWER, stages=[Stage.FINISH], fn=fn
         )
         rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
@@ -121,7 +121,7 @@ class TestMasksThatChangeNothing:
 
         name = policy(
             f"fx-span-{span[0]}-{span[1]}",
-            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=lying)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=lying)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name, "mail a@b.nl please")
@@ -135,7 +135,7 @@ class TestMasksThatChangeNothing:
 
         name = policy(
             "fx-idle-mask",
-            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=masks_its_own_label)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=masks_its_own_label)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name, "[EMAIL] is here")

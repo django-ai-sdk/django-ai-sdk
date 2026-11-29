@@ -26,7 +26,7 @@ from django_ai_sdk.oversight.models import LensAnswer, Turn
 from django_ai_sdk.oversight.types import Answer, Stage, Subject
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     broken,
     fail_closed_mode,
     closed_turn,
@@ -60,7 +60,7 @@ class TestRecordingFailures:
     async def test_a_finish_that_broke_closed_is_recorded_blocked(self):
         name = policy(
             "fx-crash-finish",
-            [FnLens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes)],
+            [fn_lens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes)],
             [Rule("r", when=L("f").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         side = RuntimeError("bug")
@@ -111,7 +111,7 @@ class TestRecordingFailures:
 
         name = policy(
             "fx-mask-slow",
-            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=slow_pii)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=slow_pii)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name)
@@ -158,7 +158,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_recorded_when_open(self):
         name = policy(
             "fx-hist-open",
-            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         messages = [
@@ -175,7 +175,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_withheld_when_closed(self):
         name = policy(
             "fx-hist-closed",
-            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         with fail_closed_mode():

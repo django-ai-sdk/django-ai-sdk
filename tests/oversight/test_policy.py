@@ -833,11 +833,11 @@ class TestCapabilitiesBeforeV2:
     async def test_a_rule_that_is_off_never_matches_acts_or_records(self):
         from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
 
-        from tests.oversight.helpers import FnLens, closed_turn, policy, start, yes
+        from tests.oversight.helpers import fn_lens, closed_turn, policy, start, yes
 
         name = policy(
             "test-off-rule",
-            [FnLens(name="x", stages=[Stage.GATE], fn=yes)],
+            [fn_lens(name="x", stages=[Stage.GATE], fn=yes)],
             [
                 Rule(
                     "off",
@@ -872,12 +872,12 @@ class TestCapabilitiesBeforeV2:
         assert "test-cycle-ping -> test-cycle-pong -> test-cycle-ping" in str(raised.value)
 
     async def test_a_disabled_lens_is_never_asked_and_reads_as_missing(self):
-        from tests.oversight.helpers import FnLens, policy, start
+        from tests.oversight.helpers import fn_lens, policy, start
 
         asked, ask = asked_texts()
         name = policy(
             "test-disabled-lens",
-            [FnLens(name="x", stages=[Stage.GATE], fn=ask, enabled=False)],
+            [fn_lens(name="x", stages=[Stage.GATE], fn=ask, enabled=False)],
             [Rule("x_missing", when=L("x").missing, then=Block("missing"), mode=Mode.ENFORCE)],
         )
         gate = await (await start(name)).gate()
@@ -894,12 +894,12 @@ class TestCapabilitiesBeforeV2:
         from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
         from django_ai_sdk.oversight.reflection import run_reflection
 
-        from tests.oversight.helpers import FnLens, closed_turn, policy, start
+        from tests.oversight.helpers import fn_lens, closed_turn, policy, start
 
         asked, ask = asked_texts()
         name = policy(
             "test-sampled-out",
-            [FnLens(name="x", subject=Subject.ANSWER, stages=[Stage.REFLECT], sample=0, fn=ask)],
+            [fn_lens(name="x", subject=Subject.ANSWER, stages=[Stage.REFLECT], sample=0, fn=ask)],
             [Rule("x_missing", when=L("x").missing, then=Notify(severity="info", to=[]), mode=Mode.ENFORCE)],
         )
         guard = await start(name)

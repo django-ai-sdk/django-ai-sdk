@@ -66,12 +66,13 @@ class TestSaving:
         assert resolved is not None and resolved.origin == "authored"
 
     async def test_a_judge_lens_of_keywords_and_a_registered_check_run_too(self):
-        from django_ai_sdk.oversight import Violation, register_judge
+        from django_ai_sdk.oversight import Answer, register_judge
 
         @register_judge("test_no_iban_word")
         def no_iban_word(text, context):
             if "iban" in text.lower():
-                raise Violation("No account numbers here.")
+                return Answer(value=True, rationale="No account numbers here.")
+            return False
 
         lenses = [
             judged(

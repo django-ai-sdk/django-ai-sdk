@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 from django.core.checks import Error, Warning
@@ -15,8 +14,14 @@ from django_ai_sdk.oversight.conf import (
     deadline_ms,
     setting,
 )
-from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, build_judges, judge_defined
-from django_ai_sdk.oversight.lenses import CheckLens, Lens
+from django_ai_sdk.oversight.judges.base import (
+    Judge,
+    Unbuilt,
+    build_judges,
+    judge_defined,
+    judge_names,
+)
+from django_ai_sdk.oversight.lenses import Lens, changed_lens
 from django_ai_sdk.oversight.rules import Mask, Rule
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage, Subject
 
@@ -106,12 +111,7 @@ def _with_overrides(lens: Lens | type[Lens], overrides: Mapping[str, Any]) -> Le
         return lens(**overrides) if overrides else lens
     if not overrides:
         return copy.copy(lens)
-    declared = {
-        key: value
-        for key, value in vars(lens).items()
-        if not isinstance(getattr(type(lens), key, None), cached_property)
-    }
-    return type(lens)(**{**declared, **overrides})
+    return changed_lens(lens, overrides)
 
 
 def flatten[T: (Lens | type[Lens], Rule)](items: Iterable[T | Sequence[Any]]) -> list[T]:
@@ -262,15 +262,14 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
     dead: set[str] = set()
     optional: set[str] = set()
     for lens in resolved.lenses.values():
-        named = lens.validators if isinstance(lens, CheckLens) else lens.judges
         messages.extend(
             Error(
                 f"Lens {lens.name!r} in policy {name!r} names judge {judge!r}, which neither "
                 "register_judge nor AI_SDK_OVERSIGHT['JUDGES'] defines",
                 id=f"{PREFIX}.E004",
             )
-            for judge in named
-            if isinstance(judge, str) and not judge_defined(judge)
+            for judge in judge_names(lens.judges)
+            if not judge_defined(judge)
         )
         if not lens.judges:
             continue

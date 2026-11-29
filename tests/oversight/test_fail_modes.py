@@ -27,7 +27,7 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     broken,
     fail_closed_mode,
     closed_turn,
@@ -48,7 +48,7 @@ class TestClosedByDefault:
     async def test_a_failed_judge_blocks(self, answerer):
         name = policy(
             f"fc-{answerer.__name__}",
-            [FnLens(name="j", stages=[Stage.GATE], fn=answerer)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=answerer)],
             [
                 Rule(
                     "r",
@@ -95,7 +95,7 @@ class TestClosedByDefault:
     async def test_a_rule_that_only_alerts_is_not_raised_by_a_failure(self):
         name = policy(
             "fc-alert",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
             [Rule("r", when=L("j").is_true, then=Notify(severity="high", to=[]), mode=ENFORCE)],
         )
         assert not (await gate(name)).blocked
@@ -103,7 +103,7 @@ class TestClosedByDefault:
     async def test_a_typo_in_fail_mode_still_fails_closed(self):
         name = policy(
             "fc-typo",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "opne"}):
@@ -112,7 +112,7 @@ class TestClosedByDefault:
     async def test_a_child_policy_inherits_its_parents_fail_mode(self):
         parent = policy(
             "fc-parent",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
             fail_mode="open",
         )
@@ -173,7 +173,7 @@ class TestFailModeAtEachStage:
         assert checked.blocked and checked.message == str(TOOL_UNAVAILABLE_MESSAGE)
         tool_rule = policy(
             "fx-tool-restrict-failed",
-            [FnLens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
+            [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
             [
                 Rule(
                     "r",
@@ -293,7 +293,7 @@ class TestFailModeAtEachStage:
             "fx-cross",
             [
                 gate_flag(broken),
-                FnLens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes),
+                fn_lens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes),
             ],
             [Rule("r", when=L("g").is_true & L("f").is_true, then=Block("no"), mode=ENFORCE)],
         )
@@ -308,7 +308,7 @@ class TestFailModeAtEachStage:
         name = policy(
             "fx-tool-mask",
             [
-                FnLens(
+                fn_lens(
                     name="t",
                     answer=Entities(),
                     subject=Subject.TOOL_CALL,
@@ -325,7 +325,7 @@ class TestFailModeAtEachStage:
     async def test_a_tool_lens_failure_follows_the_fail_mode(self, answerer):
         name = policy(
             f"fx-tool-block-{answerer.__name__}",
-            [FnLens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=answerer)],
+            [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=answerer)],
             [Rule("r", when=L("t").is_true, then=Block("no"), mode=ENFORCE)],
         )
         call = ToolCall(id="1", name="x", arguments={})
@@ -496,7 +496,7 @@ def notifying_policy(name: str) -> str:
         name,
         [
             gate_flag(yes),
-            FnLens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=yes),
+            fn_lens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=yes),
         ],
         [
             Rule(

@@ -18,6 +18,7 @@ from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
     Answer,
     L,
+    Lens,
     Mode,
     Notify,
     Policy,
@@ -35,7 +36,7 @@ from django_tasks.backends.base import BaseTaskBackend
 from haystack.components.generators.chat import MockChatGenerator
 
 from tests.oversight.helpers import (
-    FnLens,
+    fn_lens,
     Storage,
     agent_with,
     chat,
@@ -47,25 +48,25 @@ from tests.oversight.helpers import (
 ENFORCE = Mode.ENFORCE
 
 
-def slow_finish(seconds: float = 0.5) -> FnLens:
+def slow_finish(seconds: float = 0.5) -> Lens:
     async def slow(text: str, context: Any) -> bool:
         await asyncio.sleep(seconds)
         return False
 
-    return FnLens(name="slow", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=slow)
+    return fn_lens(name="slow", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=slow)
 
 
 @register_policy
 class DurablePolicy(Policy):
     name = "test-durable"
     lenses = [
-        FnLens(
+        fn_lens(
             name="asked",
             stages=[Stage.GATE],
             fn=lambda text, context: Answer(value="refund" in context.input, rationale="it asks for one"),
         ),
-        FnLens(name="banned", stages=[Stage.GATE], fn=lambda text, context: "forbidden" in context.input),
-        FnLens(
+        fn_lens(name="banned", stages=[Stage.GATE], fn=lambda text, context: "forbidden" in context.input),
+        fn_lens(
             name="long",
             subject=Subject.ANSWER,
             stages=[Stage.FINISH],
@@ -113,7 +114,7 @@ async def age(turn_id: Any, minutes: int) -> None:
 class ReflectingPolicy(Policy):
     name = "test-durable-reflect"
     lenses = [
-        FnLens(
+        fn_lens(
             name="later",
             subject=Subject.ANSWER,
             stages=[Stage.REFLECT],
@@ -571,7 +572,7 @@ class TestStableEventIds:
         class Noisy(Policy):
             name = "test-durable-noisy"
             lenses = [
-                FnLens(name="always", stages=[Stage.GATE], fn=lambda text, context: True)
+                fn_lens(name="always", stages=[Stage.GATE], fn=lambda text, context: True)
             ]
             rules = [
                 Rule("tell", when=L("always").is_true, then=Notify(), mode=ENFORCE)
