@@ -282,21 +282,11 @@ class Lens:
 
         A table is a dict {label: [regex]} or a list, whose hits take the lens name.
         """
-        finder = PatternJudge(
-            patterns,
-            keywords=keywords,
-            verify=verify,
-            not_after=not_after,
-            flags=flags,
-            miss_confidence=1.0,
-        )
-        return _preset_lens(
+        return _pattern_lens(
             "pattern",
             {"patterns": patterns, "keywords": keywords, "verify": verify}
             | {"not_after": not_after, "flags": flags},
             {"name": name, "answer": answer or Entities(), **fields},
-            judges=[finder],
-            min_confidence=0,
         )
 
     @staticmethod
@@ -320,22 +310,11 @@ class Lens:
         and only this lens sees them.
         """
         kinds = list(kinds or DEFAULT_PII_KINDS)
-        finder = PatternJudge(
-            patterns,
-            keywords=keywords,
-            kinds=kinds,
-            verify=verify,
-            not_after=not_after,
-            flags=flags,
-            miss_confidence=1.0,
-        )
-        return _preset_lens(
+        return _pattern_lens(
             "pii",
             {"kinds": kinds, "patterns": patterns, "keywords": keywords, "verify": verify}
             | {"not_after": not_after, "flags": flags},
             {"name": name, "answer": answer or Entities(), **fields},
-            judges=[finder],
-            min_confidence=0,
         )
 
     @staticmethod
@@ -349,13 +328,10 @@ class Lens:
         **fields: Any,
     ) -> Lens:
         """Keys, tokens and passwords, by SECRET_PATTERNS unless `patterns` replaces it."""
-        finder = PatternJudge(patterns, keywords=keywords, flags=flags, miss_confidence=1.0)
-        return _preset_lens(
+        return _pattern_lens(
             "secrets",
             {"patterns": patterns, "keywords": keywords, "flags": flags},
             {"name": name, "answer": answer or Entities(), **fields},
-            judges=[finder],
-            min_confidence=0,
         )
 
     @staticmethod
@@ -504,16 +480,13 @@ class Lens:
             if not isinstance(spec, Maybe) or judge_defined(spec.alias)
         ]
 
-    def steps(self) -> list[Any]:
-        return self.usable_judges()
-
     def is_final(self, answer: Answer) -> bool:
         return answer.ok and answer.confidence >= self.min_confidence
 
     def reports_kinds(self, answer: Answer) -> bool:
         return any(
             isinstance(step, PatternJudge) and step.display_name == answer.answerer
-            for step in self.steps()
+            for step in self.usable_judges()
         )
 
     def answer_title(self) -> str:
@@ -563,6 +536,12 @@ def _preset_lens(
         raise ImproperlyConfigured(f"Lens.{preset}() sets its own {', '.join(taken)}")
     lens_class = lens_class or Lens
     return lens_class(**owned, **fields, _preset=(preset, {**args, **fields}))
+
+
+def _pattern_lens(preset: str, args: dict[str, Any], fields: dict[str, Any]) -> Lens:
+    """A pattern constructor's lens: one always-sure PatternJudge built from `args`."""
+    finder = PatternJudge(**args, miss_confidence=1.0)
+    return _preset_lens(preset, args, fields, judges=[finder], min_confidence=0)
 
 
 def changed_lens(lens: Lens, changes: Mapping[str, Any]) -> Lens:
@@ -677,7 +656,8 @@ class _ToolErrorsCheck(Judge):
         return Answer(value=failed / len(context.tool_calls), rationale=f"{failed} failed")
 
 
-PRESETS: dict[str, Callable[..., Lens]] = {
+CONSTRUCTORS: dict[str, Callable[..., Lens]] = {
+    "pattern": Lens.pattern,
     "pii": Lens.pii,
     "secrets": Lens.secrets,
     "refusal": Lens.refusal,
@@ -686,4 +666,3 @@ PRESETS: dict[str, Callable[..., Lens]] = {
     "empty_retrieval": Lens.empty_retrieval,
     "tool_errors": Lens.tool_errors,
 }
-CONSTRUCTORS: dict[str, Callable[..., Lens]] = {"pattern": Lens.pattern, **PRESETS}

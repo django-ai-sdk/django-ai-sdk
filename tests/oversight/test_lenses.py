@@ -45,7 +45,7 @@ from tests.oversight.helpers import fn_lens, pack_lens, turn_context
 
 
 async def answer(lens, turn: TurnContext) -> Answer | None:
-    [step] = lens.steps()
+    [step] = lens.usable_judges()
     return await ask_judge(step, lens, turn)
 
 

@@ -259,7 +259,7 @@ class TestWhatJudgesSayIsKeptLikeTheTurn:
         from tests.oversight.helpers import fn_lens
 
         lens = fn_lens(name="s", answer=Score(), fn=lambda text, v: f"call {IBAN}")
-        [step] = lens.steps()
+        [step] = lens.usable_judges()
         answer = await ask_judge(step, lens, TurnContext(input="x"))
         assert answer.error.startswith("unparsable")
         assert IBAN not in answer.error

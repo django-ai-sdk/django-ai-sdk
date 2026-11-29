@@ -107,7 +107,7 @@ async def answer_lens(
     ):
         return None
     if judges is None:
-        judges = build_judges(lens.steps())
+        judges = build_judges(lens.usable_judges())
     if not judges:
         return None
     answer = await _first_sure(judges, lens, context, progress if progress is not None else [])

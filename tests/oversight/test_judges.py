@@ -1152,7 +1152,7 @@ class TestJudgeChain:
 
     async def test_a_cancellation_from_outside_still_cancels(self):
         lens = gate_flag(slow_yes)
-        task = asyncio.ensure_future(ask_judge(lens.steps()[0], lens, TurnContext()))
+        task = asyncio.ensure_future(ask_judge(lens.usable_judges()[0], lens, TurnContext()))
         await asyncio.sleep(0.05)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):

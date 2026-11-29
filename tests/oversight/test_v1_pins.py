@@ -71,7 +71,7 @@ async def matches(guard: Any) -> dict[str, RuleMatch]:
 
 
 async def lens_answer(lens: Any, context: TurnContext) -> Answer | None:
-    [step] = lens.steps()
+    [step] = lens.usable_judges()
     return await ask_judge(step, lens, context)
 
 

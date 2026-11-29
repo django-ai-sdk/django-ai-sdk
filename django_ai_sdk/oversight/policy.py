@@ -163,9 +163,9 @@ class ResolvedPolicy:
     def judges_for(self, lens: Lens) -> list[Judge | Unbuilt]:
         """The lens's judges, built on first ask and kept for this resolved policy."""
         if self.lenses.get(lens.name) is not lens:
-            return build_judges(lens.steps())
+            return build_judges(lens.usable_judges())
         if lens.name not in self.judges:
-            self.judges[lens.name] = build_judges(lens.steps())
+            self.judges[lens.name] = build_judges(lens.usable_judges())
         return self.judges[lens.name]
 
     def changes_answer_at_finish(self) -> list[str]:
