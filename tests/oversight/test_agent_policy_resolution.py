@@ -239,3 +239,22 @@ class TestRuntimeAgents:
         with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-guard"}):
             async with open_turn(RuntimeAgent(row), channel="chat", input="x") as opened:
                 assert opened.guard is not None and opened.guard.active
+
+
+@pytest.mark.usefixtures("no_reflect_queue")
+class TestDeclaredPolicy:
+    def _agent(self, oversight: Any) -> Agent:
+        cls = type("Declares", (Agent,), {"_skip_auto_register": True, "oversight": oversight})
+        return cls()
+
+    async def test_it_names_the_policy_the_agent_declares(self):
+        from django_ai_sdk.oversight.agents import declared_policy
+
+        assert await declared_policy(self._agent(RunPolicy)) == "test-run"
+
+    async def test_none_falls_back_to_the_default_policy_and_false_to_none(self):
+        from django_ai_sdk.oversight.agents import declared_policy
+
+        with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-guard"}):
+            assert await declared_policy(self._agent(None)) == "test-guard"
+            assert await declared_policy(self._agent(False)) == ""

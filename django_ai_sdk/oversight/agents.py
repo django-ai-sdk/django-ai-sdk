@@ -96,6 +96,13 @@ async def choose_turn_policy(turn: TurnRequest) -> ChosenPolicy:
     return turn.chosen_policy
 
 
+async def declared_policy(agent: Any, *, channel: str | None = None, user: Any = None) -> str:
+    """The name of the policy the agent declares for a turn: none when it turns oversight off,
+    DEFAULT_POLICY when it leaves the choice. Raises TypeError for a value that is no policy.
+    """
+    return policy_name(await declared_oversight(agent, channel=channel, user=user))
+
+
 async def declared_oversight(agent: Any, *, channel: str | None, user: Any) -> object:
     """What the agent's get_oversight() returns, or its `oversight` attribute without one."""
     # get_oversight() may look up an authored policy, which a loader registers.
