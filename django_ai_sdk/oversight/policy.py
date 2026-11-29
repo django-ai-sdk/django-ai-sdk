@@ -77,7 +77,7 @@ def _own_part[T: (Lens, Rule)](cls: type[Policy], kind: str, parts: Sequence[T],
     return by_name[name]
 
 
-MASKABLE = frozenset({"input", "output", "exchange"})
+MASKABLE = frozenset({Subject.QUESTION, Subject.ANSWER, Subject.EXCHANGE})
 
 
 def validate_policy(cls: type[Policy]) -> None:

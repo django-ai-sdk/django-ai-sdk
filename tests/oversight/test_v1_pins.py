@@ -318,7 +318,7 @@ class TestRow12OmittedJsonRuleMode:
             "pin-r12",
             {
                 "lenses": [
-                    {"kind": "pattern", "name": "w", "stages": ["gate"], "keywords": ["xylophone"]}
+                    {"preset": "pattern", "name": "w", "stages": ["gate"], "keywords": ["xylophone"]}
                 ],
                 "rules": [
                     {"name": "r", "when": {"lens": "w", "op": "is_true"}, "then": [{"kind": "block"}]}

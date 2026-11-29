@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 
 
 class Subject(StrEnum):
-    QUESTION = "input"
-    ANSWER = "output"
+    QUESTION = "question"
+    ANSWER = "answer"
     EXCHANGE = "exchange"
     SOURCES = "sources"
     TOOL_CALL = "tool_call"

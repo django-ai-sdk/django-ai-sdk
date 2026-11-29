@@ -10,7 +10,8 @@ from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.agents import attribute_policy
 from django_ai_sdk.oversight.authoring.apps import authoring_setting
 from django_ai_sdk.oversight.authoring.definitions import (
-    INLINE_ARGS,
+    INLINE_JUDGES,
+    PRESET_ARGS,
     DefinitionError,
     check_definition,
     is_authored,
@@ -25,8 +26,8 @@ from django_ai_sdk.oversight.authoring.schemas import (
     TryOut,
 )
 from django_ai_sdk.oversight.conf import setting as oversight_setting
-from django_ai_sdk.oversight.judges.base import Judge, alias_table, registered_judges
-from django_ai_sdk.oversight.lenses import ANSWER_TYPES, LENS_KINDS
+from django_ai_sdk.oversight.judges.base import alias_table, registered_judges
+from django_ai_sdk.oversight.lenses import answer_options
 from django_ai_sdk.oversight.permissions import OversightAccess, reader_id
 from django_ai_sdk.oversight.registry import find_policy_class, get_policies, run_policy_loaders
 from django_ai_sdk.oversight.rules import ACTION_KINDS, META_OPS, OPS
@@ -49,19 +50,16 @@ class AuthoringService(OversightAccess):
     async def catalog(cls, *, user: UserType) -> CatalogOut:
         await cls.has_perms(user, VIEW)
         await run_policy_loaders()
-        registered = registered_judges()
-        functions = {name for name, judge in registered.items() if not isinstance(judge, Judge)}
         return CatalogOut(
-            lens_kinds=sorted(LENS_KINDS),
-            answers=sorted(ANSWER_TYPES),
+            presets={name: sorted(args) for name, args in sorted(PRESET_ARGS.items())},
+            answers=dict(sorted(answer_options().items())),
+            judges=sorted({*alias_table(), *registered_judges()}),
+            judge_kinds={kind: sorted(args) for kind, args in sorted(INLINE_JUDGES.items())},
             actions=sorted(ACTION_KINDS),
             modes=[str(m) for m in Mode],
             operators=sorted({*OPS, *META_OPS}),
             stages=[str(s) for s in Stage],
             subjects=[str(s) for s in Subject],
-            aliases=sorted({*alias_table(), *registered} - functions),
-            inline={name: sorted(args) for name, args in sorted(INLINE_ARGS.items())},
-            validators=sorted(functions),
             policies=[
                 {"name": name, "label": policy.label or name, "origin": policy.origin}
                 for name, policy in sorted(get_policies().items())
@@ -149,7 +147,7 @@ class AuthoringService(OversightAccess):
         except DefinitionError as exc:
             raise UserError(f"This policy does not check: {exc}") from None
         result = await dry_run(
-            resolved, question=run.input, answer=run.output, tool_calls=run.tool_calls, user=user
+            resolved, question=run.question, answer=run.answer, tool_calls=run.tool_calls, user=user
         )
         return TryOut(
             outcome=str(result.outcome),

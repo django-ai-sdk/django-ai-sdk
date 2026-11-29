@@ -42,7 +42,7 @@ def refunds(**changes: Any) -> dict[str, Any]:
         "label": "Refunds",
         "extends": ["au-base"],
         "lenses": [
-            {"kind": "pattern", "name": "refund", "stages": ["gate"], "keywords": ["refund"]}
+            {"preset": "pattern", "name": "refund", "stages": ["gate"], "keywords": ["refund"]}
         ],
         "rules": [
             {

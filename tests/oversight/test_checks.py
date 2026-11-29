@@ -102,6 +102,7 @@ class TestSettingsSchema:
         assert keys(JUDGES={"judge": {"model": "m"}}) == (
             "AI_SDK_OVERSIGHT['JUDGES'] must be a dict by judge name of"
             " {\"kind\": ..., **kwargs} with a kind of 'pattern', 'llm', 'local', 'typesafe',"
+            " 'all_checks',"
             ' or {"class": "dotted.Path", **kwargs} for a Judge subclass of your own,'
             ' such as {"judge": {"kind": "llm", "model": "gpt-4.1"}};'
             " register a Judge instance or a function with register_judge."

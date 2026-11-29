@@ -497,7 +497,7 @@ class TestActionText:
         from django_ai_sdk.oversight.authoring.definitions import build_policy_class
 
         when = {"lens": "w", "op": "is_true"}
-        lens = {"kind": "pattern", "name": "w", "stages": ["gate"], "keywords": ["x"]}
+        lens = {"preset": "pattern", "name": "w", "stages": ["gate"], "keywords": ["x"]}
         old_rule = {"name": "r", "when": when, "then": [{"kind": "block"}], "message": "No."}
         alert = {"name": "r", "when": when, "then": [{"kind": "alert", "severity": "high"}]}
         for rule, problem in ((old_rule, "message"), (alert, "alert")):

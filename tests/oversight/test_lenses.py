@@ -23,6 +23,7 @@ from django_ai_sdk.oversight.patterns import (
     PII_NOT_AFTER,
     PII_PATTERNS,
     PII_VERIFY,
+    PatternJudge,
     finds_personal_or_secret,
     iban_ok,
     luhn_ok,
@@ -330,7 +331,7 @@ class TestRegisterPIIKind:
 
     def test_a_stored_definition_may_name_it(self):
         lens = lens_from_dict(
-            {"kind": "pattern", "preset": "pii", "name": "p", "kinds": ["member_id"]}
+            {"preset": "pii", "name": "p", "kinds": ["member_id"]}
         )
         assert lens.judges[0].labels() == ["member_id"]
 
@@ -480,7 +481,7 @@ class TestOneLens:
 class TestAttributesBelongWhereTheyAreRead:
     def test_an_attribute_no_lens_of_its_kind_has(self):
         with pytest.raises(ImproperlyConfigured, match="judges"):
-            lens_from_dict({"kind": "check", "name": "x", "validators": ["v"], "judges": ["j"]})
+            lens_from_dict({"preset": "length", "max_chars": 3, "judges": ["j"]})
 
     def test_an_option_of_another_answer_type(self):
         with pytest.raises(TypeError, match="labels"):
@@ -488,7 +489,11 @@ class TestAttributesBelongWhereTheyAreRead:
         with pytest.raises(TypeError, match="labels"):
             Lens(name="f", judges=["judge"], labels=["a"])  # ty: ignore[unknown-argument]
         with pytest.raises(ValueError, match="labels"):
-            lens_from_dict({"kind": "judge", "name": "f", "judges": ["j"], "labels": ["a"]})
+            lens_from_dict(
+                {"name": "f", "judges": ["j"], "answer": {"type": "flag", "labels": ["a"]}}
+            )
+        with pytest.raises(TypeError, match="labels"):
+            lens_from_dict({"name": "f", "judges": ["j"], "labels": ["a"]})
 
     def test_options_left_out_take_the_answer_types_defaults(self):
         flag = Lens(name="f", judges=["judge"])
@@ -518,57 +523,70 @@ class TestAttributesBelongWhereTheyAreRead:
 
 class TestFromDict:
     def test_a_pattern_lens(self):
-        lens = lens_from_dict({"kind": "pattern", "name": "x", "keywords": ["acme"]})
+        lens = lens_from_dict({"preset": "pattern", "name": "x", "keywords": ["acme"]})
         assert (lens.answer, lens.min_confidence) == (Entities(), 0)
 
-    async def test_a_check_lens_names_registered_validators(self):
+    async def test_a_check_lens_names_registered_functions(self):
         register_judge("test_even")(even)
-        lens = lens_from_dict({"kind": "check", "name": "even", "validators": ["test_even"]})
+        checks = {"kind": "all_checks", "checks": ["test_even"]}
+        lens = lens_from_dict({"name": "even", "judges": [checks], "min_confidence": 0})
         assert (await answer(lens, turn_context("3"))).rationale == "Odd amounts are not allowed."
         assert lens.min_confidence == 0
-        path = lens_from_dict({"kind": "check", "name": "x", "validators": ["os.system"]})
+        named = lens_from_dict({"name": "even", "judges": ["test_even"], "min_confidence": 0})
+        assert (await answer(named, turn_context("3"))).rationale == "Odd amounts are not allowed."
+        not_a_path = {"kind": "all_checks", "checks": ["os.system"]}
+        path = lens_from_dict({"name": "x", "judges": [not_a_path], "min_confidence": 0})
         found = await answer(path, turn_context("ls"))  # a name, never an import path
         assert (found.value, found.error) == (None, "ImproperlyConfigured")
 
     def test_a_judge_lens_with_its_answer(self):
         lens = lens_from_dict(
             {
-                "kind": "judge",
                 "name": "topic",
-                "answer": "choice",
-                "labels": ["hr", "other"],
-                "judges": [{"alias": "judge", "optional": True}],
+                "answer": {"type": "choice", "labels": ["hr", "other"]},
+                "judges": [{"maybe": "judge"}],
                 "stages": ["reflect"],
             }
         )
         assert isinstance(lens, Lens) and lens.answer == Choice(labels=["hr", "other"])
         assert lens.stages == (Stage.REFLECT,)
 
-    def test_flat_json_options_keep_the_presets_own(self):
-        lens = lens_from_dict({"preset": "refusal", "no": "Answers."})
+    def test_an_answer_object_keeps_the_presets_own_options(self):
+        lens = lens_from_dict({"preset": "refusal", "answer": {"type": "flag", "no": "Answers."}})
         assert lens.answer == Flag(yes=Lens.refusal().answer.yes, no="Answers.")
         assert Lens.refusal().answer.no == "Answers, even partly."
-        score = lens_from_dict({"preset": "refusal", "answer": "score", "high": "fully"})
+        score = lens_from_dict({"preset": "refusal", "answer": {"type": "score", "high": "fully"}})
         assert score.answer == Score(high="fully")
 
-    def test_an_optional_alias_has_one_json_form(self):
-        lens = lens_from_dict(
-            {"kind": "judge", "name": "t", "judges": [{"alias": "judge", "optional": True}]}
-        )
+    def test_an_optional_judge_has_one_json_form(self):
+        lens = lens_from_dict({"name": "t", "judges": [{"maybe": "judge"}]})
         assert lens.judges == [Judge.maybe("judge")]
-        with pytest.raises(ImproperlyConfigured, match="optional alias"):
-            lens_from_dict(
-                {"kind": "judge", "name": "t", "judges": [{"alias": "judge", "optional": False}]}
-            )
+        with pytest.raises(ImproperlyConfigured, match="an optional judge is"):
+            lens_from_dict({"name": "t", "judges": [{"maybe": "judge", "optional": False}]})
+
+    def test_an_inline_judge_is_its_kind_and_keywords(self):
+        lens = lens_from_dict({"name": "t", "judges": [{"kind": "pattern", "keywords": ["x"]}]})
+        assert isinstance(lens.judges[0], PatternJudge)
 
     def test_a_preset(self):
-        lens = lens_from_dict({"kind": "pattern", "preset": "pii", "name": "p", "kinds": ["iban"]})
+        lens = lens_from_dict({"preset": "pii", "name": "p", "kinds": ["iban"]})
         assert lens.judges[0].kinds == ["iban"]
-        with pytest.raises(ImproperlyConfigured, match="not a check one"):
-            lens_from_dict({"kind": "check", "preset": "pii", "name": "p"})
+        with pytest.raises(TypeError, match="kind"):
+            lens_from_dict({"kind": "pattern", "preset": "pii", "name": "p"})
 
-    def test_an_unknown_kind_or_answer(self):
-        with pytest.raises(ImproperlyConfigured, match="lens kind"):
-            lens_from_dict({"kind": "flag", "name": "x"})
-        with pytest.raises(ImproperlyConfigured, match="Unknown answer"):
-            lens_from_dict({"kind": "judge", "name": "x", "answer": "maybe", "judges": ["j"]})
+    def test_an_unknown_kind_preset_or_answer(self):
+        with pytest.raises(TypeError, match="kind"):
+            lens_from_dict({"kind": "judge", "name": "x", "judges": ["j"]})
+        with pytest.raises(ImproperlyConfigured, match="Unknown lens preset"):
+            lens_from_dict({"preset": "flag", "name": "x"})
+        with pytest.raises(ImproperlyConfigured, match="Unknown answer type"):
+            lens_from_dict({"name": "x", "answer": {"type": "maybe"}, "judges": ["j"]})
+        with pytest.raises(ImproperlyConfigured, match="the answer is an object"):
+            lens_from_dict({"name": "x", "answer": "choice", "judges": ["j"]})
+
+    def test_subject_values_are_question_and_answer(self):
+        lens = lens_from_dict({"name": "x", "judges": ["j"], "subject": "answer"})
+        assert lens.subject is Subject.ANSWER and lens.describe()["subject"] == "answer"
+        assert [str(s) for s in (Subject.QUESTION, Subject.ANSWER)] == ["question", "answer"]
+        with pytest.raises(ValueError, match="output"):
+            lens_from_dict({"name": "x", "judges": ["j"], "subject": "output"})

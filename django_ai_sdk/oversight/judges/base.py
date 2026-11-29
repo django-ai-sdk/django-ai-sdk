@@ -237,7 +237,7 @@ def build_judges(specs: list[Any]) -> list[Judge | Unbuilt]:
 
 
 async def ask_judge(
-    judge: Judge | Unbuilt | str | dict[str, Any], lens: Lens, context: TurnContext
+    judge: Judge | Unbuilt | str | Callable[..., Any], lens: Lens, context: TurnContext
 ) -> Answer | None:
     """Any failure comes back as an Answer with `error`. Cancellation from outside re-raises."""
     started = time.perf_counter()
@@ -316,24 +316,11 @@ class Maybe:
     alias: str
 
 
-def judge_from_json(spec: Any) -> Any:
-    if not (isinstance(spec, dict) and "alias" in spec):
-        return spec
-    alias = spec["alias"]
-    if set(spec) != {"alias", "optional"} or spec["optional"] is not True or not alias:
-        raise ImproperlyConfigured(
-            f'Judge {spec!r}: an optional alias is {{"alias": "name", "optional": true}}'
-        )
-    return Maybe(str(alias))
-
-
 def judge_label(spec: Any) -> str:
     if isinstance(spec, Judge):
         return spec.display_name
     if isinstance(spec, Unbuilt):
         return spec.label
-    if isinstance(spec, dict):
-        return str(spec.get("name") or spec.get("class") or spec.get("kind") or "judge")
     if is_function_judge(spec):
         return FunctionJudge.name
     return str(spec)
@@ -515,16 +502,14 @@ def registered_judges() -> dict[str, Judge | Callable[..., Any]]:
     return {name: found for name, (found, _) in _registered.items()}
 
 
-def build_judge(spec: Judge | str | dict[str, Any] | Callable[..., Any]) -> Judge:
+def build_judge(spec: Judge | str | Callable[..., Any]) -> Judge:
     if isinstance(spec, Judge):
         return spec
     if isinstance(spec, str):
         return _build_named(spec)
-    if isinstance(spec, dict):
-        return build_judge_config(spec)
     if is_function_judge(spec):
         return FunctionJudge(spec)
-    raise ImproperlyConfigured(f"{spec!r} is not a judge, a function, a judge name or a config")
+    raise ImproperlyConfigured(f"{spec!r} is not a judge, a function or a judge name")
 
 
 def alias_table() -> dict[str, Any]:
@@ -563,7 +548,12 @@ def build_judge_setting(name: str) -> Judge:
             f"AI_SDK_OVERSIGHT['JUDGES'][{name!r}] is a {type(config).__name__}, not a dict; "
             "register a Judge instance with register_judge"
         )
-    judge = build_judge_config(config)
+    if not is_judge_config(config):
+        raise ImproperlyConfigured(
+            f"AI_SDK_OVERSIGHT['JUDGES'][{name!r}] is not {JUDGE_CONFIG_FORMS}"
+        )
+    judge = judge_from_dict(config)
+    assert isinstance(judge, Judge)
     if not config.get("name"):
         judge.name = name
     return judge
@@ -574,6 +564,7 @@ JUDGE_KINDS: dict[str, Callable[..., Judge]] = {
     "llm": Judge.llm,
     "local": Judge.local,
     "typesafe": Judge.typesafe,
+    "all_checks": Judge.all_checks,
 }
 JUDGE_CONFIG_FORMS = (
     f'{{"kind": ..., **kwargs}} with a kind of {", ".join(map(repr, JUDGE_KINDS))}, '
@@ -586,22 +577,33 @@ def is_judge_config(config: Any) -> bool:
     return isinstance(config, dict) and ("kind" in config) != ("class" in config)
 
 
-def build_judge_config(config: dict[str, Any]) -> Judge:
-    """Build `{"kind": ..., **kwargs}` with its named constructor, or `{"class": dotted path}`."""
-    if not is_judge_config(config):
-        raise ImproperlyConfigured(f"Judge config {config!r} is not {JUDGE_CONFIG_FORMS}")
-    kwargs = dict(config)
+def judge_from_dict(spec: Any) -> Judge | Maybe | str:
+    """Read one judge of JSON or settings: a judge name, `{"maybe": name}`,
+    `{"kind": constructor, **kwargs}`, or `{"class": "dotted.Path", **kwargs}`.
+    """
+    if isinstance(spec, str):
+        return spec
+    if isinstance(spec, dict) and "maybe" in spec:
+        name = spec["maybe"]
+        if set(spec) != {"maybe"} or not isinstance(name, str) or not name:
+            raise ImproperlyConfigured(f'Judge {spec!r}: an optional judge is {{"maybe": "name"}}')
+        return Maybe(name)
+    if not is_judge_config(spec):
+        raise ImproperlyConfigured(
+            f'Judge {spec!r} is not a judge name, {{"maybe": "name"}}, or {JUDGE_CONFIG_FORMS}'
+        )
+    kwargs = dict(spec)
     if "class" in kwargs:
         path = kwargs["class"]
         if not (isinstance(path, str) and "." in path):
             raise ImproperlyConfigured(
-                f'Judge config {config!r}: "class" is a dotted path to a Judge subclass of your '
+                f'Judge config {spec!r}: "class" is a dotted path to a Judge subclass of your '
                 f'own; build a built-in judge with {{"kind": ...}}, one of {", ".join(JUDGE_KINDS)}'
             )
         return build_configured(kwargs, Judge, JUDGES_PACKAGE)
     kind = kwargs.pop("kind")
     if kind not in JUDGE_KINDS:
         raise ImproperlyConfigured(
-            f"Judge config {config!r}: unknown kind {kind!r}; one of {', '.join(JUDGE_KINDS)}"
+            f"Judge config {spec!r}: unknown kind {kind!r}; one of {', '.join(JUDGE_KINDS)}"
         )
     return JUDGE_KINDS[kind](**kwargs)

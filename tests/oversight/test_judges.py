@@ -29,9 +29,11 @@ from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 from django_ai_sdk.oversight.judges.base import (
     NO_VERDICT,
     TOO_LONG,
+    AllChecks,
     Judge,
     ask_judge,
     build_judge,
+    judge_from_dict,
     sampled,
 )
 from django_ai_sdk.oversight.judges.llm import parse_json_reply, render_turn
@@ -418,7 +420,7 @@ class TestAliases:
 
 class TestJudgeConfigs:
     def test_a_kind_calls_its_constructor_with_the_other_keys(self):
-        judge = build_judge({"kind": "local", "positive": "INJECTION", "text_chars": 99})
+        judge = judge_from_dict({"kind": "local", "positive": "INJECTION", "text_chars": 99})
         assert (type(judge).__name__, judge.positive, judge.TEXT_CHARS) == ("LocalClassifier", "INJECTION", 99)
 
     @pytest.mark.parametrize(
@@ -433,10 +435,26 @@ class TestJudgeConfigs:
     )
     def test_a_config_that_is_not_kind_or_a_dotted_class_is_refused(self, config, says):
         with pytest.raises(ImproperlyConfigured, match=re.escape(says)):
-            build_judge(config)
+            judge_from_dict(config)
 
     def test_maybe_names_a_judge_asked_only_when_defined(self):
         assert Judge.maybe("judge").alias == "judge"
+
+    def test_json_names_a_judge_by_name_maybe_or_kind(self):
+        assert judge_from_dict("judge") == "judge"
+        assert judge_from_dict({"maybe": "judge"}) == Judge.maybe("judge")
+        checks = judge_from_dict({"kind": "all_checks", "checks": ["even"]})
+        assert isinstance(checks, AllChecks) and checks.checks == ["even"]
+        for bad in ({"maybe": ""}, {"maybe": "judge", "optional": True}):
+            with pytest.raises(ImproperlyConfigured, match="an optional judge is"):
+                judge_from_dict(bad)
+
+    def test_python_never_takes_a_judge_dict(self):
+        with pytest.raises(ImproperlyConfigured, match="not a judge"):
+            build_judge({"kind": "pattern", "keywords": ["x"]})  # ty: ignore[invalid-argument-type]
+        lens = Lens(name="d", judges=[{"kind": "pattern", "keywords": ["x"]}])  # ty: ignore[invalid-argument-type]
+        with pytest.raises(ImproperlyConfigured, match="is JSON"):
+            lens.validate()
 
 
 class TestFunctionJudges:

@@ -11,7 +11,7 @@ from django_ai_sdk.oversight.judges.base import (
     Judge,
     Maybe,
     judge_defined,
-    judge_from_json,
+    judge_from_dict,
 )
 from django_ai_sdk.oversight.patterns import (
     DEFAULT_PII_KINDS,
@@ -20,7 +20,6 @@ from django_ai_sdk.oversight.patterns import (
     WORD,
     PatternJudge,
 )
-from django_ai_sdk.oversight.rules import build_from_kind
 from django_ai_sdk.oversight.types import Answer, Stage, Subject
 
 if TYPE_CHECKING:
@@ -199,19 +198,28 @@ class Entities(AnswerType):
 ANSWER_TYPES: dict[str, type[AnswerType]] = {
     cls.kind: cls for cls in (Flag, Choice, Score, Entities)
 }
-OPTIONS = frozenset(option.name for cls in ANSWER_TYPES.values() for option in fields(cls))
 
 
-def answer_from_json(
-    lens_name: str, base: AnswerType, kind: str | None, options: Mapping[str, Any]
-) -> AnswerType:
-    """Build a JSON lens's answer: `answer` names the type, its options sit flat beside it.
+def answer_options() -> dict[str, list[str]]:
+    """Each answer type's options, by its JSON "type"."""
+    return {kind: [option.name for option in fields(cls)] for kind, cls in ANSWER_TYPES.items()}
 
-    Options the JSON leaves out keep the lens class's own when it names the class's type.
+
+def answer_from_dict(lens_name: str, base: AnswerType, node: Any) -> AnswerType:
+    """Read a JSON answer, `{"type": "choice", ...options}`.
+
+    Options it leaves out keep the lens's own when it names the lens's own type, so
+    `{"type": "flag", "no": ...}` on a preset changes only its `no`.
     """
-    kind = base.kind if kind is None else kind
+    if not isinstance(node, dict):
+        raise ImproperlyConfigured(
+            f'Lens {lens_name!r}: the answer is an object, {{"type": ..., ...options}}, '
+            f"not {node!r}"
+        )
+    options = dict(node)
+    kind = options.pop("type", None)
     if not isinstance(kind, str) or kind not in ANSWER_TYPES:
-        raise ImproperlyConfigured(f"Unknown answer {kind!r}; one of {sorted(ANSWER_TYPES)}")
+        raise ImproperlyConfigured(f"Unknown answer type {kind!r}; one of {sorted(ANSWER_TYPES)}")
     cls = ANSWER_TYPES[kind]
     if misplaced := sorted(set(options) - {option.name for option in fields(cls)}):
         raise ValueError(f"Lens {lens_name!r} answers {kind}, which does not read {misplaced}")
@@ -235,9 +243,7 @@ class Lens:
     name: str
     question: str = ""
     answer: AnswerType = field(default_factory=Flag)
-    judges: list[Judge | str | Maybe | dict[str, Any] | Callable[..., Any]] = field(
-        default_factory=list
-    )
+    judges: list[Judge | str | Maybe | Callable[..., Any]] = field(default_factory=list)
     label: str = ""
     guidance: str = ""
     subject: Subject = Subject.QUESTION
@@ -471,6 +477,11 @@ class Lens:
         if not 0 <= self.min_confidence <= 1:
             raise ImproperlyConfigured(f"Lens {self.name!r}: `min_confidence` must be 0 to 1.")
         for judge in self.judges:
+            if isinstance(judge, dict):
+                raise ImproperlyConfigured(
+                    f"Lens {self.name!r}: judge {judge!r} is JSON; in Python build it with "
+                    "a Judge constructor, such as Judge.pattern(...), or name it."
+                )
             if not isinstance(judge, Judge):
                 continue
             try:
@@ -562,48 +573,21 @@ def changed_lens(lens: Lens, changes: Mapping[str, Any]) -> Lens:
     return replace(lens, **changes)
 
 
-def _check_lens(
-    *, validators: list[Any] | None = None, timeout: float | None = None, **fields: Any
-) -> Lens:
-    """The JSON check lens: its validators run as one Judge.all_checks."""
-    if taken := sorted({"judges", "min_confidence"} & set(fields)):
-        raise ImproperlyConfigured(f"Check lens has no attribute {', '.join(taken)}")
-    judges = [Judge.all_checks(validators or [], timeout=timeout)]
-    return Lens(judges=judges, min_confidence=0, **fields)
-
-
-LENS_KINDS: dict[str, Callable[..., Lens]] = {
-    "pattern": Lens.pattern,
-    "check": _check_lens,
-    "judge": Lens,
-}
-
-
 def lens_from_dict(node: Mapping[str, Any]) -> Lens:
-    """JSON names code only by a registered judge name, never a path.
-
-    The JSON lens keeps `answer` as a type name with its options flat beside it;
-    answer_from_json folds them into the lens's answer object.
+    """Read a JSON lens: Lens's keyword arguments, or `{"preset": name, ...}` for the
+    named constructor `name`. JSON names code only by a judge name, never a path.
     """
     node = dict(node)
     preset = node.pop("preset", "")
-    if preset:
-        if preset not in PRESETS:
-            raise ImproperlyConfigured(f"Unknown lens preset {preset!r}; one of {sorted(PRESETS)}")
-        build, kind = PRESETS[preset], node.pop("kind", "")
-        if kind and kind != PRESET_KINDS[preset]:
-            raise ImproperlyConfigured(
-                f"Preset {preset!r} is a {PRESET_KINDS[preset]} lens, not a {kind} one"
-            )
-    else:
-        build, node = build_from_kind(LENS_KINDS, node, "lens kind")
+    if preset and preset not in CONSTRUCTORS:
+        raise ImproperlyConfigured(f"Unknown lens preset {preset!r}; one of {sorted(CONSTRUCTORS)}")
+    build = CONSTRUCTORS[preset] if preset else Lens
     if isinstance(node.get("judges"), list):
-        node["judges"] = [judge_from_json(spec) for spec in node["judges"]]
+        node["judges"] = [judge_from_dict(spec) for spec in node["judges"]]
     answer = node.pop("answer", None)
-    options = {key: node.pop(key) for key in OPTIONS & set(node)}
     lens = build(**node)
-    if answer is not None or options:
-        built = answer_from_json(lens.name, lens.answer, answer, options)
+    if answer is not None:
+        built = answer_from_dict(lens.name, lens.answer, answer)
         lens = changed_lens(lens, {"answer": built})
     lens.validate()
     return lens
@@ -701,15 +685,5 @@ PRESETS: dict[str, Callable[..., Lens]] = {
     "language": Lens.language,
     "empty_retrieval": Lens.empty_retrieval,
     "tool_errors": Lens.tool_errors,
-}
-# The JSON lens kind each preset reads as, until the JSON drops "kind".
-PRESET_KINDS: dict[str, str] = {
-    "pii": "pattern",
-    "secrets": "pattern",
-    "refusal": "judge",
-    "length": "check",
-    "language": "check",
-    "empty_retrieval": "check",
-    "tool_errors": "check",
 }
 CONSTRUCTORS: dict[str, Callable[..., Lens]] = {"pattern": Lens.pattern, **PRESETS}

@@ -26,7 +26,7 @@ async def save(name: str = "refunds", **changes):
 
 
 def judged(*judges) -> dict:
-    return {"kind": "judge", "name": "refund", "stages": ["gate"], "judges": list(judges)}
+    return {"name": "refund", "stages": ["gate"], "judges": list(judges)}
 
 
 async def gate(policy: str, text: str):
@@ -49,7 +49,7 @@ class TestWhoMayAuthor:
         with pytest.raises(PermissionDenied):
             await AuthoringService.save_policy("refunds", PolicyIn(**refunds()), user=viewer)
         with pytest.raises(PermissionDenied):
-            await AuthoringService.try_policy("refunds", TryIn(input="hi"), user=viewer)
+            await AuthoringService.try_policy("refunds", TryIn(question="hi"), user=viewer)
         assert not await AuthoredPolicy.objects.aexists()
 
 @pytest.mark.usefixtures("no_reflect_queue")
@@ -65,7 +65,7 @@ class TestSaving:
         resolved = await get_resolved_policy("refunds")
         assert resolved is not None and resolved.origin == "authored"
 
-    async def test_a_judge_lens_of_keywords_and_a_registered_check_run_too(self):
+    async def test_a_lens_of_keywords_and_a_registered_check_run_too(self):
         from django_ai_sdk.oversight import Answer, register_judge
 
         @register_judge("test_no_iban_word")
@@ -75,15 +75,12 @@ class TestSaving:
             return False
 
         lenses = [
-            judged(
-                {"class": "PatternJudge", "keywords": ["refund"]},
-                {"alias": "judge", "optional": True},
-            ),
+            judged({"kind": "pattern", "keywords": ["refund"]}, {"maybe": "judge"}),
             {
-                "kind": "check",
                 "name": "iban",
                 "stages": ["gate"],
-                "validators": ["test_no_iban_word"],
+                "judges": [{"kind": "all_checks", "checks": ["test_no_iban_word"]}],
+                "min_confidence": 0,
             },
         ]
         rules = [
@@ -248,21 +245,26 @@ class TestWhatADefinitionMayNotDo:
         assert "does not take ['patterns']" in await self.refused(lenses=lenses)
 
     async def test_give_a_patterns_judge_a_regex(self):
-        regex = {"class": "PatternJudge", "patterns": ["(a+)+$"]}
-        assert "only keywords" in await self.refused(lenses=[judged(regex)])
+        regex = {"kind": "pattern", "patterns": ["(a+)+$"]}
+        assert "takes only ['keywords']" in await self.refused(lenses=[judged(regex)])
 
     async def test_import_any_class(self):
-        assert "an alias, or PatternJudge" in await self.refused(
+        assert "cannot be written here" in await self.refused(
             lenses=[judged({"class": "os.system"})]
         )
+        assert "cannot be written here" in await self.refused(
+            lenses=[judged({"kind": "llm", "model": "m"})]
+        )
 
-    async def test_name_an_alias_nobody_set_up(self):
-        assert "no judge 'no-such-judge'" in await self.refused(lenses=[judged("no-such-judge")])
-        malformed = judged({"alias": "no-such-judge", "optional": False})
-        assert "optional alias" in await self.refused(lenses=[malformed])
+    async def test_name_a_judge_nobody_set_up(self):
+        refused = await self.refused(lenses=[judged("no-such-judge")])  # E004, a 400
+        assert "names judge 'no-such-judge'" in refused
+        malformed = judged({"maybe": "no-such-judge", "optional": True})
+        assert "an optional judge is" in await self.refused(lenses=[malformed])
 
-    async def test_name_a_validator_nobody_registered(self):
-        lens = {"kind": "check", "name": "refund", "validators": ["no_such_validator"]}
+    async def test_name_a_check_nobody_registered(self):
+        checks = {"kind": "all_checks", "checks": ["no_such_validator"]}
+        lens = {"name": "refund", "judges": [checks], "min_confidence": 0}
         refused = await self.refused(lenses=[lens])  # E004 since decision 11, still a 400
         assert "'no_such_validator'" in refused and "register_judge" in refused
 
@@ -275,17 +277,17 @@ class TestWhatADefinitionMayNotDo:
         assert "MUST_EXTEND" in await self.refused(extends=[])
 
     async def test_open_up_a_parent_that_fails_closed(self):
-        assert "fail_mode 'open'" in await self.refused(options={"fail_mode": "open"})
+        assert "fail_mode 'open'" in await self.refused(fail_mode="open")
 
     async def test_stream_an_answer_it_withholds_at_finish(self):
-        lenses = [{**refunds()["lenses"][0], "stages": ["finish"], "subject": "output"}]
-        refused = await self.refused(lenses=lenses, options={"stream_mode": "live"})
+        lenses = [{**refunds()["lenses"][0], "stages": ["finish"], "subject": "answer"}]
+        refused = await self.refused(lenses=lenses, stream_mode="live")
         assert "streams it live" in refused
 
     async def test_mask_the_question_on_a_rule_that_waits_past_the_gate(self):
         lenses = [
             {"preset": "pii", "name": "mail", "kinds": ["email"]},
-            {"preset": "pii", "name": "mail_out", "kinds": ["email"], "subject": "output"},
+            {"preset": "pii", "name": "mail_out", "kinds": ["email"], "subject": "answer"},
         ]
         both = {"all": [{"lens": name, "op": "is_true"} for name in ("mail", "mail_out")]}
         rule = {"name": "mask_mail", "when": both, "then": [{"kind": "mask"}], "mode": "enforce"}
@@ -304,16 +306,15 @@ class TestWhatADefinitionMayNotDo:
         assert "['refunds'] are authored" in refused
 
     async def test_capture_more_than_a_parent(self):
-        refused = await self.refused(extends=["au-metadata"], options={"capture": "masked"})
+        refused = await self.refused(extends=["au-metadata"], capture="masked")
         assert "capture 'masked' keeps more than 'au-metadata'" in refused
 
     async def test_keep_turns_longer_than_a_parent(self):
-        longer = {"retention": {"content": 60}}
-        refused = await self.refused(extends=["au-short"], options=longer)
+        refused = await self.refused(extends=["au-short"], retention={"content": 60})
         assert "content retention of 60 days is longer than the 30 days 'au-short' keeps" in refused
-        refused = await self.refused(options={"retention": {"content": 91}})
+        refused = await self.refused(retention={"content": 91})
         assert "longer than the 90 days 'au-base' keeps" in refused
-        await save(extends=["au-short"], options={"retention": {"content": 7}})
+        await save(extends=["au-short"], retention={"content": 7})
 
 
 @pytest.mark.usefixtures("no_reflect_queue")
@@ -322,7 +323,7 @@ class TestTrying:
     async def test_a_draft_runs_without_being_saved(self):
         draft = PolicyIn(**refunds())
         out = await AuthoringService.try_policy(
-            "refunds", TryIn(definition=draft, input="I want a refund"), user=await author()
+            "refunds", TryIn(definition=draft, question="I want a refund"), user=await author()
         )
         assert out.outcome == "blocked" and out.ended_at == "gate"
         assert "no_refunds" in out.stages[0].rules
@@ -517,3 +518,39 @@ async def test_an_authored_policy_extending_code_saves_when_it_replaces_nothing(
     out = await save("child", extends=["au-base", "security"], lenses=[], rules=[])
     assert (out.loaded, out.error) == (True, "")
     assert (await gate("child", "a xylophone")).blocked
+
+
+@pytest.mark.usefixtures("no_reflect_queue")
+@pytest.mark.django_db(transaction=True)
+class TestRuleMode:
+    async def test_an_authored_rule_mode_raises_the_security_parts_it_extends(self):
+        from django_ai_sdk.oversight.registry import build_policy
+
+        assert build_policy("security.secrets").rules["secrets_in_tool_call"].mode == "report"
+        out = await save(
+            "child",
+            extends=["au-base", "security.secrets"],
+            rule_mode="enforce",
+            lenses=[],
+            rules=[],
+        )
+        assert (out.loaded, out.error, out.rule_mode) == (True, "", "enforce")
+        resolved = await get_resolved_policy("child")
+        assert resolved is not None
+        assert resolved.rules["secrets_in_tool_call"].mode == "enforce"
+
+    async def test_rule_mode_reaches_its_own_rules_that_set_none(self):
+        rules = [{key: value for key, value in refunds()["rules"][0].items() if key != "mode"}]
+        await save(rules=rules)
+        assert not (await gate("refunds", "I want a refund")).blocked
+        await save(rules=rules, rule_mode="enforce")
+        assert (await gate("refunds", "I want a refund")).blocked
+
+    async def test_rule_mode_still_cannot_hide_a_replaced_rule(self):
+        rules = [{**refunds()["rules"][0], "name": "block_x"}]
+        with pytest.raises(UserError, match="'block_x' of 'au-base' is replaced"):
+            await save(rules=rules, rule_mode="enforce")
+
+    async def test_an_unknown_rule_mode_is_refused(self):
+        with pytest.raises(UserError, match="rule_mode 'loud'"):
+            await save(rule_mode="loud")

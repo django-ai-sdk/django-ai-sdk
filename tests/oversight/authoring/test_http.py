@@ -56,7 +56,7 @@ class TestRoutes:
 
         tried = await client.post(
             f"{BASE}/policies/refunds/try/",
-            {"input": "I want a refund"},
+            {"question": "I want a refund"},
             content_type="application/json",
         )
         assert tried.status_code == 200, tried.content
@@ -66,20 +66,47 @@ class TestRoutes:
         assert gone.status_code == 204
         assert (await client.get(f"{BASE}/policies/refunds/")).status_code == 404
 
-    async def test_the_catalog_names_aliases_but_never_their_config(self, settings):
+    async def test_the_catalog_names_judges_but_never_their_config(self, settings):
+        from django_ai_sdk.oversight import register_judge
+
         settings.AI_SDK_OVERSIGHT = {
             **getattr(settings, "AI_SDK_OVERSIGHT", {}),
             "JUDGES": {"judge": {"kind": "llm", "api_key_env": "SECRET_ENV"}},
         }
+        register_judge("test_even", lambda text, context: len(text) % 2 == 0)
         client = await browser(VIEW)
         catalog = (await client.get(f"{BASE}/catalog/")).json()
-        assert catalog["aliases"] == ["judge"]
+        assert catalog["judges"] == ["judge", "test_even"]
         assert "SECRET_ENV" not in str(catalog)
-        assert catalog["lens_kinds"] == ["check", "judge", "pattern"]
-        assert catalog["answers"] == ["choice", "entities", "flag", "score"]
-        assert catalog["inline"]["pii"] == ["kinds"]
-        assert "patterns" not in catalog["inline"]
+        assert catalog["judge_kinds"] == {"all_checks": ["checks"], "pattern": ["keywords"]}
+        assert catalog["answers"]["choice"] == ["labels", "default", "criteria"]
+        assert sorted(catalog["answers"]) == ["choice", "entities", "flag", "score"]
+        assert catalog["presets"]["pii"] == ["kinds"]
+        assert catalog["presets"]["pattern"] == ["keywords"]
+        assert "patterns" not in str(catalog["presets"])
+        assert catalog["subjects"][:2] == ["question", "answer"]
+        assert "alert" not in catalog["actions"]
         assert {"name": "au-base", "label": "au-base", "origin": "code"} in catalog["policies"]
+
+    async def test_options_sit_at_the_top_level_of_the_body(self):
+        client = await browser(AUTHOR, VIEW)
+        body = refunds(rule_mode="enforce", fail_mode="closed", retention={"content": 30})
+        saved = await client.put(f"{BASE}/policies/refunds/", body, content_type="application/json")
+        assert saved.status_code == 200, saved.content
+        out = (await client.get(f"{BASE}/policies/refunds/")).json()
+        assert "options" not in out
+        assert (out["rule_mode"], out["fail_mode"], out["retention"]) == (
+            "enforce",
+            "closed",
+            {"content": 30},
+        )
+        assert (out["capture"], out["stream_mode"]) == ("", "")
+
+    async def test_the_old_options_wrapper_is_refused_not_ignored(self):
+        client = await browser(AUTHOR, VIEW)
+        old = refunds(options={"fail_mode": "open"})
+        refused = await client.put(f"{BASE}/policies/refunds/", old, content_type="application/json")
+        assert refused.status_code == 422
 
     async def test_a_definition_that_does_not_check_is_a_400(self):
         client = await browser(AUTHOR, VIEW)
@@ -92,10 +119,9 @@ class TestRoutes:
     async def test_an_eq_true_test_on_a_flag_lens_saves(self):
         client = await browser(AUTHOR, VIEW)
         lens = {
-            "kind": "judge",
             "name": "refund",
             "stages": ["gate"],
-            "judges": [{"class": "PatternJudge", "keywords": ["refund"]}],
+            "judges": [{"kind": "pattern", "keywords": ["refund"]}],
         }
         rule = {
             "name": "no_refunds",
@@ -112,7 +138,7 @@ class TestRoutes:
 
     async def test_an_undefined_judge_alias_is_a_400(self):
         client = await browser(AUTHOR, VIEW)
-        lens = {"kind": "judge", "name": "refund", "stages": ["gate"], "judges": ["nope"]}
+        lens = {"name": "refund", "stages": ["gate"], "judges": ["nope"]}
         bad = await client.put(
             f"{BASE}/policies/refunds/",
             refunds(lenses=[lens], rules=[]),
@@ -127,7 +153,7 @@ class TestRoutes:
             ("get", "/catalog/", None),
             ("get", "/policies/", None),
             ("put", "/policies/refunds/", refunds()),
-            ("post", "/policies/refunds/try/", {"input": "hi"}),
+            ("post", "/policies/refunds/try/", {"question": "hi"}),
             ("patch", "/policies/refunds/", {"active": False}),
             ("patch", "/policies/refunds/rules/no_refunds/", {"mode": "off"}),
             ("patch", "/policies/refunds/lenses/refund/", {"enabled": False}),

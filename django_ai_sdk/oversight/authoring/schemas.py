@@ -3,20 +3,29 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from django_ai_sdk.oversight.types import Mode
 
 
 class PolicyIn(BaseModel):
-    """A policy definition. Saving it replaces the policy's definition."""
+    """A policy definition. Saving it replaces the policy's definition.
+
+    An empty `rule_mode`, `capture`, `stream_mode` or `fail_mode` is left unset.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     label: str = Field("", max_length=200)
     description: str = Field("", max_length=5_000)
     extends: list[str] = Field(default_factory=list)
     lenses: list[dict[str, Any]] = Field(default_factory=list)
     rules: list[dict[str, Any]] = Field(default_factory=list)
-    options: dict[str, Any] = Field(default_factory=dict)
+    rule_mode: str = Field("", max_length=20)
+    capture: str = Field("", max_length=20)
+    stream_mode: str = Field("", max_length=20)
+    fail_mode: str = Field("", max_length=20)
+    retention: dict[str, Any] = Field(default_factory=dict)
 
 
 class ActiveIn(BaseModel):
@@ -41,8 +50,8 @@ class TryIn(BaseModel):
     """One exchange for a dry run of a definition. Nothing is recorded."""
 
     definition: PolicyIn | None = None
-    input: str = Field(..., max_length=100_000)
-    output: str = Field("", max_length=100_000)
+    question: str = Field(..., max_length=100_000)
+    answer: str = Field("", max_length=100_000)
     tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
@@ -55,7 +64,11 @@ class PolicyOut(BaseModel):
     extends: list[str]
     lenses: list[dict[str, Any]]
     rules: list[dict[str, Any]]
-    options: dict[str, Any]
+    rule_mode: str
+    capture: str
+    stream_mode: str
+    fail_mode: str
+    retention: dict[str, Any]
     active: bool
     loaded: bool
     error: str = ""
@@ -83,16 +96,15 @@ class TryOut(BaseModel):
 class CatalogOut(BaseModel):
     """The building blocks a definition may use, for an editor UI."""
 
-    lens_kinds: list[str]
-    answers: list[str]
+    presets: dict[str, list[str]]
+    answers: dict[str, list[str]]
+    judges: list[str]
+    judge_kinds: dict[str, list[str]]
     actions: list[str]
     modes: list[str]
     operators: list[str]
     stages: list[str]
     subjects: list[str]
-    aliases: list[str]
-    inline: dict[str, list[str]]
-    validators: list[str]
     policies: list[dict[str, str]]
     must_extend: list[str]
 

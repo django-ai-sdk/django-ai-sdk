@@ -79,7 +79,7 @@ class LocalClassifier(Classifier):
     def question(self, lens: Lens) -> dict[str, Any] | None:
         if lens.subject not in {Subject.QUESTION, Subject.ANSWER} or lens.needs_grounding:
             return None
-        reads = "output" if lens.subject is Subject.ANSWER else "input"
+        reads = str(lens.subject)
         answer = lens.answer
         if self.positive:
             return {"kind": "fixed", "reads": reads} if isinstance(answer, Flag) else None
@@ -116,8 +116,8 @@ class LocalClassifier(Classifier):
         self, state: dict[str, Any], questions: dict[str, Any], *, timeout: float | None = None
     ) -> dict[str, Answer]:
         texts = {
-            "input": state.get("user_message", ""),
-            "output": state.get("assistant_reply", ""),
+            str(Subject.QUESTION): state.get("user_message", ""),
+            str(Subject.ANSWER): state.get("assistant_reply", ""),
         }
         return await asyncio.to_thread(self._classify_texts, texts, questions)
 
