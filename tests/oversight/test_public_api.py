@@ -67,3 +67,13 @@ def test_adapter_plumbing_stays_in_its_modules():
         for name in names:
             assert hasattr(module, name)
             assert name not in oversight.__all__
+
+
+def test_open_turn_is_the_one_opener():
+    from django_ai_sdk.oversight import turns
+    from django_ai_sdk.oversight.guard import TurnGuard
+
+    assert "open_turn" in oversight.__all__
+    assert oversight.open_turn is turns.open_turn
+    assert not hasattr(turns, "turn") and not hasattr(turns, "OpenTurn")
+    assert not hasattr(TurnGuard, "start")

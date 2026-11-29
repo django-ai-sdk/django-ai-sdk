@@ -99,6 +99,7 @@ if typing.TYPE_CHECKING:
     )
     from django_ai_sdk.oversight.retention import prune
     from django_ai_sdk.oversight.trial import DryRunResult, dry_run
+    from django_ai_sdk.oversight.turns import open_turn
 
 _LAZY = {
     "DEFAULT_CHANNEL": "agents",
@@ -160,6 +161,7 @@ _LAZY = {
     ),
     "prune": "retention",
     **dict.fromkeys(["DryRunResult", "dry_run"], "trial"),
+    "open_turn": "turns",
 }
 
 

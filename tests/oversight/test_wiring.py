@@ -90,7 +90,7 @@ class TestHooks:
 class TestToolCallsInTheTurn:
     async def guard(self) -> TurnGuard:
         agent, _ = agent_with("x", policy=RunPolicy)
-        guard = await TurnGuard.start(agent, channel="run", input="find Jan")
+        guard = await TurnGuard._start(agent, channel="run", input="find Jan")
         assert guard.active
         return guard
 

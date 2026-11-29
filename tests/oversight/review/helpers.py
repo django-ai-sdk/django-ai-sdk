@@ -32,7 +32,7 @@ async def a_turn(
 ) -> str:
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": capture}):
         invalidate_policy()
-        guard = await TurnGuard.start(
+        guard = await TurnGuard._start(
             make_agent([], None, policy=policy),
             channel=channel,
             input=text,

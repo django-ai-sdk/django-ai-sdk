@@ -10,6 +10,7 @@ from django_ai_sdk.oversight.guard.judging import (
     FAIL_CLOSED_ACTIONS,
     Answered,
     Matched,
+    TurnState,
     Verdict,
     cancel_all,
     errored_lenses,
@@ -176,8 +177,7 @@ async def judge_other_text(
         policy,
         Stage.GATE,
         lenses=lenses,
-        context=context,
-        fail_closed=fail_closed,
+        turn=TurnState(context=context, fail_closed=fail_closed),
         deadline_ms=deadline,
     )
     too_long = [o.lens for o in whole.answered if o.answer.error == TOO_LONG]
@@ -194,10 +194,12 @@ async def judge_other_text(
                 policy,
                 Stage.GATE,
                 lenses=too_long,
-                context=context.model_copy(update={"input": chunk}),
-                known={o.lens.name: o.answer for o in read_whole},
-                errored=errored_lenses(read_whole),
-                fail_closed=fail_closed,
+                turn=TurnState(
+                    context=context.model_copy(update={"input": chunk}),
+                    fail_closed=fail_closed,
+                    known={o.lens.name: o.answer for o in read_whole},
+                    errored=errored_lenses(read_whole),
+                ),
                 deadline_ms=deadline,
             )
             for _, chunk in chunks

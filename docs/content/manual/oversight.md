@@ -21,7 +21,7 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 | Packs | `SecurityPack` (`PromptInjection`, `Exfiltration`), `SafetyPack` (`SelfHarm`, `HarmQuestion`, `HarmAnswer`), `QualityPack` (`ContextRelevance`, `Groundedness`, `TakenFrom`, `AnswerRelevance`, `Helpfulness`), `DefaultPolicy`, `INJECTION_PATTERNS`, `EXFILTRATION_PATTERNS` |
 | Patterns | `PII_PATTERNS`, `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask`, `mask_all`, `mask_secrets` |
 | Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync`, `apply_oversight` (a copy of an Agent with the hooks) |
-| The guard | `TurnGuard`, `StageResult`, `current_guard`, `unguarded` |
+| The guard | `open_turn`, `TurnGuard`, `StageResult`, `current_guard`, `unguarded` |
 | Testing | `dry_run`, `DryRunResult` |
 | Notifiers | `Notifier`, `LogNotifier`, `WebhookNotifier`, `send_to_notifiers` (sends an event to every notifier, or the named ones) |
 | Forgetting and retention | `forget_turns`, `forget_thread`, `forget_actor`, `prune` |
@@ -68,7 +68,7 @@ Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error
 | `RETENTION` | `{"content": 90, "metadata": 730}` | Days a turn's content (`TurnContent`, with the reasons kept in it, and reviewers' notes) and its metadata (the turn, its answers, matches and review items) are kept, as each row's `expires_at`. A policy may set either. `oversight_prune` deletes expired rows ([Retention](#retention)). |
 | `NOTIFIERS` | `[]` | Where notifying matches are sent: instances, class names, or `{"class": ..., **kwargs}`. As in `JUDGES`, a class name without a dot is one of `django_ai_sdk.oversight.notifiers` (`"LogNotifier"`); otherwise it is a dotted path. One that cannot be built is logged and left out. |
 | `RUNTIME_CACHE_SECONDS` | `10` | How long each process caches [authored policies](../oversight/oversight-authoring.md); `0` reads them every turn. |
-| `UNGUARDED_MODEL_CALLS` | `"refuse"` | A model called through the SDK's generators where a turn is required (every workflow step) but outside one: `refuse` raises `UnguardedModelCall` before the call, `warn` logs it once per place, `allow` lets it be. A step calls its model through `Agent.run()` or `self.turn()` (`django_ai_sdk.oversight.turns`). |
+| `UNGUARDED_MODEL_CALLS` | `"refuse"` | A model called through the SDK's generators where a turn is required (every workflow step) but outside one: `refuse` raises `UnguardedModelCall` before the call, `warn` logs it once per place, `allow` lets it be. A step calls its model through `Agent.run()` or `self.turn()`, which calls `open_turn`. |
 
 Outside the dict:
 
@@ -265,14 +265,14 @@ The packs have these rules. `security` has `injection_in_question`, `secrets_in_
 
 Every turn passes through a `TurnGuard`. `Agent.run()`, chat and the SDK's entry points open it for you. Open one yourself only for a turn the SDK does not run.
 
-`await TurnGuard.start(agent, *, channel=None, user=None, thread_id=None, messages=None, input=None, oversight=None)` returns an inert guard unless a policy applies. Every call on an inert guard returns at once and allows everything. `oversight` replaces the agent's own as in `run()`, and `False` opens no guard. The guard then has these methods:
+`async with open_turn(agent, *, channel, user=None, thread_id=None, messages=None, input=None, oversight=None) as t:` opens the turn and closes it when the block ends. `oversight` replaces the agent's own as in `run()`, and `False` opens no turn. Inside an outer turn with the same policy, `open_turn` joins that turn instead of opening a second one. `await t.gate()` returns the question, masked if a rule said so, and judges the history in `messages` first. `await t.finish(answer)` returns the answer as the policy allows it, and a Pydantic model comes back rebuilt from its masked JSON. Both raise `Blocked`. Without a turn of its own, `t.guard` is `None` and both return their input. Otherwise `t.guard` is the turn's `TurnGuard`, with these methods:
 
 ::::trace[A turn through its guard]
 :::step[gate_history(earlier, question=None)]{icon="code"}
 `gate_history(earlier, question=None)` takes history the server did not store, and the question for its attachments, and returns a `StageResult`.
 :::
 
-:::step[gate()]{icon="code"}
+:::step[gate(messages=None)]{icon="code"}
 :::
 
 :::step[add_text(chunk)]{icon="code"}
@@ -282,7 +282,7 @@ Every turn passes through a `TurnGuard`. `Agent.run()`, chat and the SDK's entry
 :::step[tool_call(call), mask_result(call_id, text), set_sources(...), add_tool_call(...), add_usage(...)]{icon="wrench"}
 :::
 
-:::step[finish(output)]{icon="code"}
+:::step[finish(output, schema=None)]{icon="code"}
 :::
 
 :::step[close(error="")]{icon="code"}

@@ -30,7 +30,7 @@ def judged(*judges) -> dict:
 
 
 async def gate(policy: str, text: str):
-    guard = await TurnGuard.start(make_agent([], None, policy=policy), channel="api", input=text)
+    guard = await TurnGuard._start(make_agent([], None, policy=policy), channel="api", input=text)
     return await guard.gate()
 
 

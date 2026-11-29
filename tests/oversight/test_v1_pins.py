@@ -565,16 +565,17 @@ class TestRow28HooksOutsideATurn:
 
 class TestRow30ASecondTurnInsideATurn:
     async def test_open_turn_joins_but_start_opens_another(self):
-        from django_ai_sdk.oversight.guard import TurnGuard, guarding
-        from django_ai_sdk.oversight.plugin import open_turn
+        from django_ai_sdk.oversight import open_turn
+        from django_ai_sdk.oversight.guard import TurnGuard
 
         agent, _ = agent_with("x", policy=LenientPolicy)
-        outer = await TurnGuard.start(agent, channel="chat", input="hi")
-        with guarding(outer):
-            _, opened = await open_turn(agent, channel="chat", input="hi")
-            by_hand = await TurnGuard.start(agent, channel="chat", input="hi")
+        async with open_turn(agent, channel="chat", input="hi") as outer:
+            async with open_turn(agent, channel="chat", input="hi") as inner:
+                opened = inner.guard is not None
+            # decision 10: no public way opens it; only the private start still does
+            by_hand = await TurnGuard._start(agent, channel="chat", input="hi")
         assert opened is False
-        assert by_hand.active and by_hand.id != outer.id  # changes in v2: decision 10
+        assert by_hand.active and by_hand.id != outer.guard.id  # changes in v2: decision 10
 
 
 class TestRow31UnknownJudgeNames:

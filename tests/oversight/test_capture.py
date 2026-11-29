@@ -143,7 +143,7 @@ async def run_turn(
             ChatMessage(role="assistant", content=f"Noted, {NAME}, card {CARD}"),
             ChatMessage(role="user", content=f"Now: {NAME} {EMAIL} card {CARD}"),
         ]
-        guard = await TurnGuard.start(
+        guard = await TurnGuard._start(
             make_agent([], None, policy="test-privacy"),
             channel="api",
             messages=messages,

@@ -232,7 +232,7 @@ class TestHistoryBounds:
             ChatMessage(role="user", content="q" * 20),
         ]
         with override_settings(AI_SDK_OVERSIGHT={"MAX_INPUT_CHARS": 100}):
-            guard = await TurnGuard.start(
+            guard = await TurnGuard._start(
                 make_agent([], None, policy=name), channel="api", input="q" * 20
             )
             checked = await guard.gate_history(messages[:-1], messages[-1])
@@ -387,8 +387,8 @@ class TestStoredHistory:
     async def test_takes_stored_history_only_under_masking(self):
         from django_ai_sdk.oversight.history import takes_stored_history
 
-        masking = await TurnGuard.start(make_agent([], None), channel="chat", input="hi")
-        report = await TurnGuard.start(
+        masking = await TurnGuard._start(make_agent([], None), channel="chat", input="hi")
+        report = await TurnGuard._start(
             make_agent([], None, policy="test-report-only"), channel="chat", input="hi"
         )
         assert takes_stored_history(masking.resolved)
@@ -433,7 +433,7 @@ class TestAttachments:
                 for attachment in message.attachments:
                     attachment.context = "Attached file notes.pdf"
 
-        real_start = TurnGuard.start.__func__
+        real_start = TurnGuard._start.__func__
 
         async def start(cls, *args, **kwargs):
             order.append("start")
@@ -443,7 +443,7 @@ class TestAttachments:
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=[question]),
             patch("django_ai_sdk.memories.services.MemoryService.resolve_attachments", resolve),
-            patch.object(TurnGuard, "start", classmethod(start)),
+            patch.object(TurnGuard, "_start", classmethod(start)),
         ):
             await chat_turns(
                 agent, [("user", "What is in it?")], thread_id=str(thread.id), user=user
@@ -457,7 +457,7 @@ class TestAttachments:
         question = ChatMessage(
             role="user", content="hi", attachments=[Attachment(document_id="d1")]
         )
-        real_start = TurnGuard.start.__func__
+        real_start = TurnGuard._start.__func__
 
         async def start(cls, *args, **kwargs):
             seen.extend(a for m in kwargs["messages"] for a in m.attachments)
@@ -465,7 +465,7 @@ class TestAttachments:
 
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=[question]),
-            patch.object(TurnGuard, "start", classmethod(start)),
+            patch.object(TurnGuard, "_start", classmethod(start)),
         ):
             await chat(agent, "hi")
         assert seen == []

@@ -13,7 +13,7 @@ from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
     Block,
 )
-from django_ai_sdk.oversight.guard import TurnGuard
+from django_ai_sdk.oversight import open_turn
 from django_ai_sdk.oversight.types import ToolCall
 from django_ai_sdk.permissions import AllowAll
 
@@ -40,12 +40,13 @@ class TestOpeningATurn:
     async def test_an_unknown_policy_blocks_by_default_and_is_recorded(self):
         agent = make_agent([], None, policy="fx-no-such-policy")
         with log_lines() as lines:
-            guard = await TurnGuard.start(agent, channel="api", input="hello")
-            gate = await guard.gate()
-            assert gate.blocked and gate.message == str(Block.DEFAULT_MESSAGE)
-            assert (await guard.tool_call(ToolCall(id="1", name="x"))) is not None
-            assert (await guard.finish("an answer")).blocked
-            turn = await closed_turn(guard)
+            async with open_turn(agent, channel="api", input="hello") as opened:
+                guard = opened.guard
+                gate = await guard.gate()
+                assert gate.blocked and gate.message == str(Block.DEFAULT_MESSAGE)
+                assert (await guard.tool_call(ToolCall(id="1", name="x"))) is not None
+                assert (await guard.finish("an answer")).blocked
+                turn = await closed_turn(guard)
         assert turn.outcome == "blocked"
         assert turn.policy == "fx-no-such-policy"
         assert turn.error == "policy could not be loaded"
@@ -54,8 +55,8 @@ class TestOpeningATurn:
     async def test_an_unknown_policy_runs_unguarded_when_open_and_logs(self):
         agent = make_agent([], None, policy="fx-no-such-policy")
         with log_lines() as lines, fail_open_mode():
-            guard = await TurnGuard.start(agent, channel="api", input="hello")
-        assert not guard.active
+            async with open_turn(agent, channel="api", input="hello") as opened:
+                assert opened.guard is None
         assert any("unguarded" in line for line in lines)
 
     async def test_a_raising_get_oversight_follows_the_fail_mode(self):
@@ -66,11 +67,12 @@ class TestOpeningATurn:
 
         agent.get_oversight = get_oversight
         with fail_open_mode():
-            assert not (await TurnGuard.start(agent, channel="api", input="x")).active
+            async with open_turn(agent, channel="api", input="x") as opened:
+                assert opened.guard is None
         with fail_closed_mode():
-            guard = await TurnGuard.start(agent, channel="api", input="x")
-            assert (await guard.gate()).blocked
-            turn = await closed_turn(guard)
+            async with open_turn(agent, channel="api", input="x") as opened:
+                assert (await opened.guard.gate()).blocked
+                turn = await closed_turn(opened.guard)
         assert (turn.outcome, turn.error) == ("blocked", "policy could not be chosen")
 
     async def test_get_oversight_returning_an_empty_name_is_refused(self):
@@ -81,8 +83,8 @@ class TestOpeningATurn:
 
         agent.get_oversight = get_oversight
         with fail_closed_mode():
-            guard = await TurnGuard.start(agent, channel="api", input="x")
-            assert (await guard.gate()).blocked
+            async with open_turn(agent, channel="api", input="x") as opened:
+                assert (await opened.guard.gate()).blocked
 
 
 @pytest.mark.usefixtures("no_reflect_queue")
@@ -149,9 +151,10 @@ class TestRuntimeAgents:
         from django_ai_sdk.agents.models import AgentSettings
 
         row = await AgentSettings.objects.acreate(name="mine", slug="mine", model="m")
-        guard = await TurnGuard.start(_guarded_runtime_class()(row), channel="chat", input="x")
-        assert guard.active and guard.policy is not None
-        assert guard.policy.name == "test-guard"
+        async with open_turn(_guarded_runtime_class()(row), channel="chat", input="x") as opened:
+            guard = opened.guard
+            assert guard is not None and guard.policy is not None
+            assert guard.policy.name == "test-guard"
 
     async def test_then_the_default_policy(self):
         from django_ai_sdk.agents.models import AgentSettings
@@ -159,5 +162,5 @@ class TestRuntimeAgents:
 
         row = await AgentSettings.objects.acreate(name="mine", slug="mine", model="m")
         with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-guard"}):
-            guard = await TurnGuard.start(RuntimeAgent(row), channel="chat", input="x")
-        assert guard.active
+            async with open_turn(RuntimeAgent(row), channel="chat", input="x") as opened:
+                assert opened.guard is not None and opened.guard.active

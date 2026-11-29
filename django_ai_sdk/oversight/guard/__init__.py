@@ -11,16 +11,17 @@ from typing import TYPE_CHECKING, Any, Literal
 from asgiref.sync import sync_to_async
 from django.utils import timezone
 
-from django_ai_sdk.common import last_user_text
+from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.agents import agent_key, declared_policy, fingerprint, turn_channel
+from django_ai_sdk.oversight.calls import settled
 from django_ai_sdk.oversight.conf import is_enabled, setting, validate_retention
 from django_ai_sdk.oversight.content import as_source
 from django_ai_sdk.oversight.guard import stages
 from django_ai_sdk.oversight.guard.judging import Answered, Matched
 from django_ai_sdk.oversight.guard.masking import TurnMasks
-from django_ai_sdk.oversight.guard.notices import TurnNotices
+from django_ai_sdk.oversight.guard.notices import TurnNotices, merge_restrict
 from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy, default_fail_mode
 from django_ai_sdk.oversight.recording import record_turn
 from django_ai_sdk.oversight.registry import get_resolved_policy, policy_name
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
 
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
+    from pydantic import BaseModel
 
     from django_ai_sdk.common import ChatMessage
     from django_ai_sdk.oversight.guard.stages import StageResult
@@ -102,6 +104,69 @@ async def closing_turn(guard: TurnGuard, *, keep_open: bool = False) -> AsyncGen
         await guard.close()
 
 
+@contextlib.asynccontextmanager
+async def guard_turn(
+    agent: Any,
+    *,
+    channel: str | None,
+    user: AbstractBaseUser | AnonymousUser | None = None,
+    thread_id: str | None = None,
+    messages: list[ChatMessage] | None = None,
+    input: str | None = None,
+    oversight: type[Policy] | str | Literal[False] | None = None,
+    keep_open: bool = False,
+) -> AsyncGenerator[TurnGuard | None]:
+    """Run the block under a turn of `agent`, current for its tool hooks, closed when it ends.
+
+    Yields the turn's guard, or None without a turn of its own: no `agent`, oversight off, no
+    policy, or an outer turn with the same policy, which the block then joins.
+    """
+    if oversight is False:
+        with guarding(None), settled():
+            yield None
+        return
+    guard = await _open_own_guard(
+        agent,
+        channel=channel,
+        user=user,
+        thread_id=thread_id,
+        messages=messages,
+        input=input,
+        oversight=oversight,
+    )
+    if guard is None:
+        with settled_outside_a_turn():
+            yield None
+        return
+    async with closing_turn(guard, keep_open=keep_open):
+        with guarding(guard):
+            yield guard
+
+
+async def _open_own_guard(agent: Any, **opening: Any) -> TurnGuard | None:
+    if agent is None:
+        return None
+    outer = current_guard()
+    guard = await TurnGuard._start(agent, **opening)
+    if not guard.active or joins_turn(outer, guard.resolved.name):
+        return None
+    if outer is not None:
+        guard.parent_turn_id = outer.id
+        guard.actor_id = guard.actor_id or outer.actor_id
+        if outer.restrict is not None:
+            guard.restrict = merge_restrict(guard.restrict, outer.restrict)
+    note_opened(guard)
+    return guard
+
+
+def joins_turn(outer: TurnGuard | None, policy_name: str) -> bool:
+    return outer is not None and outer.policy is not None and outer.policy.name == policy_name
+
+
+def settled_outside_a_turn() -> contextlib.AbstractContextManager[None]:
+    return settled() if current_guard() is None else contextlib.nullcontext()
+
+
 def current_guard() -> TurnGuard | None:
     """The open guard this code runs under. A task that outlived its turn gets None."""
     guard = _current.get()
@@ -140,7 +205,7 @@ class TurnRecordState:
 
 @dataclass
 class TurnGuard:
-    """Build it with `start()`; inert unless `active`."""
+    """Opened by `open_turn`; inert unless `active`."""
 
     active: bool = False
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -303,7 +368,7 @@ class TurnGuard:
             logger.exception("Oversight could not write turn {} ahead; close writes it", self.id)
 
     @classmethod
-    async def start(
+    async def _start(
         cls,
         agent: Any,
         *,
@@ -409,11 +474,26 @@ class TurnGuard:
         )
         return guard
 
-    async def gate(self) -> StageResult:
-        """Judge the question before the model sees it, then write the turn ahead."""
+    async def gate(
+        self, messages: list[ChatMessage] | None = None, *, history: bool = True
+    ) -> StageResult:
+        """Judge the question before the model sees it, then write the turn ahead.
+
+        With `messages`, first the history before their last user message, as `gate_history`
+        does; a masked question is written back into that message.
+        """
+        question = None
+        if messages is not None:
+            question = last_user_message(messages)
+            earlier = [m for m in messages if m is not question]
+            checked = await self.gate_history(earlier, question, history=history)
+            if checked.blocked:
+                return checked
         result = await stages.judge_question(self)
         self.gated = True
         await self.write_ahead()
+        if result.changed and question is not None:
+            question.content = result.text
         return result
 
     async def gate_history(
@@ -430,11 +510,18 @@ class TurnGuard:
         """Judge one tool call. Returns the block message, or None."""
         return await stages.judge_tool_call(self, call)
 
-    async def finish(self, output: str | None = None) -> StageResult:
-        """Judge the finished answer once; later calls return the same result."""
+    async def finish(
+        self, output: str | None = None, *, schema: type[BaseModel] | None = None
+    ) -> StageResult:
+        """Judge the finished answer once; later calls return the same result.
+
+        With `schema`, a masked answer that no longer fits it is blocked.
+        """
         if self.finish_result is not None:
             return self.finish_result
         result = await stages.judge_answer(self, output)
+        if schema is not None:
+            stages.withhold_unfit(self, result, schema)
         if self.active:
             self.finish_result = result
         return result

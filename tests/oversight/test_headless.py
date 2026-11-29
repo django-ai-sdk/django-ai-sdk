@@ -46,7 +46,7 @@ class TestHeadless:
     async def test_judges_do_not_open_turns(self):
         agent = make_agent([], None)
         with unguarded():
-            guard = await TurnGuard.start(agent, channel="api", input="x")
+            guard = await TurnGuard._start(agent, channel="api", input="x")
         assert not guard.active
 
     async def test_reflection_adds_answers_and_decisions_later(self):
@@ -311,9 +311,9 @@ class TestHeadless:
             "django_ai_sdk.oversight.guard.get_resolved_policy", side_effect=RuntimeError("db")
         )
         with failing:
-            guard = await TurnGuard.start(make_agent([], None), channel="api", input="x")
+            guard = await TurnGuard._start(make_agent([], None), channel="api", input="x")
             with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open"}):
-                unguarded = await TurnGuard.start(make_agent([], None), channel="api", input="x")
+                unguarded = await TurnGuard._start(make_agent([], None), channel="api", input="x")
         assert (await guard.gate()).blocked
         assert not unguarded.active
         assert (await unguarded.gate()).blocked is False
@@ -332,7 +332,7 @@ class TestHeadless:
 
         async def turn_under(capture):
             with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": capture}):
-                guard = await TurnGuard.start(
+                guard = await TurnGuard._start(
                     make_agent([], None, policy="test-summary"), channel="api", input="Jan?"
                 )
                 await guard.gate()

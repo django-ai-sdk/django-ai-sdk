@@ -345,7 +345,7 @@ async def delegation(sub_cls: type[Agent]) -> Any:
 
 
 async def start(policy: str, text: str = "hello", **kwargs: Any) -> TurnGuard:
-    guard = await TurnGuard.start(
+    guard = await TurnGuard._start(
         make_agent([], None, policy=policy), channel="api", input=text, **kwargs
     )
     assert guard.active

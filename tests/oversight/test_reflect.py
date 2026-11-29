@@ -139,7 +139,7 @@ class TestReflect:
 
         answer = "Call +31 6 12345678 for it."
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "masked"}):
-            guard = await TurnGuard.start(
+            guard = await TurnGuard._start(
                 make_agent([], None, policy="test-masking"), channel="api", input="who?"
             )
             guard.message_id = str(uuid.uuid4())

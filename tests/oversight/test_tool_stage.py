@@ -15,9 +15,9 @@ from django_ai_sdk.oversight import (
     Policy,
     RestrictTools,
     Rule,
+    open_turn,
     register_policy,
 )
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.guard.masking import TurnMasks
 from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
 from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
@@ -243,36 +243,39 @@ class TestTools:
 
     async def test_the_gate_can_take_every_tool_away(self):
         agent = make_agent(["ok"], Storage())
-        guard = await TurnGuard.start(agent, channel="test", input="something sneaky")
-        await guard.gate()
-        assert guard.restrict == []
-        reason = await guard.tool_call(ToolCall(name="anything"))
-        assert reason
+        async with open_turn(agent, channel="test", input="something sneaky") as opened:
+            guard = opened.guard
+            await guard.gate()
+            assert guard.restrict == []
+            reason = await guard.tool_call(ToolCall(name="anything"))
+            assert reason
 
     async def test_a_refused_call_stays_refused_when_retried(self):
-        guard = await TurnGuard.start(make_agent([], None), channel="test", input="go")
-        await guard.gate()
-        call = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
-        assert await guard.tool_call(call) == "No."
-        assert await guard.tool_call(call) == "No."
-        turn_id = await guard.close()
+        async with open_turn(make_agent([], None), channel="test", input="go") as opened:
+            guard = opened.guard
+            await guard.gate()
+            call = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
+            assert await guard.tool_call(call) == "No."
+            assert await guard.tool_call(call) == "No."
+            turn_id = await guard.close()
         assert await RuleMatch.objects.filter(turn_id=turn_id, rule="no_secret_tools").acount() == 1
 
     async def test_a_corrected_call_after_a_refusal_is_judged_again(self):
-        guard = await TurnGuard.start(make_agent([], None), channel="test", input="go")
-        await guard.gate()
-        refused = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
-        assert await guard.tool_call(refused) == "No."
-        assert guard.allows_tool("send")
-        assert await guard.tool_call(ToolCall(name="send", arguments={"text": "hello"})) is None
-        await guard.close()
+        async with open_turn(make_agent([], None), channel="test", input="go") as opened:
+            guard = opened.guard
+            await guard.gate()
+            refused = ToolCall(
+                name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"}
+            )
+            assert await guard.tool_call(refused) == "No."
+            assert guard.allows_tool("send")
+            assert await guard.tool_call(ToolCall(name="send", arguments={"text": "hello"})) is None
 
     async def test_a_lens_reads_the_turns_thread(self):
-        guard = await TurnGuard.start(
+        async with open_turn(
             make_agent([], None), channel="test", thread_id="t-42", input="go"
-        )
-        assert guard.context.thread_id == "t-42"
-        await guard.close()
+        ) as opened:
+            assert opened.guard.context.thread_id == "t-42"
 
     async def test_a_headless_tool_loop_reports_its_calls(self):
         from haystack.components.generators.chat import MockChatGenerator
@@ -281,7 +284,6 @@ class TestTools:
         from haystack.tools import Tool
 
         from django_ai_sdk.adapters.base import Run
-        from django_ai_sdk.oversight.guard import guarding
 
         call = HaystackToolCall(tool_name="lookup", arguments={"q": "x"}, id="t1")
         generator = MockChatGenerator(
@@ -312,14 +314,14 @@ class TestTools:
             async def get_pipeline_adapter(self, thread_id=None, user=None):
                 raise NotImplementedError
 
-        guard = await TurnGuard.start(make_agent([], None), channel="api", input="look it up")
-        with (
-            patch.object(Headless, "get_tools", AsyncMock(return_value=[lookup])),
-            guarding(guard),
-        ):
-            reply = await Headless().run(
-                [ChatMessage(role="user", content="look it up")], response_format=None, tools=True
-            )
+        async with open_turn(make_agent([], None), channel="api", input="look it up") as opened:
+            guard = opened.guard
+            with patch.object(Headless, "get_tools", AsyncMock(return_value=[lookup])):
+                reply = await Headless().run(
+                    [ChatMessage(role="user", content="look it up")],
+                    response_format=None,
+                    tools=True,
+                )
         assert reply == "Found."
         [seen] = guard.context.tool_calls
         assert (seen.id, seen.name, seen.arguments, seen.result) == (

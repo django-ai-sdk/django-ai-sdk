@@ -14,7 +14,6 @@ from haystack.core.serialization import default_from_dict, default_to_dict
 from haystack.core.serialization_security import allow_deserialization_module
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 from haystack.dataclasses import ChatRole, TextContent
-from pydantic import ValidationError
 
 from django_ai_sdk.adapters.citations.registry import current_registry
 from django_ai_sdk.adapters.run import ATTACHMENT_CONTEXT_META_KEY
@@ -33,14 +32,12 @@ from django_ai_sdk.oversight.guard import current_guard, outlived_turn
 from django_ai_sdk.oversight.guard.notices import TOOL_UNAVAILABLE_MESSAGE, UNCHECKED_TEXT
 from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.plugin.request import REQUEST_KEY, TurnRequest
-from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.types import Stage, ToolCall
 from django_ai_sdk.pricing import token_counts
 
 if TYPE_CHECKING:
     from haystack.components.agents.state.state import State
     from haystack.dataclasses import StreamingChunk, ToolCallResult
-    from pydantic import BaseModel
 
     from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.oversight.guard import TurnGuard
@@ -157,14 +154,9 @@ async def judge_run_input(state: State, guard: TurnGuard, *, vouched: bool) -> S
         if i != asked and m.role in (ChatRole.USER, ChatRole.ASSISTANT) and said_text(m)
     ]
     judged = [as_judged(messages[i]) for i in earlier]
-    checked = await guard.gate_history(judged, question, history=not vouched)
-    if checked.blocked:
-        return checked
-    gate = await guard.gate()
+    gate = await guard.gate([*judged, question], history=not vouched)
     if gate.blocked:
         return gate
-    if gate.changed:
-        question.content = gate.text
     for index, copy in zip([*earlier, asked], [*judged, question], strict=True):
         text = copy.content + "".join(a.context for a in copy.attachments)
         if index is not None and text != said_text(messages[index]):
@@ -460,9 +452,7 @@ class JudgeAnswerHook(OversightHook):
         if not text:
             guard.note_error("no result")
             return
-        finished = await guard.finish(text)
-        if turn.answer_schema is not None:
-            withhold_unfit(guard, finished, turn.answer_schema)
+        finished = await guard.finish(text, schema=turn.answer_schema)
         if finished.changed:
             if turn.read_answer:
                 messages = [
@@ -472,17 +462,6 @@ class JudgeAnswerHook(OversightHook):
             else:
                 messages = replace_answer(messages, turn.first_produced_index, finished.text)
             state.set("messages", messages, handler_override=replace_values)
-
-
-def withhold_unfit(guard: TurnGuard, finished: StageResult, schema: type[BaseModel]) -> None:
-    if not finished.changed or finished.blocked:
-        return
-    try:
-        schema.model_validate_json(finished.text)
-    except ValidationError:
-        guard.block("masked result does not fit its schema")
-        finished.blocked = True
-        finished.message = finished.text = str(Block.DEFAULT_MESSAGE)
 
 
 async def mask_sources(guard: TurnGuard, registry: SourceRegistry | None) -> None:

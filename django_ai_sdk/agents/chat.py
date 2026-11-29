@@ -120,15 +120,16 @@ async def _unguardable(
     user: AbstractBaseUser | AnonymousUser | None,
     thread_id: str | None,
 ) -> Any:
-    from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.plugin import TurnRequest
     from django_ai_sdk.oversight.stream import close_unguardable
+    from django_ai_sdk.oversight.turns import open_turn
 
-    guard = await TurnGuard.start(
+    async with open_turn(
         agent, channel="chat", user=user, thread_id=thread_id, messages=messages
-    )
-    if guard.active and (blocked_stream := await close_unguardable(guard)) is not None:
-        return blocked_stream
+    ) as turn:
+        guard = turn.guard
+        if guard is not None and (blocked_stream := await close_unguardable(guard)) is not None:
+            return blocked_stream
     await admit(TurnRequest())
     return adapter
 

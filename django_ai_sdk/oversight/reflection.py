@@ -15,6 +15,7 @@ from django_ai_sdk.oversight.guard import unguarded
 from django_ai_sdk.oversight.guard.judging import (
     Answered,
     Matched,
+    TurnState,
     judge_stage,
     should_retry,
 )
@@ -280,13 +281,15 @@ async def judge_reflect_stage(
             Stage.REFLECT,
             lenses=lenses,
             retry=late,
-            context=context,
-            known=context.answers,
-            errored={name for name, answer in context.answers.items() if answer.error},
-            done=done,
-            fail_closed=policy.fails_closed,
+            turn=TurnState(
+                context=context,
+                fail_closed=policy.fails_closed,
+                known=context.answers,
+                errored={name for name, answer in context.answers.items() if answer.error},
+                done=done,
+                keep_answers=keep_answers,
+            ),
             sample=sample,
-            keep_answers=keep_answers,
         )
     masks = _reflect_masks(context, verdict.answered, verdict.matched, closed=policy.fails_closed)
     return verdict.answered, verdict.matched, masks

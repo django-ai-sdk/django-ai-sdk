@@ -36,7 +36,7 @@ class TestSeededSources:
         registry.add(
             [NumberedSource(title="Pay · §2", content="the 25th", doc_id="d2", chunk_id="c2")]
         )
-        guard = await TurnGuard.start(make_agent([], None), channel="api", input="q")
+        guard = await TurnGuard._start(make_agent([], None), channel="api", input="q")
 
         guard.set_sources(registry.all, seeded=registry.seeded)
 

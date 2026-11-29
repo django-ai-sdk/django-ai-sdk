@@ -272,44 +272,55 @@ def errored_lenses(answered: list[Answered]) -> set[str]:
     return {o.lens.name for o in answered if o.errored}
 
 
+@dataclass
+class TurnState:
+    """What a stage judges against: the turn's context and what earlier stages found.
+
+    `known` and `errored` are what earlier stages answered and which of those failed; `done`
+    names the rules already matched. `keep_answers` takes a stage's answers before its rules
+    are matched, so a failed match still keeps them.
+    """
+
+    context: TurnContext
+    fail_closed: bool
+    known: Mapping[str, Answer] = field(default_factory=dict)
+    errored: AbstractSet[str] = frozenset()
+    done: AbstractSet[str] = frozenset()
+    keep_answers: Callable[[list[Answered]], None] | None = None
+
+
 async def judge_stage(
     policy: ResolvedPolicy,
     stage: Stage,
     *,
     lenses: list[Lens],
-    context: TurnContext,
-    known: Mapping[str, Answer] | None = None,
-    errored: AbstractSet[str] = frozenset(),
-    done: AbstractSet[str] = frozenset(),
-    fail_closed: bool,
+    turn: TurnState,
     deadline_ms: float | None = None,
     sample: bool = True,
     retry: list[Lens] | None = None,
-    keep_answers: Callable[[list[Answered]], None] | None = None,
     act_as: ActAs | None = None,
 ) -> Verdict:
     """Ask a stage's lenses, then match the policy's rules on what they and earlier stages said.
 
-    `known` and `errored` are what earlier stages answered and which of those failed; a lens
-    answered here replaces them. `retry` lenses are asked again whatever their sample.
-    `keep_answers` takes the answers before the rules are matched, so a failed match still
-    keeps them. `act_as` is how this stage carries out a rule's enforced actions.
+    A lens answered here replaces what `turn` knew of it. `retry` lenses are asked again
+    whatever their sample. `act_as` is how this stage carries out a rule's enforced actions.
     """
+    context = turn.context
     answered = await answer_lenses(lenses, context, stage, deadline_ms=deadline_ms, sample=sample)
     if retry:
         answered += await answer_lenses(
             retry, context, stage, deadline_ms=deadline_ms, sample=False
         )
-    if keep_answers is not None:
-        keep_answers(answered)
+    if turn.keep_answers is not None:
+        turn.keep_answers(answered)
     fresh = {o.lens.name: o.answer for o in answered}
     matched = match_rules(
         policy,
-        {**(known or {}), **fresh},
+        {**turn.known, **fresh},
         stage,
-        done=done,
-        errored=(set(errored) - fresh.keys()) | errored_lenses(answered),
-        fail_closed=fail_closed,
+        done=turn.done,
+        errored=(set(turn.errored) - fresh.keys()) | errored_lenses(answered),
+        fail_closed=turn.fail_closed,
         act_as=act_as,
     )
     return Verdict(answered, matched)
