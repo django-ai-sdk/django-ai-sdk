@@ -367,6 +367,46 @@ class TestChecks:
         assert DEFAULTS["CAPTURE"] == "masked"
 
 
+def errors_with(check_id: str, **configured: Any) -> list[Any]:
+    from django.core.checks import ERROR
+
+    with override_settings(AI_SDK_OVERSIGHT=configured):
+        found = [m for m in check_oversight() if m.id == f"ai_sdk.oversight.{check_id}"]
+    assert all(m.level == ERROR for m in found)
+    return found
+
+
+class TestEachErrorIsRaised:
+    def test_a_registered_policy_that_cannot_build_is_e002(self, registry_snapshot: Any):
+        @register_policy
+        class Ping(Policy):
+            name = "test-e002-ping"
+            extends = ["test-e002-pong"]  # noqa: RUF012
+
+        @register_policy
+        class Pong(Policy):
+            name = "test-e002-pong"
+            extends = ["test-e002-ping"]  # noqa: RUF012
+
+        found = [m.msg for m in errors_with("E002")]
+        assert any("'test-e002-ping'" in msg and "extends itself" in msg for msg in found)
+
+    def test_a_lens_naming_an_undefined_judge_alias_is_e004(self, registry_snapshot: Any):
+        policy("fc-e004", [JudgeLens(name="j", judges=["no_such_alias"])], [])
+        found = [m.msg for m in errors_with("E004")]
+        assert any("'fc-e004'" in msg and "'no_such_alias'" in msg for msg in found)
+
+    def test_a_judge_setting_that_cannot_be_built_is_e005(self):
+        judges = {"broken": {"class": "tests.oversight.test_checks.NoSuchJudge"}}
+        found = [m.msg for m in errors_with("E005", JUDGES=judges)]
+        assert len(found) == 1 and "'broken'" in found[0]
+
+    def test_a_default_policy_that_names_no_policy_is_e006(self):
+        found = [m.msg for m in errors_with("E006", DEFAULT_POLICY="no-such-policy")]
+        assert len(found) == 1 and "'no-such-policy'" in found[0]
+        assert not errors_with("E006", DEFAULT_POLICY="default")
+
+
 def test_the_manual_lists_every_check_id():
     import re
     from pathlib import Path

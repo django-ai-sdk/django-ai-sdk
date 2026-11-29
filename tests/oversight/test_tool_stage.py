@@ -377,6 +377,39 @@ class TestToolStage:
         assert refused == str(TOOL_UNAVAILABLE_MESSAGE)
         assert await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"})) is None
 
+    async def test_a_mask_on_a_rule_reading_a_tool_call_lens_blocks_the_call(self):
+        from django_ai_sdk.oversight import Mask, PIILens
+
+        name = policy(
+            "test-tool-mask-blocks",
+            [
+                PatternLens(
+                    name="risky",
+                    subject=Subject.TOOL_CALL,
+                    stages=[Stage.TOOL],
+                    patterns=[r"\bdelete\b"],
+                ),
+                PIILens(name="mail", stages=[Stage.GATE], kinds=["email"]),
+            ],
+            [
+                Rule(
+                    "hide_on_risk",
+                    when=L("risky").is_true,
+                    then=Mask(lenses=["mail"]),
+                    message="Not run.",
+                    mode=ENFORCE,
+                )
+            ],
+        )
+        guard = await start(name)
+        await guard.gate()
+        refused = await guard.tool_call(ToolCall(name="lookup", arguments={"q": "delete"}))
+        assert refused == "Not run."
+        assert await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"})) is None
+        turn = await closed_turn(guard)
+        assert turn.outcome == "blocked"
+        assert (await RuleMatch.objects.aget(turn=turn, rule="hide_on_risk")).acted
+
 
 @pytest.mark.django_db(transaction=True)
 class TestToolResultMasking:

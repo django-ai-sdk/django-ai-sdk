@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
@@ -491,3 +492,95 @@ class TestBrokenHandlers:
         turn = await Turn.objects.aget()
         assert turn.outcome == "blocked"
         assert "finish failed" in turn.error
+
+
+def notifying_policy(name: str) -> str:
+    return policy(
+        name,
+        [
+            gate_flag(yes),
+            FnLens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=yes),
+        ],
+        [
+            Rule(
+                "refuse",
+                when=L("g").is_true,
+                then=[Block("No."), Notify(severity="high")],
+                mode=ENFORCE,
+            ),
+            Rule("look_later", when=L("later").is_true, then=Alert("info"), mode=ENFORCE),
+        ],
+    )
+
+
+async def refused_turn(name: str) -> Any:
+    from django_ai_sdk.oversight.models import Turn
+
+    guard = await start(name)
+    gate_result = await guard.gate()
+    turn_id = await guard.close()
+    assert gate_result.blocked and gate_result.message == "No."
+    assert turn_id is not None
+    turn = await Turn.objects.aget(id=turn_id)
+    assert (turn.outcome, turn.severity) == ("blocked", "high")
+    assert await RuleMatch.objects.filter(turn=turn, rule="refuse", acted=True).aexists()
+    return turn
+
+
+@pytest.mark.django_db(transaction=True)
+class TestBrokenDelivery:
+    async def test_one_notifier_raising_does_not_stop_the_others(self):
+        from django_ai_sdk.oversight.notifiers import Notifier
+
+        sent: list[str] = []
+
+        class Boom(Notifier):
+            async def send(self, event):
+                raise RuntimeError("down")
+
+        class Collect(Notifier):
+            async def send(self, event):
+                sent.append(event["rule"])
+
+        name = notifying_policy("fx-notifier-isolation")
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Boom(), Collect()]}):
+            await refused_turn(name)
+        assert sent == ["refuse"]
+
+    async def test_a_failed_enqueue_leaves_the_turn_decided_and_recorded(self):
+        from django_tasks.backends.immediate import ImmediateBackend
+
+        name = notifying_policy("fx-enqueue-fails")
+        with patch.object(ImmediateBackend, "enqueue", side_effect=RuntimeError("no")) as queued:
+            await refused_turn(name)
+        queued_tasks = sorted(call.args[0].name for call in queued.call_args_list)
+        assert queued_tasks == ["reflect_turn", "send_notifications"]
+
+    async def test_a_webhook_answering_5xx_leaves_the_turn_decided_and_recorded(self):
+        import httpx
+
+        from django_ai_sdk.oversight.notifiers import WebhookNotifier
+
+        url = "https://example.test/hook"
+        down = httpx.Response(503, request=httpx.Request("POST", url))
+        name = notifying_policy("fx-webhook-5xx")
+        with (
+            override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [WebhookNotifier(url)]}),
+            patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=down)) as post,
+        ):
+            await refused_turn(name)
+        post.assert_awaited_once()
+
+    async def test_both_record_writes_failing_still_return_the_decision(self):
+        from django.db import DatabaseError
+
+        from django_ai_sdk.oversight.models import Turn
+
+        from tests.oversight.helpers import INJECTION, Storage, chat, make_agent, text_of
+
+        failing = DatabaseError("x")
+        with patch("django_ai_sdk.oversight.guard.record_turn", side_effect=failing) as write:
+            parts = await chat(make_agent(["never"], Storage()), INJECTION)
+        assert write.call_count == 2
+        assert text_of(parts) == "Not like that."
+        assert not await Turn.objects.aexists()

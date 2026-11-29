@@ -146,6 +146,15 @@ class TestMasksThatChangeNothing:
         assert turn.outcome == "allowed"
         assert not (await RuleMatch.objects.aget(turn=turn, rule="m")).acted
 
+    async def test_a_mask_template_of_your_own_is_written_into_the_text(self):
+        name = policy(
+            "fx-own-template",
+            [PIILens(name="mail", stages=[Stage.GATE], kinds=["email"])],
+            [Rule("m", when=L("mail").is_true, then=Mask(template="<{label}>"), mode=ENFORCE)],
+        )
+        gate = await (await start(name, "mail jan@example.com today")).gate()
+        assert gate.changed and gate.text == "mail <EMAIL> today"
+
 
 def test_a_span_across_question_and_answer_masks_both_sides():
     from django_ai_sdk.oversight.guard.judging import Answered

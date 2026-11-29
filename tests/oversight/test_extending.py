@@ -340,3 +340,27 @@ class TestAJudgeWithoutItsServerStepsAside:
             assert (
                 await ask_judge(judge, JudgeLens(name="f", question="?"), TurnContext(input="x")) is None
             )
+
+
+class TestTheSecurityPack:
+    def test_its_lenses_and_rules_keep_their_order(self):
+        from django_ai_sdk.oversight.registry import build_policy
+
+        resolved = build_policy("security")
+        assert list(resolved.lenses) == [
+            "injection_question",
+            "pii_question",
+            "secrets_question",
+            "secrets_tool_call",
+            "pii_tool_call",
+            "pii_answer",
+            "exfiltration_answer",
+        ]
+        assert list(resolved.rules) == [
+            "injection_in_question",
+            "secrets_in_question",
+            "pii_in_question",
+            "secrets_in_tool_call",
+            "pii_in_answer",
+            "exfiltration_in_answer",
+        ]

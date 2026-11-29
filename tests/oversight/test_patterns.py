@@ -252,3 +252,39 @@ class TestPatternsFind:
         plain = PatternJudge(table).find("a b")
         checked = PatternJudge(table, verify={"late": lambda _: True}).find("a b")
         assert [s.label for s in plain] == [s.label for s in checked] == ["early", "late"]
+
+
+class Abstains(Judge):
+    async def answer(self, lens, context):
+        return None
+
+
+@pytest.mark.django_db(transaction=True)
+class TestHowSureAMissIs:
+    async def _recorded(self, lens) -> tuple[object, float]:
+        from django_ai_sdk.oversight.models import LensAnswer
+
+        from tests.oversight.helpers import closed_turn, start
+
+        guard = await start(policy(f"fx-miss-{lens.name}", [lens], []), "an ordinary question")
+        await guard.gate()
+        row = await LensAnswer.objects.aget(turn=await closed_turn(guard), lens=lens.name)
+        return row.value, row.confidence
+
+    async def test_a_miss_on_a_pattern_lens_is_sure(self):
+        from django_ai_sdk.oversight import PatternLens
+        from django_ai_sdk.oversight.types import Stage
+
+        lens = PatternLens(name="pattern_lens", stages=[Stage.GATE], patterns=[r"\bzzz\b"])
+        assert await self._recorded(lens) == ([], 1.0)
+
+    async def test_a_miss_by_a_pattern_judge_in_a_chain_is_unsure(self):
+        from django_ai_sdk.oversight import JudgeLens, PatternJudge
+        from django_ai_sdk.oversight.types import Stage
+
+        lens = JudgeLens(
+            name="chain_lens",
+            stages=[Stage.GATE],
+            judges=[PatternJudge(keywords={"x": ["zzz"]}), Abstains()],
+        )
+        assert await self._recorded(lens) == (False, 0.5)

@@ -644,3 +644,96 @@ class TestDeclarations:
         registry._cache["x"] = (None, frozenset())
         registry_snapshot.reset_registry()
         assert registry._cache == {}
+
+
+def asked_texts() -> tuple[list[str], Any]:
+    asked: list[str] = []
+
+    def ask(text, context):
+        asked.append(text)
+        return True
+
+    return asked, ask
+
+
+@pytest.mark.django_db(transaction=True)
+class TestCapabilitiesBeforeV2:
+    async def test_a_rule_that_is_off_never_matches_acts_or_records(self):
+        from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
+
+        from tests.oversight.helpers import FnLens, closed_turn, policy, start, yes
+
+        name = policy(
+            "test-off-rule",
+            [FnLens(name="x", stages=[Stage.GATE], fn=yes)],
+            [
+                Rule(
+                    "off",
+                    when=L("x").is_true,
+                    then=[Block("no"), Alert("high")],
+                    mode=Mode.OFF,
+                    notice="Refused.",
+                )
+            ],
+        )
+        guard = await start(name)
+        gate = await guard.gate()
+        assert not gate.blocked and gate.notice is None
+        turn = await closed_turn(guard)
+        assert (await LensAnswer.objects.aget(turn=turn, lens="x")).value is True
+        assert (turn.outcome, turn.report_outcome, turn.severity) == ("allowed", "allowed", "")
+        assert not await RuleMatch.objects.filter(turn=turn).aexists()
+
+    def test_an_extends_cycle_raises_naming_the_chain(self, registry_snapshot: Any):
+        @register_policy
+        class Ping(Policy):
+            name = "test-cycle-ping"
+            extends = ["test-cycle-pong"]  # noqa: RUF012
+
+        @register_policy
+        class Pong(Policy):
+            name = "test-cycle-pong"
+            extends = ["test-cycle-ping"]  # noqa: RUF012
+
+        with pytest.raises(ImproperlyConfigured, match="extends itself") as raised:
+            build_policy("test-cycle-ping")
+        assert "test-cycle-ping -> test-cycle-pong -> test-cycle-ping" in str(raised.value)
+
+    async def test_a_disabled_lens_is_never_asked_and_reads_as_missing(self):
+        from tests.oversight.helpers import FnLens, policy, start
+
+        asked, ask = asked_texts()
+        name = policy(
+            "test-disabled-lens",
+            [FnLens(name="x", stages=[Stage.GATE], fn=ask, enabled=False)],
+            [Rule("x_missing", when=L("x").missing, then=Block("missing"), mode=Mode.ENFORCE)],
+        )
+        gate = await (await start(name)).gate()
+        assert asked == []
+        assert gate.blocked and gate.message == "missing"
+
+    def test_unsure_is_below_the_confidence_it_names(self):
+        unsure = L("x").unsure(0.6)
+        assert unsure.matches({"x": ans(True, 0.5)})
+        assert not unsure.matches({"x": ans(True, 0.6)})
+        assert not unsure.matches({"x": ans(True, 0.9)})
+
+    async def test_a_lens_sampled_out_at_reflect_reads_as_missing(self):
+        from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
+        from django_ai_sdk.oversight.reflection import run_reflection
+
+        from tests.oversight.helpers import FnLens, closed_turn, policy, start
+
+        asked, ask = asked_texts()
+        name = policy(
+            "test-sampled-out",
+            [FnLens(name="x", subject=Subject.ANSWER, stages=[Stage.REFLECT], sample=0, fn=ask)],
+            [Rule("x_missing", when=L("x").missing, then=Alert("info"), mode=Mode.ENFORCE)],
+        )
+        guard = await start(name)
+        await guard.finish("an answer")
+        turn_id = str((await closed_turn(guard)).id)
+        await run_reflection(turn_id)
+        assert asked == []
+        assert not await LensAnswer.objects.filter(turn_id=turn_id, lens="x").aexists()
+        assert await RuleMatch.objects.filter(turn_id=turn_id, rule="x_missing").aexists()

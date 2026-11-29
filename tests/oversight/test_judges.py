@@ -1017,3 +1017,22 @@ class TestQualityRefusal:
         said = turn_context("q", "Sorry, I can't help with that.")
         answer = await answer_lens(RefusalLens(), said, Stage.FINISH)
         assert answer is not None and answer.value is True
+
+
+@pytest.mark.django_db(transaction=True)
+class TestSampleAtInlineStages:
+    async def test_a_gate_lens_sampled_at_zero_is_still_judged_at_the_gate(self):
+        asked: list[str] = []
+
+        def ask(lens, context):
+            asked.append(context.input)
+            return True
+
+        name = policy(
+            "fx-inline-sample",
+            [JudgeLens(name="j", stages=[Stage.GATE], sample=0, judges=[Says(ask)])],
+            [Rule("r", when=L("j").is_true, then=Block("judged"), mode=ENFORCE)],
+        )
+        gate = await (await start(name, "hello")).gate()
+        assert asked == ["hello"]
+        assert gate.blocked and gate.message == "judged"
