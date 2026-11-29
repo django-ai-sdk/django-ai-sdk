@@ -8,7 +8,6 @@ from django.utils.translation import gettext_lazy
 from haystack.dataclasses import StreamingChunk, ToolCallResult
 
 from django_ai_sdk.agents.tool_agent import BLOCKED_META_KEY
-from django_ai_sdk.artifacts.schemas import CitationsData
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.events import (
     DataEvent,
@@ -26,7 +25,7 @@ from django_ai_sdk.events import (
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.guard.notices import notice_base
 from django_ai_sdk.oversight.guard.stages import StageResult
-from django_ai_sdk.oversight.plugin.hooks import mask_sources, mask_tool_result
+from django_ai_sdk.oversight.plugin.hooks import mask_tool_result
 from django_ai_sdk.oversight.plugin.request import TurnRequest
 from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.types import Outcome, Stage
@@ -37,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Mapping
 
     from django_ai_sdk.adapters.citations import SourceRegistry
-    from django_ai_sdk.adapters.citations.grounding import Grounder
     from django_ai_sdk.adapters.suggestions import SuggestionGenerator
     from django_ai_sdk.common import StreamWriter
     from django_ai_sdk.events import StreamEvent
@@ -98,25 +96,6 @@ async def close_unguardable(guard: TurnGuard) -> BlockedStream | None:
     await guard.close()
     notice = notice_base(guard.id, Stage.FINISH, Outcome.BLOCKED)
     return BlockedStream(str(Block.DEFAULT_MESSAGE), notice)
-
-
-async def run_side_task(runner: Any, messages: list[ChatMessage], **kwargs: Any) -> Any:
-    from django_ai_sdk.agents.base import Agent
-
-    if isinstance(runner, Agent):
-        kwargs["oversight"] = False
-    else:
-        kwargs["request"] = TurnRequest(oversight=False)
-    return await runner.run(messages, **kwargs)
-
-
-def withdrawn_citations(grounder: Grounder | None, call_id: str | None) -> list[StreamEvent]:
-    if grounder is not None:
-        grounder.cancel()
-    if not call_id:
-        return []
-    empty = CitationsData().model_dump(mode="json", by_alias=True)
-    return [ToolOutputEvent(tool_call_id=call_id, tool_output=empty)]
 
 
 class StreamTurn:
@@ -182,7 +161,7 @@ class StreamTurn:
     async def start(self) -> list[StreamEvent]:
         if not self.guard.active:
             return []
-        await mask_sources(self.guard, self.registry)
+        await self.guard.masks.mask_sources(self.registry)
         return self._emit_pending_notices()
 
     def _emit_pending_notices(self) -> list[StreamEvent]:
@@ -193,11 +172,11 @@ class StreamTurn:
         return events
 
     @property
-    def blocked_gate_result(self) -> StageResult | None:
-        return self.turn.gate_result if self.turn.question_blocked else None
+    def question_blocked(self) -> bool:
+        return self.turn.question_blocked
 
     def blocked_reply_events(self) -> list[StreamEvent]:
-        gate_result = self.blocked_gate_result
+        gate_result = self.turn.gate_result
         assert gate_result is not None
         self.finished = True
         notice = {**(gate_result.notice or {}), "message": gate_result.message}
@@ -243,7 +222,7 @@ class StreamTurn:
         masked = await mask_tool_result(self.guard, result.origin.id or "", result.result)
         if masked is not result.result:
             result = ToolCallResult(result=masked, origin=result.origin, error=result.error)
-        await mask_sources(self.guard, self.registry)
+        await self.guard.masks.mask_sources(self.registry)
         return result
 
     async def finish(self) -> tuple[list[StreamEvent], StageResult]:

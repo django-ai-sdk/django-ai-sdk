@@ -11,7 +11,7 @@ PACKAGE = ROOT / "django_ai_sdk"
 OVERSIGHT = "django_ai_sdk.oversight"
 
 SEAMS = {
-    f"{OVERSIGHT}.turns": "a workflow step opens its own turn through it",
+    f"{OVERSIGHT}.turns": "a workflow step opens its own turn, and side tasks run outside one",
     f"{OVERSIGHT}.agents": "an agent checks the policy it declares in code",
     f"{OVERSIGHT}.calls": "generators and workflows wrap each model call so the turn sees it",
     f"{OVERSIGHT}.conf": "the agent reads whether oversight is on, and its settings",

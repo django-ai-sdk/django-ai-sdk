@@ -384,7 +384,7 @@ class TestRebase:
         assert rebased.sources[0].cited is False
 
     def test_a_withheld_answer_clears_the_citations_shown(self):
-        from django_ai_sdk.oversight.stream import withdrawn_citations
+        from django_ai_sdk.adapters.base import withdrawn_citations
 
         (event,) = withdrawn_citations(None, "artifact-1")
         assert (event.tool_call_id, event.tool_output["citations"]) == ("artifact-1", [])

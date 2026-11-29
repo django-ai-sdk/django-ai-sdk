@@ -189,6 +189,8 @@ def outlived_turn() -> bool:
 
 HISTORY_TURNS = 12
 
+JOINED_QUESTION_CALL_ID = "joined"
+
 
 @dataclass
 class Usage:
@@ -357,14 +359,16 @@ class TurnGuard:
 
     @property
     def outcome(self) -> Outcome:
-        blocked = [Outcome.BLOCKED] if self.too_long or self.blocked else []
-        return worst_outcome(*blocked, *(m.outcome() for m in self.matched))
+        return self._outcome(report=False)
 
     @property
     def report_outcome(self) -> Outcome:
         """The outcome had every matched rule been enforced."""
+        return self._outcome(report=True)
+
+    def _outcome(self, *, report: bool) -> Outcome:
         blocked = [Outcome.BLOCKED] if self.too_long or self.blocked else []
-        return worst_outcome(*blocked, *(m.outcome(report=True) for m in self.matched))
+        return worst_outcome(*blocked, *(m.outcome(report=report) for m in self.matched))
 
     async def write_ahead(self) -> None:
         """Runs once and never raises; if it fails, close writes the whole turn."""
@@ -531,6 +535,10 @@ class TurnGuard:
 
     async def mask_result(self, call_id: str, text: str) -> str:
         return await self.masks.mask_result(call_id, text)
+
+    async def mask_joined_question(self, text: str) -> str:
+        """The question of a run that joined this turn, masked like a tool result."""
+        return await self.mask_result(JOINED_QUESTION_CALL_ID, text)
 
     async def close(self, *, error: str = "") -> str | None:
         """Record the turn and queue the background stages. Never raises.

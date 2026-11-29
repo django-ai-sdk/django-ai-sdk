@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight.guard import current_guard, guard_turn
-from django_ai_sdk.oversight.plugin.hooks import JOINED_QUESTION_CALL_ID
+from django_ai_sdk.oversight.plugin.request import TurnRequest
 from django_ai_sdk.oversight.types import Stage
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.policy import Policy
 
 
-class _OpenedTurn:
+class OpenedTurn:
     """Without a turn of its own (no policy, oversight off, or joined), `guard` is None and
     `gate()`/`finish()` return their input; otherwise report findings via `guard`.
     """
@@ -49,7 +49,7 @@ class _OpenedTurn:
         self._gated = True
         if guard is None:
             if (outer := current_guard()) is not None and self.input:
-                masked = await outer.mask_result(JOINED_QUESTION_CALL_ID, self.input)
+                masked = await outer.mask_joined_question(self.input)
                 if masked != self.input and (asked := last_user_message(self.messages)):
                     asked.content = masked
                 self.input = masked
@@ -94,7 +94,7 @@ async def open_turn(
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
     oversight: type[Policy] | Literal[False] | None = None,
-) -> AsyncGenerator[_OpenedTurn]:
+) -> AsyncGenerator[OpenedTurn]:
     """Open a turn of `agent` around your own model calls. It closes when the block ends.
 
     Inside an outer turn with the same policy it joins that turn. An exception other than
@@ -109,7 +109,17 @@ async def open_turn(
         input=input,
         oversight=oversight,
     ) as guard:
-        yield _OpenedTurn(guard, messages=messages, input=input)
+        yield OpenedTurn(guard, messages=messages, input=input)
+
+
+async def run_side_task(runner: Any, messages: list[ChatMessage], **kwargs: Any) -> Any:
+    from django_ai_sdk.agents.base import Agent
+
+    if isinstance(runner, Agent):
+        kwargs["oversight"] = False
+    else:
+        kwargs["request"] = TurnRequest(oversight=False)
+    return await runner.run(messages, **kwargs)
 
 
 def _blocked(guard: TurnGuard, stage: Stage, message: str) -> Blocked:

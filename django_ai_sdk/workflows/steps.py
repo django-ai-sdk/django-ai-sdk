@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.agent import Agent
     from django_ai_sdk.oversight.policy import Policy
-    from django_ai_sdk.oversight.turns import _OpenedTurn
+    from django_ai_sdk.oversight.turns import OpenedTurn
     from django_ai_sdk.workflows.listeners import RunListener
 
 
@@ -140,7 +140,7 @@ class Step:
         *,
         input: str | None = None,
         messages: list[ChatMessage] | None = None,
-    ) -> AbstractAsyncContextManager[_OpenedTurn]:
+    ) -> AbstractAsyncContextManager[OpenedTurn]:
         """Open a turn for a model this step calls directly, as the run's user."""
         from django_ai_sdk.oversight.policy import Policy
         from django_ai_sdk.oversight.turns import open_turn

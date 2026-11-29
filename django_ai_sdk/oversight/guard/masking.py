@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from collections.abc import Set as AbstractSet
 
+    from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.policy import ResolvedPolicy
@@ -149,6 +150,14 @@ class TurnMasks:
         if pending is None:
             pending = self.results[key] = asyncio.ensure_future(self.mask_text(text))
         return await asyncio.shield(pending)
+
+    async def mask_sources(self, registry: SourceRegistry | None) -> None:
+        for source in registry.all if registry is not None else []:
+            text = source.content or ""
+            if not text or self.sources.get(source.key) == text:
+                continue
+            masked = await self.mask_result(f"source:{source.key}", text)
+            source.content = self.sources[source.key] = masked
 
     async def cancel(self) -> None:
         await cancel_all(self.results.values())

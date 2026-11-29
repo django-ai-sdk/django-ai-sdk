@@ -35,7 +35,7 @@ async def extract_artifact(
     messages: list[ChatMessage],
     output_model: type[ArtifactSchema],
 ) -> ArtifactSchema | None:
-    from django_ai_sdk.oversight.stream import run_side_task
+    from django_ai_sdk.oversight.turns import run_side_task
 
     extractor = Run(generator=llm_generator())
     try:

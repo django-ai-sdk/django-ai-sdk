@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from haystack.components.agents.state.state import State
     from haystack.dataclasses import StreamingChunk, ToolCallResult
 
-    from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.oversight.guard import TurnGuard
 
 allow_deserialization_module(__name__)
@@ -111,9 +110,6 @@ class LimitToolChoiceHook(OversightHook):
 REPLACED_META_KEY = "django_ai_sdk.oversight.replaced"
 
 
-JOINED_QUESTION_CALL_ID = "joined"
-
-
 class GateQuestionHook(OversightHook):
     """A block ends the run before the first model call. `on_gated` runs only once
     the question passed.
@@ -132,7 +128,7 @@ class GateQuestionHook(OversightHook):
                 return
             if gate.notice:
                 guard.notices.pending.append(gate.notice)
-            await mask_sources(guard, current_registry.get())
+            await guard.masks.mask_sources(current_registry.get())
         elif (outer := current_guard()) is not None:
             turn.gate_result = await mask_joined_question(state, outer)
         turn.first_produced_index = len(state.data.get("messages") or [])
@@ -170,7 +166,7 @@ async def mask_joined_question(state: State, guard: TurnGuard) -> StageResult:
     text = said_text(messages[asked]) if asked is not None else ""
     if asked is None or not text:
         return StageResult(Stage.GATE, text=text)
-    masked = await guard.mask_result(JOINED_QUESTION_CALL_ID, text)
+    masked = await guard.mask_joined_question(text)
     if masked != text:
         messages[asked] = masked_message(messages[asked], masked)
         state.set("messages", messages, handler_override=replace_values)
@@ -431,7 +427,7 @@ class JudgeAnswerHook(OversightHook):
         if guard is None:
             return
         if (registry := current_registry.get()) is not None:
-            await mask_sources(guard, registry)
+            await guard.masks.mask_sources(registry)
             guard.set_sources(registry.all, seeded=registry.seeded)
         if turn.question_blocked:
             return
@@ -451,15 +447,6 @@ class JudgeAnswerHook(OversightHook):
             else:
                 messages = replace_answer(messages, turn.first_produced_index, finished.text)
             state.set("messages", messages, handler_override=replace_values)
-
-
-async def mask_sources(guard: TurnGuard, registry: SourceRegistry | None) -> None:
-    for source in registry.all if registry is not None else []:
-        text = source.content or ""
-        if not text or guard.masks.sources.get(source.key) == text:
-            continue
-        masked = await guard.mask_result(f"source:{source.key}", text)
-        source.content = guard.masks.sources[source.key] = masked
 
 
 def assistant_text(produced: list[HaystackChatMessage]) -> str:
