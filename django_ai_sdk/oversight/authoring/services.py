@@ -106,13 +106,20 @@ class AuthoringService(OversightAccess):
         cls, name: str, rule: str, mode: Mode, *, user: UserType
     ) -> PolicyOut | None:
         """Only the policy's own rules; an inherited one raises UserError."""
-        return await _set_own_item(name, user, "rules", rule, "rule", {"mode": str(mode)})
+
+        def change(row: AuthoredPolicy) -> None:
+            row.rules = _set_values(row.rules, rule, "rule", {"mode": str(mode)})
+
+        return await _change_policy(name, user, change)
 
     @classmethod
     async def set_lens_enabled(
         cls, name: str, lens: str, enabled: bool, *, user: UserType
     ) -> PolicyOut | None:
-        return await _set_own_item(name, user, "lenses", lens, "lens", {"enabled": enabled})
+        def change(row: AuthoredPolicy) -> None:
+            row.lenses = _set_values(row.lenses, lens, "lens", {"enabled": enabled})
+
+        return await _change_policy(name, user, change)
 
     @classmethod
     async def delete_policy(cls, name: str, *, user: UserType) -> bool:
@@ -168,15 +175,6 @@ async def _change_policy(
     return _policy_out(row) if row else None
 
 
-async def _set_own_item(
-    name: str, user: UserType, field: str, item: str, what: str, values: dict[str, Any]
-) -> PolicyOut | None:
-    def change(row: AuthoredPolicy) -> None:
-        setattr(row, field, _set_values(getattr(row, field), item, what, values))
-
-    return await _change_policy(name, user, change)
-
-
 def _save_definition(
     name: str,
     mutate: Callable[[AuthoredPolicy], None],
@@ -221,14 +219,16 @@ def _delete_unused_policy(name: str) -> bool:
     return True
 
 
-def _set_values(items: list[dict[str, Any]], name: str, what: str, values: dict[str, Any]) -> list:
+def _set_values(
+    items: list[dict[str, Any]], name: str, what: str, values: dict[str, Any]
+) -> list[dict[str, Any]]:
     if not any(item.get("name") == name for item in items):
         raise UserError(f"No {what} {name!r} of its own: a {what} it extends changes only in code.")
     return [{**item, **values} if item.get("name") == name else item for item in items]
 
 
 def _dependents(name: str) -> list[str]:
-    found = []
+    found: list[str] = []
     if oversight_setting("DEFAULT_POLICY") == name:
         found.append("it is DEFAULT_POLICY")
     named = []
@@ -236,7 +236,7 @@ def _dependents(name: str) -> list[str]:
         try:
             if attribute_policy(agent)[0] == name:
                 named.append(agent_id)
-        except Exception:
+        except TypeError:
             continue
     if named:
         found.append(f"agents {named} name it in code")

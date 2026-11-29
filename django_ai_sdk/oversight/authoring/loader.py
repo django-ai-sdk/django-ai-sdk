@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING
 
 from asgiref.sync import sync_to_async
 
@@ -13,6 +13,11 @@ from django_ai_sdk.oversight.authoring.definitions import (
 )
 from django_ai_sdk.oversight.registry import find_policy_class, register_policy, unregister_policy
 
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from django_ai_sdk.oversight.authoring.models import AuthoredPolicy
+
 logger = get_logger(__name__)
 
 
@@ -20,8 +25,8 @@ logger = get_logger(__name__)
 class LoadedPolicies:
     """What one process has registered from the stored rows."""
 
-    stamp: dict[str, Any] | None = None
-    loaded: dict[str, Any] = field(default_factory=dict)
+    stamp: dict[str, datetime] | None = None
+    loaded: dict[str, datetime] = field(default_factory=dict)
     broken: dict[str, str] = field(default_factory=dict)
 
 
@@ -46,7 +51,7 @@ def load_authored_policies(seen: LoadedPolicies = loaded_policies) -> None:
     seen.stamp = stamp
 
 
-def _register(seen: LoadedPolicies, row: Any) -> None:
+def _register(seen: LoadedPolicies, row: AuthoredPolicy) -> None:
     name = row.name
     definition = row.definition()
     if not row.active:

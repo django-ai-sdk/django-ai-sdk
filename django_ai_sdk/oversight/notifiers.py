@@ -61,11 +61,11 @@ def notify_events(
     stage: str = "",
     outcome: str | None = None,
 ) -> list[tuple[dict[str, Any], list[str]]]:
-    notifying = [m for m in matched if any(_sends(a) for a in m.acted)]
+    notifying = [m for m in matched if any(_sends_notification(a) for a in m.acted)]
     events = []
     for match in _not_yet_raised(turn_id, thread_id, notifying):
         for action in match.acted:
-            if not _sends(action):
+            if not _sends_notification(action):
                 continue
             at = stage or str(match.stage)
             event = {
@@ -84,7 +84,7 @@ def notify_events(
     return events
 
 
-def _sends(action: Any) -> TypeGuard[Notify]:
+def _sends_notification(action: Any) -> TypeGuard[Notify]:
     return isinstance(action, Notify) and not action.marks_only
 
 

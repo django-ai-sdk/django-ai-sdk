@@ -61,7 +61,7 @@ class DefinitionError(ValueError):
 
 
 def is_authored(cls: type[Policy] | None) -> bool:
-    return cls is not None and getattr(cls, "origin", "") == ORIGIN
+    return cls is not None and cls.origin == ORIGIN
 
 
 def _check_inline_judge(spec: Any) -> None:

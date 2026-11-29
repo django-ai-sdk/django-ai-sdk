@@ -264,7 +264,7 @@ def record_answers(
 def _record_judgments(
     turn: Turn,
     locked: Turn,
-    rows: list[Any],
+    rows: list[LensAnswer],
     answered: list[Answered],
     matched: list[Matched],
     *,
@@ -303,6 +303,6 @@ def _record_judgments(
             if item.answer.ok and item.about_turn
         },
     }
-    alerts = (a.severity for m, a in acted if isinstance(a, Notify))
-    locked.severity = most_severe(locked.severity, floor, *alerts)
+    notified = (a.severity for m, a in acted if isinstance(a, Notify))
+    locked.severity = most_severe(locked.severity, floor, *notified)
     Turn.objects.filter(pk=turn.pk).update(labels=locked.labels, severity=locked.severity)
