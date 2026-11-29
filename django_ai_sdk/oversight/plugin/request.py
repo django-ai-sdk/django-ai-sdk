@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from haystack.dataclasses import ChatMessage as HaystackChatMessage
     from pydantic import BaseModel
 
+    from django_ai_sdk.oversight.agents import ChosenPolicy
     from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.guard.stages import StageResult
     from django_ai_sdk.oversight.policy import Policy
@@ -22,7 +23,8 @@ REQUEST_KEY = "django_ai_sdk.oversight"
 @dataclass
 class TurnRequest:
     """Once the run started, `guard` is the turn it opened, or None when it joined an
-    outer turn or has no policy.
+    outer turn or has no policy. `chosen_policy` is the policy chosen before the run, which
+    the turn then keeps instead of choosing again.
     """
 
     agent: Any = None
@@ -37,6 +39,7 @@ class TurnRequest:
     message_id: str = ""
     keep_open: bool = False
     on_tool_results: Callable[[list[Any]], Awaitable[None]] | None = None
+    chosen_policy: ChosenPolicy | None = None
     guard: TurnGuard | None = None
     gate_result: StageResult | None = None
     first_produced_index: int = 0

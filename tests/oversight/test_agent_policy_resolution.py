@@ -20,7 +20,10 @@ from django_ai_sdk.permissions import AllowAll
 from tests.oversight.helpers import (
     INJECTION,
     RunPolicy,
+    Storage,
+    a_thread,
     agent_with,
+    chat_turns,
     fail_closed_mode,
     closed_turn,
     log_lines,
@@ -117,6 +120,39 @@ class TestGetOversight:
         turn = await Turn.objects.aget(id=refused.value.turn_id)
         assert (set(seen), turn.channel) == ({"default"}, "default")
 
+    async def test_a_run_on_a_stored_thread_chooses_once(self):
+        from tests.factories.db import UserFactory
+
+        seen = []
+
+        async def choose(self, *, channel=None, user=None, **kwargs):
+            seen.append(channel)
+            return RunPolicy
+
+        user = await UserFactory.acreate()
+        thread = await a_thread(user)
+        agent, _ = agent_with("Sure.", policy=None, get_oversight=choose)
+        with pytest.raises(Blocked):
+            await agent.run(
+                [ChatMessage(role="user", content=INJECTION)], thread_id=str(thread.id), user=user
+            )
+        assert seen == ["default"]
+
+    async def test_a_chat_on_a_stored_thread_chooses_once(self):
+        from tests.factories.db import UserFactory
+
+        seen = []
+
+        async def choose(*, channel=None, user=None, **kwargs):
+            seen.append(channel)
+            return RunPolicy
+
+        user = await UserFactory.acreate()
+        thread = await a_thread(user)
+        agent = make_agent(["Fine."], Storage())
+        agent.get_oversight = choose
+        await chat_turns(agent, [("user", "hi")], thread_id=str(thread.id), user=user)
+        assert seen == ["chat"]
 
     def test_the_old_name_is_gone(self):
         assert not hasattr(Agent, "get_oversight_policy")

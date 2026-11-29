@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 from django_ai_sdk.adapters.run import user_content
 from django_ai_sdk.common import last_user_message
 from django_ai_sdk.oversight.agents import (
+    ChosenPolicy,
     attribute_policy,
-    declared_policy,
+    choose_policy,
     overrides_get_oversight,
 )
 from django_ai_sdk.oversight.conf import is_enabled
@@ -70,12 +71,19 @@ async def needs_own_turn(turn: TurnRequest) -> bool:
     agent, oversight = policy_agent(turn), turn.oversight
     if agent is None or oversight in (False, "") or not is_enabled():
         return False
-    try:
-        name = policy_name(oversight) if oversight else ""
-        name = name or (await declared_policy(agent, channel=turn.channel, user=turn.user))[0]
-    except Exception:
+    chosen = await choose_turn_policy(turn)
+    if chosen.error and not chosen.name:
         return True
-    return bool(name) and not joins_turn(current_guard(), name)
+    return bool(chosen.name) and not joins_turn(current_guard(), chosen.name)
+
+
+async def choose_turn_policy(turn: TurnRequest) -> ChosenPolicy:
+    """Choose the turn's policy once; the turn the run opens keeps this choice."""
+    if turn.chosen_policy is None:
+        turn.chosen_policy = await choose_policy(
+            policy_agent(turn), channel=turn.channel, user=turn.user, oversight=turn.oversight
+        )
+    return turn.chosen_policy
 
 
 def build_oversight_hooks() -> dict[str, list[Any]]:
@@ -120,6 +128,7 @@ async def run_with_oversight(
         thread_id=turn.thread_id,
         input=said_text(messages[asked]) if asked is not None else "",
         oversight=turn.oversight,
+        chosen=turn.chosen_policy,
         keep_open=turn.keep_open,
     ) as guard:
         if guard is not None:

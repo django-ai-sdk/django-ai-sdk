@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.core.exceptions import ImproperlyConfigured
 
-from django_ai_sdk.oversight.conf import setting
-from django_ai_sdk.oversight.policy import Policy
-from django_ai_sdk.oversight.registry import policy_name
+from django_ai_sdk.logger import get_logger
+from django_ai_sdk.oversight.conf import is_enabled, setting
+from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
+from django_ai_sdk.oversight.registry import get_resolved_policy, policy_name
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
+
+logger = get_logger(__name__)
 
 FINGERPRINT_CHARS = 16
 DEFAULT_CHANNEL = "default"
@@ -23,6 +27,46 @@ def agent_key(agent: Agent) -> str:
 
 def turn_channel(channel: str | None) -> str:
     return DEFAULT_CHANNEL if channel is None else channel
+
+
+@dataclass(frozen=True)
+class ChosenPolicy:
+    """The policy of one turn, chosen once. Without a `name` the turn opens none; with an
+    `error` it blocks every stage, or under FAIL_MODE "open" runs unguarded.
+    """
+
+    name: str = ""
+    policy: ResolvedPolicy | None = None
+    error: str = ""
+
+
+async def choose_policy(
+    agent: Any,
+    *,
+    channel: str | None = None,
+    user: Any = None,
+    oversight: type[Policy] | str | Literal[False] | None = None,
+) -> ChosenPolicy:
+    """`oversight` overrides the agent's policy; False or "" chooses none."""
+    if oversight in (False, "") or not is_enabled():
+        return ChosenPolicy()
+    try:
+        name = policy_name(oversight) if oversight else ""
+        if not name:
+            name = (await declared_policy(agent, channel=channel, user=user))[0]
+    except Exception:
+        logger.exception("Oversight could not choose a policy for {!r}", agent_key(agent))
+        return ChosenPolicy(error="policy could not be chosen")
+    if not name:
+        return ChosenPolicy()
+    try:
+        resolved = await get_resolved_policy(name)
+    except Exception:
+        logger.exception("Oversight policy {!r} could not be loaded", name)
+        resolved = None
+    if resolved is None:
+        return ChosenPolicy(name=name, error="policy could not be loaded")
+    return ChosenPolicy(name=name, policy=resolved)
 
 
 async def declared_policy(

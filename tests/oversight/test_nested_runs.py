@@ -173,6 +173,19 @@ class TestSubagents:
         assert ran == []
         assert await Turn.objects.acount() == 1
 
+    async def test_a_delegation_chooses_its_policy_once(self):
+        seen: list[str] = []
+        sub = secret_subagent([], "done")
+
+        async def choose(self, *, channel=None, **kwargs):
+            seen.append(channel)
+            return "test-guard"
+
+        sub.get_oversight = choose
+        component = await delegation(sub)
+        await component.run_async(messages=[HaystackChatMessage.from_user("x")], task="send")
+        assert seen == ["subagent"]
+
     async def test_a_refused_task_is_what_the_coordinator_reads(self):
         from django_ai_sdk.agents.subagent import subagent_response
 

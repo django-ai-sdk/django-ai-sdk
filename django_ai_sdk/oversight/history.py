@@ -1,34 +1,28 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.oversight.agents import declared_policy
-from django_ai_sdk.oversight.conf import is_enabled
 from django_ai_sdk.oversight.guard.masking import gate_masking_lenses
-from django_ai_sdk.oversight.registry import get_resolved_policy, policy_name
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
-    from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
+    from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.storage.base import BaseStorageAdapter
 
 logger = get_logger(__name__)
 
 
 async def history_for(
-    agent: Any,
     storage: BaseStorageAdapter | None,
     messages: list[ChatMessage],
-    *,
-    channel: str | None = None,
-    user: Any = None,
-    oversight: type[Policy] | str | Literal[False] | None = None,
+    policy: ResolvedPolicy | None,
 ) -> tuple[list[ChatMessage], bool]:
-    """The messages a turn sends, and whether the stored thread vouches for the history."""
+    """The messages a turn under `policy` sends, and whether the stored thread vouches for
+    the history.
+    """
     if storage is None:
         return messages, False
-    policy = await policy_for(agent, channel=channel, user=user, oversight=oversight)
     vouched = await thread_history(policy, storage, messages)
     return (vouched, True) if vouched is not None else (messages, False)
 
@@ -45,23 +39,6 @@ async def thread_history(
     if await _as_stored(storage_adapter, messages):
         return messages
     return None
-
-
-async def policy_for(
-    agent: Any,
-    *,
-    channel: str | None = None,
-    user: Any = None,
-    oversight: type[Policy] | str | Literal[False] | None = None,
-) -> ResolvedPolicy | None:
-    if oversight in (False, "") or not is_enabled():
-        return None
-    try:
-        name = policy_name(oversight) if oversight else ""
-        name = name or (await declared_policy(agent, channel=channel, user=user))[0]
-        return await get_resolved_policy(name) if name else None
-    except Exception:
-        return None
 
 
 async def stored_history(

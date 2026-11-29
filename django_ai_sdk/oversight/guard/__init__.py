@@ -14,7 +14,13 @@ from django.utils import timezone
 from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.oversight.agents import agent_key, declared_policy, fingerprint, turn_channel
+from django_ai_sdk.oversight.agents import (
+    ChosenPolicy,
+    agent_key,
+    choose_policy,
+    fingerprint,
+    turn_channel,
+)
 from django_ai_sdk.oversight.calls import settled
 from django_ai_sdk.oversight.conf import is_enabled, setting, validate_retention
 from django_ai_sdk.oversight.content import as_source
@@ -24,7 +30,6 @@ from django_ai_sdk.oversight.guard.masking import TurnMasks
 from django_ai_sdk.oversight.guard.notices import TurnNotices, merge_restrict
 from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy, default_fail_mode
 from django_ai_sdk.oversight.recording import record_turn
-from django_ai_sdk.oversight.registry import get_resolved_policy, policy_name
 from django_ai_sdk.oversight.types import (
     Capture,
     HistoryItem,
@@ -114,6 +119,7 @@ async def guard_turn(
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
     oversight: type[Policy] | str | Literal[False] | None = None,
+    chosen: ChosenPolicy | None = None,
     keep_open: bool = False,
 ) -> AsyncGenerator[TurnGuard | None]:
     """Run the block under a turn of `agent`, current for its tool hooks, closed when it ends.
@@ -133,6 +139,7 @@ async def guard_turn(
         messages=messages,
         input=input,
         oversight=oversight,
+        chosen=chosen,
     )
     if guard is None:
         with settled_outside_a_turn():
@@ -378,9 +385,11 @@ class TurnGuard:
         messages: list[ChatMessage] | None = None,
         input: str | None = None,
         oversight: type[Policy] | str | Literal[False] | None = None,
+        chosen: ChosenPolicy | None = None,
     ) -> TurnGuard:
         """`oversight` overrides the agent's policy; False or "" opens no turn. A policy that
-        fails to load blocks every stage, or under FAIL_MODE "open" runs unguarded.
+        fails to load blocks every stage, or under FAIL_MODE "open" runs unguarded. `chosen`
+        is the policy a caller already chose for this turn; without it the turn chooses.
         """
         if input is None:
             input = last_user_text(messages or [])
@@ -396,24 +405,13 @@ class TurnGuard:
             "messages": messages,
             "input": input,
         }
-        name = ""
-        try:
-            name = policy_name(oversight) if oversight else ""
-            if not name:
-                name = (await declared_policy(agent, channel=channel, user=user))[0]
-        except Exception:
-            logger.exception("Oversight could not choose a policy for {!r}", agent_key(agent))
-            return cls.blocking_all(name="", error="policy could not be chosen", **opening)
-        if not name:
+        if chosen is None:
+            chosen = await choose_policy(agent, channel=channel, user=user, oversight=oversight)
+        if chosen.error:
+            return cls.blocking_all(name=chosen.name, error=chosen.error, **opening)
+        if chosen.policy is None:
             return inert
-        try:
-            resolved = await get_resolved_policy(name)
-        except Exception:
-            logger.exception("Oversight policy {!r} could not be loaded", name)
-            resolved = None
-        if resolved is None:
-            return cls.blocking_all(name=name, error="policy could not be loaded", **opening)
-        return cls.under_policy(resolved, **opening)
+        return cls.under_policy(chosen.policy, **opening)
 
     @classmethod
     def under_policy(

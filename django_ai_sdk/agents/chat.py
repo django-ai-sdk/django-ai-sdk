@@ -34,12 +34,13 @@ async def chat_turn(
     storage_adapter: BaseStorageAdapter | None,
     user: AbstractBaseUser | AnonymousUser | None,
 ) -> Any:
+    from django_ai_sdk.oversight.agents import choose_policy
     from django_ai_sdk.oversight.history import history_for
     from django_ai_sdk.oversight.plugin import TurnRequest, mask_stored_question
 
-    sent, vouched = await history_for(
-        agent, storage_adapter if thread else None, messages, channel="chat", user=user
-    )
+    storage = storage_adapter if thread else None
+    chosen = await choose_policy(agent, channel="chat", user=user) if storage else None
+    sent, vouched = await history_for(storage, messages, chosen.policy if chosen else None)
     if sent is not messages:
         messages = sent
         newest = bool(messages) and messages[-1].role == "user"
@@ -96,6 +97,7 @@ async def chat_turn(
                 thread_id=thread_id,
                 history_vouched=vouched,
                 on_gated=admit,
+                chosen_policy=chosen,
             )
             adapter.hook_context = context or None
             return adapter
