@@ -50,12 +50,17 @@ def turn_request(state: State) -> TurnRequest:
 
 
 class OversightHook:
-    """A sync run never opens a turn of its own, so `run` does nothing unless overridden."""
+    """A sync run never opens a turn of its own, so `run` does nothing unless overridden.
+    An async run does the same work as a sync one unless `run_async` is overridden.
+    """
 
     allowed_hook_points: list[str] = []  # noqa: RUF012
 
     def run(self, state: State) -> None:
         pass
+
+    async def run_async(self, state: State) -> None:
+        self.run(state)
 
     def to_dict(self) -> dict[str, Any]:
         return default_to_dict(self)
@@ -71,9 +76,6 @@ class StopClosedTurnHook(OversightHook):
     def run(self, state: State) -> None:
         if outlived_turn():
             state.set("stop_run", "turn closed")
-
-    async def run_async(self, state: State) -> None:
-        self.run(state)
 
 
 TOOLS_REMOVED_META_KEY = "django_ai_sdk.oversight.tools_removed"
@@ -104,9 +106,6 @@ class LimitToolChoiceHook(OversightHook):
                 meta={TOOLS_REMOVED_META_KEY: removed},
             )
             state.set("messages", [note])
-
-    async def run_async(self, state: State) -> None:
-        self.run(state)
 
 
 REPLACED_META_KEY = "django_ai_sdk.oversight.replaced"
@@ -233,8 +232,6 @@ class JudgeToolCallHook(OversightHook):
 
     def run(self, state: State) -> None:
         """Inside a turn, block every call: the guard cannot check sync calls."""
-        if _blocked_after_turn(state):
-            return
         step = _tool_step(state)
         if step is None:
             return
@@ -248,8 +245,6 @@ class JudgeToolCallHook(OversightHook):
         )
 
     async def run_async(self, state: State) -> None:
-        if _blocked_after_turn(state):
-            return
         step = _tool_step(state)
         if step is None:
             return
@@ -273,22 +268,19 @@ class JudgeToolCallHook(OversightHook):
 
 
 def _tool_step(state: State) -> tuple[TurnGuard, list[HaystackChatMessage]] | None:
+    """A step that outlived its turn is answered with stubs here and returns None."""
+    if outlived_turn():
+        if (messages := pending_tool_calls(state)) is not None:
+            calls = messages[-1].tool_calls
+            _block_tool_step(
+                state, messages, {i: str(TOOL_UNAVAILABLE_MESSAGE) for i in range(len(calls))}
+            )
+        return None
     guard = current_guard()
     messages = pending_tool_calls(state) if guard is not None else None
     if guard is None or messages is None:
         return None
     return guard, messages
-
-
-def _blocked_after_turn(state: State) -> bool:
-    if not outlived_turn():
-        return False
-    if (messages := pending_tool_calls(state)) is not None:
-        calls = messages[-1].tool_calls
-        _block_tool_step(
-            state, messages, {i: str(TOOL_UNAVAILABLE_MESSAGE) for i in range(len(calls))}
-        )
-    return True
 
 
 def _as_tool_call(call: Any, state: State) -> ToolCall:
@@ -428,9 +420,6 @@ class RecordUsageHook(OversightHook):
             None,
         )
         guard.add_usage(model, prompt, completion)
-
-    async def run_async(self, state: State) -> None:
-        self.run(state)
 
 
 class JudgeAnswerHook(OversightHook):
