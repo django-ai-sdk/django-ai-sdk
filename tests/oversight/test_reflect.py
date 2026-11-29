@@ -37,7 +37,7 @@ class TestReflect:
             [
                 FnLens(
                     name="names",
-                    answer=Entities,
+                    answer=Entities(),
                     subject=Subject.ANSWER,
                     stages=[Stage.REFLECT],
                     fn=answerer,
@@ -106,7 +106,7 @@ class TestReflect:
         name = policy(
             "fx-ref-quote",
             [
-                FnLens(name="who", answer=Entities, stages=[Stage.GATE], fn=who),
+                FnLens(name="who", answer=Entities(), stages=[Stage.GATE], fn=who),
                 FnLens(
                     name="why",
                     stages=[Stage.REFLECT],

@@ -627,7 +627,7 @@ class TestOverLengthResults:
         from django_ai_sdk.oversight import Entities, JudgeLens, Mask
 
         lens = JudgeLens(
-            name="names", question="Names?", answer=Entities, judges=[self.short_judge(self.names)]
+            name="names", question="Names?", answer=Entities(), judges=[self.short_judge(self.names)]
         )
         return policy(name, [lens], [Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)])
 
@@ -668,7 +668,7 @@ class TestOverLengthResults:
             return Answer(value=0.2 if "made up" in text else 0.9, confidence=0.9)
 
         text = "x" * 250 + "made up"
-        assert await self.blocks("test-chunk-score", grounded, L("x") < 0.5, text, answer=Score)
+        assert await self.blocks("test-chunk-score", grounded, L("x") < 0.5, text, answer=Score())
 
     async def test_a_confident_finding_is_not_diluted_by_an_unsure_chunk(self):
         from django_ai_sdk.oversight.types import Answer
@@ -710,7 +710,7 @@ class TestOverLengthResults:
         from django_ai_sdk.oversight import Entities, JudgeLens, Mask
 
         judge = self.short_judge(names_or_down)
-        lens = JudgeLens(name="names", question="Names?", answer=Entities, judges=[judge])
+        lens = JudgeLens(name="names", question="Names?", answer=Entities(), judges=[judge])
         mask = Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)
         name = policy("test-chunk-down", [lens], [mask])
         guard = await start(name)

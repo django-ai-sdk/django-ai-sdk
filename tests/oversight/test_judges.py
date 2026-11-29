@@ -16,6 +16,7 @@ from django_ai_sdk.oversight import (
     Block,
     Choice,
     Entities,
+    Flag,
     JudgeLens,
     L,
     Rule,
@@ -71,7 +72,7 @@ class TestEvidence:
     @staticmethod
     def grounded(**kwargs) -> Score:
         return JudgeLens(
-            answer=Score,
+            answer=Score(),
             name="grounded",
             question="?",
             subject=Subject.ANSWER,
@@ -113,14 +114,14 @@ class TestEvidence:
         turn = TurnContext(sources=[Source(title="Leave", content="25 days", seeded=True)])
         assert self.grounded().applies(turn)
         sources = JudgeLens(
-            answer=Score, name="ctx", question="?", subject=Subject.SOURCES, judges=["x"]
+            answer=Score(), name="ctx", question="?", subject=Subject.SOURCES, judges=["x"]
         )
         assert not sources.applies(turn)
 
     async def test_a_turn_without_grounding_is_not_judged(self):
         assert await answer_lens(self.grounded(), turn_context("q", "a"), Stage.REFLECT) is None
         sources = JudgeLens(
-            answer=Score,
+            answer=Score(),
             name="ctx",
             question="?",
             subject=Subject.SOURCES,
@@ -319,7 +320,7 @@ class TestAsk:
         assert 0.25 < share < 0.35
 
     async def test_an_unparsable_answer_is_an_error(self):
-        lens = JudgeLens(answer=Choice, name="c", question="?", labels=["a", "b"], judges=[])
+        lens = JudgeLens(answer=Choice(labels=["a", "b"]), name="c", question="?", judges=[])
         answer = await ask_judge(Says(lambda lens, v: "zebra"), lens, turn_context("x"))
         assert answer.value is None
         assert answer.error.startswith("unparsable")
@@ -438,7 +439,7 @@ class TestJudgeConfigs:
 
 class TestFunctionJudges:
     flag = JudgeLens(name="f", question="?", judges=[])
-    score = JudgeLens(name="s", question="?", answer=Score, judges=[])
+    score = JudgeLens(name="s", question="?", answer=Score(), judges=[])
 
     async def ask(self, function, lens=None, text="hello"):
         return await ask_judge(function, lens or self.flag, turn_context(text))
@@ -510,7 +511,7 @@ class TestJudgePrompt:
         assert parse_json_reply("no json") is None
 
     def test_answer_models_are_typed_by_lens(self):
-        lens = JudgeLens(answer=Choice, name="c", question="?", labels=["a", "b"], judges=[])
+        lens = JudgeLens(answer=Choice(labels=["a", "b"]), name="c", question="?", judges=[])
         model = lens.answer_model()
         assert model.model_validate({"rationale": "", "value": "a", "confidence": 1}).value == "a"
         with pytest.raises(ValueError):
@@ -565,22 +566,21 @@ class TestTypeSafe:
             name="f",
             question="Is it rude?",
             guidance="Blunt is not rude.",
-            yes="Insults someone.",
-            no="Anything else.",
+            answer=Flag(yes="Insults someone.", no="Anything else."),
         )
         question = typesafe_question(flag)
         assert question["type"] == "noul"
         assert question["instructions"] == "Is it rude?\nBlunt is not rude."
         assert question["criteria"] == {"true": "Insults someone.", "false": "Anything else."}
         choice = typesafe_question(
-            JudgeLens(answer=Choice, name="c", question="Q?", labels=["a", "b"])
+            JudgeLens(answer=Choice(labels=["a", "b"]), name="c", question="Q?")
         )
         assert choice["criteria"] == {"a": "a", "b": "b"}
         score = typesafe_question(
-            JudgeLens(answer=Score, name="s", question="?", middle="somewhat")
+            JudgeLens(answer=Score(middle="somewhat"), name="s", question="?")
         )
         assert len(score["criteria"]) == 3 and score["criteria"][1] == "somewhat"
-        assert typesafe_question(JudgeLens(answer=Entities, name="e", question="?")) is None
+        assert typesafe_question(JudgeLens(answer=Entities(), name="e", question="?")) is None
 
     @pytest.mark.parametrize(("level", "value"), [(0.9, 0.45), (1.0, 0.5), (2.0, 1.0), (3.0, 1.0)])
     def test_a_score_level_maps_onto_zero_to_one(self, level, value):
@@ -595,7 +595,7 @@ class TestTypeSafe:
             }
         )
         answer = judgment_answer(
-            response, "s", typesafe_question(JudgeLens(answer=Score, name="s", question="?"))
+            response, "s", typesafe_question(JudgeLens(answer=Score(), name="s", question="?"))
         )
         assert answer.value == pytest.approx(value)
 
@@ -623,7 +623,7 @@ class TestTypeSafe:
             "yes 0.83",
         )
         choice = typesafe_question(
-            JudgeLens(answer=Choice, name="c", question="?", labels=["a", "b"])
+            JudgeLens(answer=Choice(labels=["a", "b"]), name="c", question="?")
         )
         judged = {"choice": "a", "probabilities": {"a": 0.7, "b": 0.3}, "confidence": None}
         answer = judgment_answer(typesafe_response(choices={"c": judged}), "c", choice)
@@ -694,7 +694,7 @@ class TestTypeSafe:
         from django_ai_sdk.oversight import Entities
         from django_ai_sdk.oversight.guard.judging import NO_JUDGE
 
-        names = JudgeLens(name="names", answer=Entities, question="Which names?", judges=[Judge.typesafe()])
+        names = JudgeLens(name="names", answer=Entities(), question="Which names?", judges=[Judge.typesafe()])
         with patch.object(TypeSafe, "missing", return_value=""):
             assert not Judge.typesafe().answers(names)
             assert (await answer_lens(names, turn_context("Jan"), Stage.GATE)).error == NO_JUDGE
@@ -730,7 +730,7 @@ class TestTypeSafe:
 
     async def test_an_entities_lens_not_about_sources_is_left_to_others(self):
         lens = JudgeLens(
-            answer=Entities, name="products", question="Which products?", subject=Subject.ANSWER
+            answer=Entities(), name="products", question="Which products?", subject=Subject.ANSWER
         )
         assert await Judge.typesafe().answer(lens, turn_context("q", "a", ["x"])) is None
 
@@ -883,7 +883,7 @@ class TestTakenFrom:
         from django_ai_sdk.oversight.packs.quality import TakenFrom
 
         assert TakenFrom().judges == [Judge.maybe("classifier")]
-        assert TakenFrom.per_source is True
+        assert TakenFrom.answer == Entities(per_source=True)
 
     async def test_without_a_classifier_it_is_skipped(self):
         from django_ai_sdk.oversight.packs.quality import TakenFrom
@@ -1099,14 +1099,11 @@ class TestToolCallWithoutTheQuestion:
 @pytest.mark.django_db(transaction=True)
 class TestJudgeChain:
     async def test_any_parse_failure_is_unparsable(self):
-        from django_ai_sdk.oversight import Flag
-
         class Odd(Flag):
-            @classmethod
-            def parse(cls, lens, value):
+            def parse(self, value):
                 raise LookupError("odd")
 
-        answer = await ask_judge(Says(yes), JudgeLens(name="o", question="?", answer=Odd), TurnContext())
+        answer = await ask_judge(Says(yes), JudgeLens(name="o", question="?", answer=Odd()), TurnContext())
         assert answer is not None and answer.error == "unparsable: LookupError"
 
     async def test_a_check_cancelling_itself_is_an_error(self):

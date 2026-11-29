@@ -270,7 +270,7 @@ class PatternJudge(Judge):
         if not labels and (sought := self.labels()):
             notes.append(f"found none of: {', '.join(k.replace('_', ' ') for k in sought)}")
         return Answer(
-            value=lens.answer.from_detections(lens, labels),
+            value=lens.answer.from_detections(labels),
             confidence=1.0 if spans else self.miss_confidence,
             spans=spans,
             rationale="; ".join(notes),

@@ -9,6 +9,7 @@ from django_ai_sdk.oversight import (
     Block,
     Choice,
     Entities,
+    Flag,
     JudgeLens,
     L,
     Judge,
@@ -36,7 +37,7 @@ class Echo(Classifier):
         if lens.answer.kind == "flag":
             return {"type": "yes_no", "text": lens.question}
         if lens.answer.kind == "choice":
-            return {"type": "label", "labels": lens.labels}
+            return {"type": "label", "labels": lens.answer.labels}
         return None
 
     async def classify(self, state, questions, *, timeout=None):
@@ -84,14 +85,14 @@ class TestYourOwnClassifier:
         assert answer.value is True
         assert answer.confidence == pytest.approx(0.8)
         assert "sk-proj" not in echo.calls[0]["state"]["user_message"]
-        assert await ask_judge(echo, JudgeLens(name="s", answer=Score), context) is None
+        assert await ask_judge(echo, JudgeLens(name="s", answer=Score()), context) is None
 
     async def test_one_stage_asks_once_per_state(self):
         echo = Echo()
         context = TurnContext(input="Hello")
         lenses = [
             JudgeLens(name="a", question="A?"),
-            JudgeLens(name="b", answer=Choice, question="B?", labels=["x", "y"]),
+            JudgeLens(name="b", answer=Choice(labels=["x", "y"]), question="B?"),
         ]
         with batched(deadline_ms=1000):
             answers = await asyncio.gather(*(ask_judge(echo, lens, context) for lens in lenses))
@@ -112,10 +113,9 @@ class TestYourOwnClassifier:
         echo = Echo(yes=0.7)
         lens = JudgeLens(
             name="taken_from",
-            answer=Entities,
+            answer=Entities(per_source=True),
             question="Which sources?",
             subject=Subject.ANSWER,
-            per_source=True,
         )
         context = TurnContext(
             input="Leave?",
@@ -158,7 +158,7 @@ class TestAJudgeOnYourOwnServer:
 class TestHoldWhenNeeded:
     def policy(self, mode: Mode, stream_mode: str = "auto") -> ResolvedPolicy:
         lens = JudgeLens(
-            name="pii", answer=Entities, subject=Subject.ANSWER, stages=(Stage.FINISH,)
+            name="pii", answer=Entities(), subject=Subject.ANSWER, stages=(Stage.FINISH,)
         )
         rule = Rule("mask_pii", when=L("pii").is_true, then=Mask(), mode=mode)
         return ResolvedPolicy(
@@ -190,9 +190,9 @@ class TestLocalClassifier:
         local = Judge.local()
         assert local.external == ""
         context = TurnContext(input="How much leave do I get?")
-        leave = JudgeLens(name="leave", question="?", yes="This text is about leave.")
+        leave = JudgeLens(answer=Flag(yes="This text is about leave."), name="leave", question="?")
         assert (await ask_judge(local, leave, context)).value is True
-        topic = JudgeLens(name="t", answer=Choice, labels=["pay", "leave"])
+        topic = JudgeLens(name="t", answer=Choice(labels=["pay", "leave"]))
         answer = await ask_judge(local, topic, context)
         assert answer.value == "leave"
         assert answer.confidence > 0.9
@@ -204,7 +204,7 @@ class TestLocalClassifier:
         assert (await ask_judge(local, flag, TurnContext(input="Hello"))).value is False
         assert (
             await ask_judge(
-                local, JudgeLens(name="c", answer=Choice, labels=["a"]), TurnContext(input="x")
+                local, JudgeLens(name="c", answer=Choice(labels=["a"])), TurnContext(input="x")
             )
             is None
         )

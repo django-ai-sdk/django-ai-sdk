@@ -18,7 +18,7 @@ from django_ai_sdk.oversight.judges.base import (
     masked_clip,
     too_long,
 )
-from django_ai_sdk.oversight.lenses import JudgeLens
+from django_ai_sdk.oversight.lenses import Entities, Flag, JudgeLens
 from django_ai_sdk.oversight.patterns import mask_json, mask_secrets
 from django_ai_sdk.oversight.types import Answer, Source, Subject
 
@@ -56,9 +56,12 @@ TAKEN_FROM_NO = (
 STATES_FACTS = JudgeLens(
     name="facts",
     question="Does `assistant_reply` state facts as its answer to `user_message`?",
-    yes="The reply gives a fact, rule, figure, date, amount or step as what is so.",
-    no=(
-        "The reply only greets, thanks, asks something back, offers help, or says it doesn't know."
+    answer=Flag(
+        yes="The reply gives a fact, rule, figure, date, amount or step as what is so.",
+        no=(
+            "The reply only greets, thanks, asks something back, offers help, "
+            "or says it doesn't know."
+        ),
     ),
 )
 
@@ -175,12 +178,12 @@ class Classifier(Judge):
 
     def answers(self, lens: Lens) -> bool:
         assert isinstance(lens, JudgeLens)
-        per_source = lens.answer.kind == "entities" and lens.per_source
+        per_source = isinstance(lens.answer, Entities) and lens.answer.per_source
         return per_source or self.question(lens) is not None
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         assert isinstance(lens, JudgeLens)
-        if lens.answer.kind == "entities" and lens.per_source:
+        if isinstance(lens.answer, Entities) and lens.answer.per_source:
             return await self.per_source(lens, context)
         question = self.question(lens)
         if question is None:
@@ -271,8 +274,7 @@ class Classifier(Judge):
                 name="taken_from",
                 question="Is `assistant_reply` taken from this source?",
                 guidance=f"Source: {source.title}\n{source.content}",
-                yes=TAKEN_FROM_YES,
-                no=TAKEN_FROM_NO,
+                answer=Flag(yes=TAKEN_FROM_YES, no=TAKEN_FROM_NO),
             )
         )
 
@@ -282,7 +284,7 @@ class Classifier(Judge):
         Confidence is the lowest per-source one.
         """
         if not context.output.strip():
-            return Answer(value=lens.answer.parse(lens, []), confidence=1.0, rationale="No answer.")
+            return Answer(value=lens.answer.parse([]), confidence=1.0, rationale="No answer.")
         if self.too_long(lens, context):
             return Answer(error=TOO_LONG)
         labelled = self.labelled_sources(context, earlier=True)
@@ -324,7 +326,7 @@ class Classifier(Judge):
         if not sure:
             return Answer(error=NO_VERDICT)
         return Answer(
-            value=lens.answer.parse(lens, found),
+            value=lens.answer.parse(found),
             confidence=min(sure),
             model=model,
             rationale="; ".join(notes),
@@ -338,7 +340,7 @@ def _unsourced(lens: Lens, judged: Answer | None) -> Answer | None:
     if float(judged.value) < 0.5:
         return None
     return Answer(
-        value=lens.answer.parse(lens, []),
+        value=lens.answer.parse([]),
         confidence=judged.confidence,
         model=judged.model,
         rationale=f"No source found; states facts: {float(judged.value):.2f}",

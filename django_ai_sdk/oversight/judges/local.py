@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import TOO_LONG, UNAVAILABLE, modules_installed
 from django_ai_sdk.oversight.judges.classifier import Classifier, ranked_rationale, yes_answer
-from django_ai_sdk.oversight.lenses import Flag, JudgeLens
+from django_ai_sdk.oversight.lenses import Choice, Flag, JudgeLens, Score
 from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER
 from django_ai_sdk.oversight.types import Answer, Subject
 
@@ -81,22 +81,24 @@ class LocalClassifier(Classifier):
         if lens.subject not in {Subject.QUESTION, Subject.ANSWER} or lens.needs_grounding:
             return None
         reads = "output" if lens.subject is Subject.ANSWER else "input"
-        kind = lens.answer.kind
+        answer = lens.answer
         if self.positive:
-            return {"kind": "fixed", "reads": reads} if kind == "flag" else None
-        if kind == "flag":
-            statement = lens.yes if lens.yes not in {"", Flag.options["yes"]} else lens.question
+            return {"kind": "fixed", "reads": reads} if isinstance(answer, Flag) else None
+        if isinstance(answer, Flag):
+            statement = answer.yes if answer.yes not in {"", Flag().yes} else lens.question
             return {"kind": "flag", "reads": reads, "statements": [statement]}
-        if kind == "choice":
-            statements = [self.about(lens.criteria.get(label) or label) for label in lens.labels]
+        if isinstance(answer, Choice):
+            statements = [
+                self.about(answer.criteria.get(label) or label) for label in answer.labels
+            ]
             return {
                 "kind": "choice",
                 "reads": reads,
-                "labels": list(lens.labels),
+                "labels": list(answer.labels),
                 "statements": statements,
             }
-        if kind == "score":
-            return {"kind": "score", "reads": reads, "statements": [lens.high]}
+        if isinstance(answer, Score):
+            return {"kind": "score", "reads": reads, "statements": [answer.high]}
         return None
 
     def text(self, text: str, limit: int) -> str:

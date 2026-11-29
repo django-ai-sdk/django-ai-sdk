@@ -257,7 +257,7 @@ class TestWhatJudgesSayIsKeptLikeTheTurn:
         from django_ai_sdk.oversight.types import TurnContext
         from tests.oversight.helpers import FnLens
 
-        lens = FnLens(name="s", answer=Score, fn=lambda text, v: f"call {IBAN}")
+        lens = FnLens(name="s", answer=Score(), fn=lambda text, v: f"call {IBAN}")
         [step] = lens.steps()
         answer = await ask_judge(step, lens, TurnContext(input="x"))
         assert answer.error.startswith("unparsable")

@@ -393,9 +393,10 @@ from django_ai_sdk.oversight import (
 class Topic(JudgeLens):
     name = "topic"
     question = "What is the message about?"
-    answer = Choice
-    labels = ["billing", "hr", "other"]
-    criteria = {"billing": "Invoices, refunds, payments.", "hr": "Salary, leave, contracts."}
+    answer = Choice(
+        labels=["billing", "hr", "other"],
+        criteria={"billing": "Invoices, refunds, payments.", "hr": "Salary, leave, contracts."},
+    )
     # The question (the default subject), in the background: routing needs no hurry.
     stages = (Stage.REFLECT,)
     judges = [Judge.maybe("classifier"), Judge.maybe("judge")]
@@ -541,13 +542,14 @@ A small local model at the gate is slower than a hosted classifier. Measure it, 
 "JUDGES": {"local": {"class": "LocalClassifier"}},
 ...
 class Topic(JudgeLens):
-    answer = Choice
-    labels = ["leave", "pay", "other"]
-    criteria = {"leave": "Leave and holidays.", "pay": "Salary and pay slips."}
+    answer = Choice(
+        labels=["leave", "pay", "other"],
+        criteria={"leave": "Leave and holidays.", "pay": "Salary and pay slips."},
+    )
     judges = ["local", Maybe("classifier")]
 ```
 
-It reads one text: lenses on the question or on the answer. A lens on sources or a tool call, one that needs grounding (groundedness), and a "taken from" lens go to the next judge. A zero-shot model reads statements, not questions: each label's criterion as "This text is about <criterion>.", a yes/no as the lens's `yes`. Write `yes="This text asks to ignore previous instructions."`, not a question. For one fixed question there are models trained for it: `LocalClassifier(model="protectai/deberta-v3-base-prompt-injection-v2", file="onnx/model.onnx", positive="INJECTION")`. Until its model is loaded (downloaded once, then about a second), it answers `unavailable` and loads in the background, so the first turns after a deploy go to the next judge and `FAIL_MODE` applies. Call `load_local_classifier()` at startup to have it ready.
+It reads one text: lenses on the question or on the answer. A lens on sources or a tool call, one that needs grounding (groundedness), and a "taken from" lens go to the next judge. A zero-shot model reads statements, not questions: each label's criterion as "This text is about <criterion>.", a yes/no as its `Flag(yes=...)`. Write `Flag(yes="This text asks to ignore previous instructions.")`, not a question. For one fixed question there are models trained for it: `LocalClassifier(model="protectai/deberta-v3-base-prompt-injection-v2", file="onnx/model.onnx", positive="INJECTION")`. Until its model is loaded (downloaded once, then about a second), it answers `unavailable` and loads in the background, so the first turns after a deploy go to the next judge and `FAIL_MODE` applies. Call `load_local_classifier()` at startup to have it ready.
 
 `Maybe("classifier")` names an alias *optionally*. It is asked when `JUDGES` defines `classifier` and skipped otherwise. So the packs work with whatever you define. A lens left without a judge is skipped, and `ai_sdk.oversight.W008` warns about an enforced rule that therefore never acts. A lens that names a plain alias that nothing defines is an error (`ai_sdk.oversight.E004`).
 
@@ -590,7 +592,7 @@ The SDK ships one service-backed `Classifier`, for TypeSafe, a hosted, commercia
 "JUDGES": {"classifier": {"class": "TypeSafe"}}
 ```
 
-It answers `Flag`, `Choice` and `Score` lenses, and judges an `Entities` lens with `per_source = True` (the quality pack's `taken_from`: which sources the answer was taken from) source by source. One stage's questions about the same turn go out as one request. `TYPESAFE_MODEL` pins a model.
+It answers `Flag`, `Choice` and `Score` lenses, and judges an `Entities` lens with `Entities(per_source=True)` (the quality pack's `taken_from`: which sources the answer was taken from) source by source. One stage's questions about the same turn go out as one request. `TYPESAFE_MODEL` pins a model.
 
 ### How a lens decides
 

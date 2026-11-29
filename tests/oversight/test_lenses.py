@@ -161,7 +161,7 @@ class TestPatternLens:
 
     def test_it_answers_entities_only(self):
         with pytest.raises(ImproperlyConfigured, match="Entities only"):
-            PatternLens(name="x", patterns=["x"], answer=Flag).validate()
+            PatternLens(name="x", patterns=["x"], answer=Flag()).validate()
 
     def test_it_needs_patterns_or_keywords(self):
         with pytest.raises(ImproperlyConfigured, match="no `patterns`"):
@@ -389,8 +389,8 @@ class TestCheckLens:
 
     def test_validators_answer_a_flag(self):
         with pytest.raises(ImproperlyConfigured, match="validators answer a Flag"):
-            CheckLens(name="x", validators=[even], answer=Score).validate()
-        FnLens(name="x", answer=Score, fn=lambda text, context: 0.5).validate()
+            CheckLens(name="x", validators=[even], answer=Score()).validate()
+        FnLens(name="x", answer=Score(), fn=lambda text, context: 0.5).validate()
 
     def test_a_check_lens_needs_validators_or_its_own_check(self):
         with pytest.raises(ImproperlyConfigured, match="no `validators`"):
@@ -419,7 +419,7 @@ class TestCheckLens:
 class TestFlag:
     def test_a_dutch_word_is_not_a_yes(self):
         with pytest.raises(ValueError):
-            Flag.parse(JudgeLens(name="x"), "ja")
+            Flag().parse("ja")
 
 
 class TestAttributesBelongWhereTheyAreRead:
@@ -428,34 +428,43 @@ class TestAttributesBelongWhereTheyAreRead:
             CheckLens(name="x", validators=[even], judges=["judge"])
 
     def test_an_option_of_another_answer_type(self):
-        with pytest.raises(ValueError, match="labels"):
+        with pytest.raises(TypeError, match="labels"):
+            Flag(labels=["a"])  # ty: ignore[unknown-argument]
+        with pytest.raises(ImproperlyConfigured, match="labels"):
             JudgeLens(name="f", judges=["judge"], labels=["a"])
+        with pytest.raises(ValueError, match="labels"):
+            lens_from_dict({"kind": "judge", "name": "f", "judges": ["j"], "labels": ["a"]})
 
     def test_options_left_out_take_the_answer_types_defaults(self):
         flag = JudgeLens(name="f", judges=["judge"])
-        assert (flag.yes, flag.no) == ("Yes.", "No.")
-        score = JudgeLens(name="s", judges=["judge"], answer=Score, low="none")
+        assert flag.answer == Flag(yes="Yes.", no="No.")
+        score = Score(low="none")
         assert (score.low, score.middle, score.high) == ("none", "partly", "completely")
-        choice = JudgeLens(name="c", judges=["judge"], answer=Choice, labels=["a", "other"])
+        choice = Choice(labels=["a", "other"])
         assert (choice.default, choice.criteria) == ("", {})
-        assert not hasattr(flag, "labels")
+        assert choice.criteria is not Choice(labels=["a"]).criteria
+        assert not hasattr(flag.answer, "labels")
 
     def test_a_choice_set_default_must_be_among_its_labels(self):
         with pytest.raises(ImproperlyConfigured, match="default"):
             JudgeLens(
-                name="c", judges=["j"], answer=Choice, labels=["a", "b"], default="other"
+                name="c", judges=["j"], answer=Choice(labels=["a", "b"], default="other")
             ).validate()
 
     def test_a_judge_only_choice_needs_no_other_label(self):
-        lens = JudgeLens(name="c", judges=["j"], answer=Choice, labels=["a", "b"])
+        lens = JudgeLens(name="c", judges=["j"], answer=Choice(labels=["a", "b"]))
         lens.validate()
-        assert Choice.from_detections(lens, []) == "b"
+        assert lens.answer.from_detections([]) == "b"
+
+    def test_an_answer_type_not_an_instance_is_refused(self):
+        with pytest.raises(ImproperlyConfigured, match=r"write Score\(\)"):
+            JudgeLens(name="s", judges=["j"], answer=Score).validate()  # ty: ignore[invalid-argument-type]
 
 
 class TestFromDict:
     def test_a_pattern_lens(self):
         lens = lens_from_dict({"kind": "pattern", "name": "x", "keywords": ["acme"]})
-        assert isinstance(lens, PatternLens) and lens.answer is Entities
+        assert isinstance(lens, PatternLens) and lens.answer == Entities()
 
     async def test_a_check_lens_names_registered_validators(self):
         register_judge("test_even")(even)
@@ -476,8 +485,15 @@ class TestFromDict:
                 "stages": ["reflect"],
             }
         )
-        assert isinstance(lens, JudgeLens) and lens.answer is Choice
+        assert isinstance(lens, JudgeLens) and lens.answer == Choice(labels=["hr", "other"])
         assert lens.stages == (Stage.REFLECT,)
+
+    def test_flat_json_options_keep_the_presets_own(self):
+        lens = lens_from_dict({"preset": "refusal", "no": "Answers."})
+        assert lens.answer == Flag(yes=RefusalLens.answer.yes, no="Answers.")
+        assert RefusalLens.answer.no == "Answers, even partly."
+        score = lens_from_dict({"preset": "refusal", "answer": "score", "high": "fully"})
+        assert score.answer == Score(high="fully")
 
     def test_an_optional_alias_has_one_json_form(self):
         lens = lens_from_dict(

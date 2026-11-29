@@ -310,7 +310,7 @@ class TestFailModeAtEachStage:
             [
                 FnLens(
                     name="t",
-                    answer=Entities,
+                    answer=Entities(),
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
                     fn=broken,

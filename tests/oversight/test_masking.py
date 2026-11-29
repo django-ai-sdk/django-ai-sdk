@@ -71,7 +71,7 @@ class TestMasksThatCannotPoint:
     @pytest.mark.parametrize("fn", [found_without_spans, broken])
     async def test_masked_capture_keeps_only_the_shown_answer_it_could_not_mask(self, fn):
         lens = FnLens(
-            name="names", answer=Entities, subject=Subject.ANSWER, stages=[Stage.FINISH], fn=fn
+            name="names", answer=Entities(), subject=Subject.ANSWER, stages=[Stage.FINISH], fn=fn
         )
         rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
         name = policy(f"test-unmaskable-{fn.__name__}", [lens], [rule], capture=Capture.MASKED)
@@ -89,8 +89,7 @@ class TestMasksThatCannotPoint:
             lenses = [  # noqa: RUF012
                 JudgeLens(
                     name="topic",
-                    answer=Choice,
-                    labels=["hr", "other"],
+                    answer=Choice(labels=["hr", "other"]),
                     stages=[Stage.GATE],
                     judges=[Judge.pattern(keywords={"hr": ["salary"]})],
                 ),
@@ -122,7 +121,7 @@ class TestMasksThatChangeNothing:
 
         name = policy(
             f"fx-span-{span[0]}-{span[1]}",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=lying)],
+            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=lying)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name, "mail a@b.nl please")
@@ -136,7 +135,7 @@ class TestMasksThatChangeNothing:
 
         name = policy(
             "fx-idle-mask",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=masks_its_own_label)],
+            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=masks_its_own_label)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name, "[EMAIL] is here")
@@ -176,7 +175,7 @@ async def test_a_tool_result_too_long_for_its_judge_is_masked_chunk_by_chunk():
             ]
             return Answer(value=[text[s.start : s.end] for s in spans], spans=spans)
 
-    lens = JudgeLens(name="names", answer=Entities, stages=[Stage.GATE], judges=[ShortReader()])
+    lens = JudgeLens(name="names", answer=Entities(), stages=[Stage.GATE], judges=[ShortReader()])
     rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
     guard = await start(policy("fx-chunked", [lens], [rule]))
     result = "x" * 50 + " Jan " + "y" * 30 + " Jan"
@@ -188,7 +187,7 @@ def test_a_span_across_question_and_answer_masks_both_sides():
     from django_ai_sdk.oversight.guard.judging import Answered
     from django_ai_sdk.oversight.guard.masking import spans_for
 
-    lens = JudgeLens(name="who", answer=Entities, subject=Subject.EXCHANGE)
+    lens = JudgeLens(name="who", answer=Entities(), subject=Subject.EXCHANGE)
     found = Answered(lens, Stage.FINISH, Answer(value=["Jan Jansen"], spans=[TextSpan(start=4, end=15)]))
     question = spans_for([found], {"who"}, Subject.QUESTION, "ask Jan")
     answer = spans_for([found], {"who"}, Subject.ANSWER, "ask Jan")

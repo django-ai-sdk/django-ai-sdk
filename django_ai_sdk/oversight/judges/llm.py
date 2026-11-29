@@ -200,7 +200,7 @@ class LLMJudge(Judge):
         native_schema = schema_kwargs(generator, answer_model)
         kwargs = {**self.generation_kwargs, **native_schema}
         structured = bool(native_schema)
-        prompt = f"{render_turn(lens, context)}\n\nQuestion: {lens.answer.value_description(lens)}"
+        prompt = f"{render_turn(lens, context)}\n\nQuestion: {lens.answer.value_description(lens.question)}"
         if lens.guidance:
             prompt += f"\n\nHow to judge:\n{lens.guidance}"
         if not structured:

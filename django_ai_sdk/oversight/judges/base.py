@@ -271,7 +271,7 @@ async def ask_judge(
         return failed(f"not an answer: {type(answer).__name__}")
     if answer.value is not None and not answer.error:
         try:
-            answer.value = lens.answer.parse(lens, answer.value)
+            answer.value = lens.answer.parse(answer.value)
         except Exception as exc:
             answer = answer.model_copy(
                 update={"value": None, "error": f"unparsable: {type(exc).__name__}"}
@@ -337,12 +337,13 @@ def masked_clip(text: str, limit: int) -> str:
 def too_long(
     lens: Lens, context: TurnContext, *, input_chars: int, output_chars: int, tool_chars: int
 ) -> bool:
+    from django_ai_sdk.oversight.lenses import Entities
     from django_ai_sdk.oversight.patterns import mask_secrets
 
     judged: list[tuple[str, int]] = []
     if lens.subject in {Subject.QUESTION, Subject.EXCHANGE}:
         judged.append((context.input, input_chars))
-    per_source = lens.answer.kind == "entities" and lens.per_source
+    per_source = isinstance(lens.answer, Entities) and lens.answer.per_source
     if lens.subject in {Subject.ANSWER, Subject.EXCHANGE} or per_source:
         judged.append((context.output, output_chars))
     if lens.subject is Subject.TOOL_CALL and context.tool_call:

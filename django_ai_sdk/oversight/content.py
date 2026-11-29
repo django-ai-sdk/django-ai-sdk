@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from django.db import transaction
 from django.utils import timezone
 
-from django_ai_sdk.oversight.lenses import PIILens, SecretsLens
+from django_ai_sdk.oversight.lenses import Entities, PIILens, SecretsLens
 from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER, PII_PATTERNS, mask_all, mask_json
 from django_ai_sdk.oversight.types import (
     Answer,
@@ -196,10 +196,10 @@ def _detectors() -> tuple[Any, ...]:
 
 def stored_value(lens: Lens, answer: Answer) -> Any:
     value = serialize(answer.value)
-    if lens.answer.kind != "entities" or not value:
+    if not isinstance(lens.answer, Entities) or not value:
         return value
     items = value if isinstance(value, list) else [value]
-    labels = set(lens.labels)
+    labels = set(lens.answer.labels)
     if not labels and lens.reports_kinds(answer):
         return items
     return [item if item in labels else FOUND for item in items]

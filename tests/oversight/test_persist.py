@@ -111,7 +111,7 @@ class TestRecordingFailures:
 
         name = policy(
             "fx-mask-slow",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=slow_pii)],
+            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=slow_pii)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name)
@@ -158,7 +158,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_recorded_when_open(self):
         name = policy(
             "fx-hist-open",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=broken)],
+            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         messages = [
@@ -175,7 +175,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_withheld_when_closed(self):
         name = policy(
             "fx-hist-closed",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=broken)],
+            [FnLens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         with fail_closed_mode():

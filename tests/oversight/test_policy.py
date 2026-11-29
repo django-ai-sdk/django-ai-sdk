@@ -64,9 +64,7 @@ class ChildPolicy(Policy):
     lenses = [
         JudgeLens(
             name="topic",
-            answer=Choice,
-            labels=["a", "b"],
-            default="b",
+            answer=Choice(labels=["a", "b"], default="b"),
             judges=[Judge.pattern(keywords={"a": ["a"]})],
         )
     ]
@@ -147,8 +145,8 @@ class TestConditions:
         assert Condition(disputed.to_dict()).lenses("disputed") == {"x"}
 
     def test_only_a_yes_no_or_a_label_can_be_disputed(self):
-        score = JudgeLens(name="tox", answer=Score, judges=["judge"])
-        topic = JudgeLens(name="topic", answer=Choice, labels=["hr", "other"], judges=["judge"])
+        score = JudgeLens(name="tox", answer=Score(), judges=["judge"])
+        topic = JudgeLens(name="topic", answer=Choice(labels=["hr", "other"]), judges=["judge"])
         lenses = {"tox": score, "topic": topic}
         validate_rule(Rule("r", when=L("topic").disputed, then=Notify(to=[])), lenses)
         with pytest.raises(ImproperlyConfigured, match="only a yes/no or a label"):
@@ -213,7 +211,7 @@ class TestPolicies:
         @register_policy
         class Bad(Policy):
             name = "test-bad"
-            lenses = [JudgeLens(name="c", answer=Choice, judges=["judge"])]
+            lenses = [JudgeLens(name="c", answer=Choice(), judges=["judge"])]
 
         assert "test-bad" in get_invalid_policies()
 
@@ -661,9 +659,7 @@ class TestDeclarationsThatCannotWork:
             lenses = [  # noqa: RUF012
                 JudgeLens(
                     name="c",
-                    answer=Choice,
-                    labels=["a", "b"],
-                    default="other",
+                    answer=Choice(labels=["a", "b"], default="other"),
                     judges=[Judge.pattern(keywords={"a": ["a"]})],
                 )
             ]
@@ -676,7 +672,7 @@ class TestDeclarationsThatCannotWork:
             PatternLens(name="p", keywords=["x"], judges=["judge"])
 
     def test_a_score_is_read_on_the_scale_the_judge_was_told(self):
-        lens = JudgeLens(name="s", answer=Score)
+        lens = JudgeLens(name="s", answer=Score())
         assert Score.parse(lens, "1") == 1.0
         assert Score.parse(lens, 0.25) == 0.25
         for off_the_scale in (7, "10", -0.1, 1.5):
@@ -791,7 +787,7 @@ class TestDeclarations:
                 Answer(value=True, spans=[TextSpan(start=14, end=20, label="hr")]),
             ),
             Answered(
-                JudgeLens(name="names", answer=Entities),
+                JudgeLens(name="names", answer=Entities()),
                 Stage.GATE,
                 Answer(value=["person"], spans=[TextSpan(start=22, end=25, label="person")]),
             ),

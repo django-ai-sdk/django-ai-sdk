@@ -302,7 +302,7 @@ class TestChecks:
 
         name = policy(
             "fc-entities-classifier",
-            [JudgeLens(name="names", answer=Entities, question="Which?", judges=[Judge.typesafe()])],
+            [JudgeLens(name="names", answer=Entities(), question="Which?", judges=[Judge.typesafe()])],
             [Rule("r", when=L("names").is_true, then=Block(), mode=ENFORCE)],
         )
         with patch.object(TypeSafe, "missing", return_value=""):

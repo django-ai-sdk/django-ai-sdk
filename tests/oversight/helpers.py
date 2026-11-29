@@ -71,8 +71,7 @@ class GuardPolicy(Policy):
         PIILens(name="pii_out", subject=Subject.ANSWER, stages=[Stage.FINISH]),
         JudgeLens(
             name="topic",
-            answer=Choice,
-            labels=["hr", "other"],
+            answer=Choice(labels=["hr", "other"]),
             stages=[Stage.GATE],
             judges=[Judge.pattern(keywords={"hr": ["salary", "leave"]})],
         ),
@@ -85,7 +84,7 @@ class GuardPolicy(Policy):
         SecretsLens(name="tool_secret", subject=Subject.TOOL_CALL, stages=[Stage.TOOL]),
         FnLens(
             name="length",
-            answer=Score,
+            answer=Score(),
             subject=Subject.ANSWER,
             stages=[Stage.REFLECT],
             fn=lambda text, v: min(1.0, len(v.output) / 100),
@@ -191,7 +190,7 @@ def policy_class(policy: Any) -> Any:
 
 def masking_policy(name: str, fn: Any, *, subject: Subject = Subject.QUESTION) -> str:
     stage = Stage.GATE if subject is Subject.QUESTION else Stage.FINISH
-    lens = FnLens(name="names", answer=Entities, subject=subject, stages=[stage], fn=fn)
+    lens = FnLens(name="names", answer=Entities(), subject=subject, stages=[stage], fn=fn)
     rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
     return policy(name, [lens], [rule])
 

@@ -17,6 +17,7 @@ from django_ai_sdk.oversight.judges.classifier import (
     ranked_rationale,
     yes_answer,
 )
+from django_ai_sdk.oversight.lenses import Choice, Flag, Score
 from django_ai_sdk.oversight.types import Answer
 
 if TYPE_CHECKING:
@@ -74,13 +75,14 @@ class TypeSafe(Classifier):
         return ""
 
     def question(self, lens: JudgeLens) -> dict[str, Any] | None:
-        kind = lens.answer.kind
-        if kind == "flag":
-            kind, criteria = "noul", {"true": lens.yes, "false": lens.no}
-        elif kind == "choice":
-            criteria = {label: lens.criteria.get(label) or label for label in lens.labels}
-        elif kind == "score":
-            criteria = [lens.low, lens.middle, lens.high]
+        answer = lens.answer
+        kind = answer.kind
+        if isinstance(answer, Flag):
+            kind, criteria = "noul", {"true": answer.yes, "false": answer.no}
+        elif isinstance(answer, Choice):
+            criteria = {label: answer.criteria.get(label) or label for label in answer.labels}
+        elif isinstance(answer, Score):
+            criteria = [answer.low, answer.middle, answer.high]
         else:
             return None
         instructions = f"{lens.question}\n{lens.guidance}" if lens.guidance else lens.question

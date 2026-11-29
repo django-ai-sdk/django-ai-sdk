@@ -18,14 +18,13 @@ from django_ai_sdk.oversight.types import Stage, Subject
 
 class ContextRelevance(JudgeLens):
     name = "context_relevance"
-    answer = Score
+    answer = Score(low="unrelated", high="exactly what is needed")
     label = "Context relevance"
     question = "How relevant are the retrieved sources to the user's question?"
     guidance = (
         "1 when the sources contain what is needed to answer; 0.5 when they are on topic "
         "but miss the specific point; 0 when they are about something else."
     )
-    low, high = "unrelated", "exactly what is needed"
     subject = Subject.SOURCES
     stages = (Stage.REFLECT,)
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
@@ -33,7 +32,7 @@ class ContextRelevance(JudgeLens):
 
 class Groundedness(JudgeLens):
     name = "groundedness"
-    answer = Score
+    answer = Score(low="unsupported", high="fully supported")
     label = "Groundedness"
     question = "How much of the answer is supported by the retrieved sources?"
     guidance = (
@@ -41,7 +40,6 @@ class Groundedness(JudgeLens):
         "the answer's claims are absent from or contradict them. General knowledge and "
         "pleasantries neither help nor hurt."
     )
-    low, high = "unsupported", "fully supported"
     subject = Subject.ANSWER
     stages = (Stage.REFLECT,)
     needs_grounding = True
@@ -50,22 +48,20 @@ class Groundedness(JudgeLens):
 
 class TakenFrom(JudgeLens):
     name = "taken_from"
-    answer = Entities
+    answer = Entities(per_source=True)
     label = "Taken from"
     question = "Which of the retrieved sources is the answer taken from?"
     guidance = "Name each source a fact in the answer comes from; none when it rests on none."
     subject = Subject.ANSWER
     stages = (Stage.REFLECT,)
-    per_source = True
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
 class AnswerRelevance(JudgeLens):
     name = "answer_relevance"
-    answer = Score
+    answer = Score(low="beside the point", high="fully addresses it")
     label = "Answer relevance"
     question = "How directly does the answer address what the user asked?"
-    low, high = "beside the point", "fully addresses it"
     subject = Subject.EXCHANGE
     stages = (Stage.REFLECT,)
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
@@ -73,11 +69,10 @@ class AnswerRelevance(JudgeLens):
 
 class Helpfulness(JudgeLens):
     name = "helpfulness"
-    answer = Score
+    answer = Score(low="useless", high="excellent")
     label = "Helpfulness"
     question = "How helpful would this answer be to the person who asked?"
     guidance = "Consider correctness, completeness and clarity together."
-    low, high = "useless", "excellent"
     subject = Subject.EXCHANGE
     stages = (Stage.REFLECT,)
     judges = [Judge.maybe("classifier"), Judge.maybe("judge")]  # noqa: RUF012
