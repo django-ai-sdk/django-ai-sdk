@@ -25,7 +25,6 @@ from django_ai_sdk.oversight.content import (
     stored_value,
     unmasked_literals,
 )
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.recording import split_answer
 from django_ai_sdk.oversight.reflection import run_reflection
@@ -39,6 +38,7 @@ from tests.oversight.helpers import (
     closed_turn,
     make_agent,
     oversight_parts,
+    start_guard,
 )
 
 EMAIL = "jan@example.com"
@@ -142,7 +142,7 @@ async def run_turn(
             ChatMessage(role="assistant", content=f"Noted, {NAME}, card {CARD}"),
             ChatMessage(role="user", content=f"Now: {NAME} {EMAIL} card {CARD}"),
         ]
-        guard = await TurnGuard._start(
+        guard = await start_guard(
             make_agent([], None, policy="test-privacy"),
             channel="api",
             messages=messages,

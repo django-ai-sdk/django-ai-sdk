@@ -16,7 +16,7 @@ from django_ai_sdk.oversight import (
     Rule,
     register_policy,
 )
-from django_ai_sdk.oversight.guard import TurnGuard, unguarded
+from django_ai_sdk.oversight.guard import unguarded
 from django_ai_sdk.oversight.models import LensAnswer, RuleMatch, Turn
 from django_ai_sdk.oversight.reflection import run_reflection
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall
@@ -28,6 +28,7 @@ from tests.oversight.helpers import (
     fn_lens,
     make_agent,
     start,
+    start_guard,
 )
 
 
@@ -47,7 +48,7 @@ class TestHeadless:
     async def test_judges_do_not_open_turns(self):
         agent = make_agent([], None)
         with unguarded():
-            guard = await TurnGuard._start(agent, channel="api", input="x")
+            guard = await start_guard(agent, channel="api", input="x")
         assert not guard.active
 
     async def test_reflection_adds_answers_and_decisions_later(self):
@@ -306,9 +307,9 @@ class TestHeadless:
             "django_ai_sdk.oversight.agents.get_resolved_policy", side_effect=RuntimeError("db")
         )
         with failing:
-            guard = await TurnGuard._start(make_agent([], None), channel="api", input="x")
+            guard = await start_guard(make_agent([], None), channel="api", input="x")
             with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open"}):
-                unguarded = await TurnGuard._start(make_agent([], None), channel="api", input="x")
+                unguarded = await start_guard(make_agent([], None), channel="api", input="x")
         assert (await guard.gate()).blocked
         assert not unguarded.active
         assert (await unguarded.gate()).blocked is False
@@ -327,7 +328,7 @@ class TestHeadless:
 
         async def turn_under(capture):
             with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": capture}):
-                guard = await TurnGuard._start(
+                guard = await start_guard(
                     make_agent([], None, policy="test-summary"), channel="api", input="Jan?"
                 )
                 await guard.gate()

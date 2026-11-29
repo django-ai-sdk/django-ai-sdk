@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import threading
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, ClassVar
 from unittest.mock import patch
@@ -353,8 +354,29 @@ async def delegation(sub_cls: type[Agent]) -> Any:
     return SubagentStreamFilter(haystack_agent, name="sub", subagent=subagent)
 
 
+async def start_guard(agent: Any, **opening: Any) -> TurnGuard:
+    """A turn guard of `agent` that is not current and stays open until the test closes it.
+
+    `open_turn` would make it current for a block and close it; these tests drive it by hand.
+    """
+    return await TurnGuard._start(agent, **opening)
+
+
+@contextlib.contextmanager
+def watching_guard_starts(watch: Callable[[dict[str, Any]], None]) -> Iterator[None]:
+    """Call `watch` with the keyword arguments of every turn guard started in the block."""
+    real = TurnGuard._start.__func__
+
+    async def start(cls: type[TurnGuard], *args: Any, **kwargs: Any) -> TurnGuard:
+        watch(kwargs)
+        return await real(cls, *args, **kwargs)
+
+    with patch.object(TurnGuard, "_start", classmethod(start)):
+        yield
+
+
 async def start(policy: str, text: str = "hello", **kwargs: Any) -> TurnGuard:
-    guard = await TurnGuard._start(
+    guard = await start_guard(
         make_agent([], None, policy=policy), channel="api", input=text, **kwargs
     )
     assert guard.active

@@ -8,7 +8,6 @@ import pytest
 from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import Entities, L, Mask, Rule
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import RuleMatch
 from django_ai_sdk.oversight.reflection import run_reflection
 from django_ai_sdk.oversight.types import (
@@ -26,6 +25,7 @@ from tests.oversight.helpers import (
     make_agent,
     policy,
     start,
+    start_guard,
 )
 
 
@@ -139,7 +139,7 @@ class TestReflect:
 
         answer = "Call +31 6 12345678 for it."
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "masked"}):
-            guard = await TurnGuard._start(
+            guard = await start_guard(
                 make_agent([], None, policy="test-masking"), channel="api", input="who?"
             )
             guard.message_id = str(uuid.uuid4())

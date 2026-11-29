@@ -22,6 +22,7 @@ from tests.oversight.helpers import (
     make_agent,
     race,
     start,
+    start_guard,
 )
 
 QUESTION = "my salary is low, mail jan@example.com about it"
@@ -39,7 +40,7 @@ async def a_turn_in(thread, text: str = QUESTION) -> str:
     from django.test import override_settings
 
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-        guard = await TurnGuard._start(
+        guard = await start_guard(
             make_agent([], None), channel="chat", input=text, thread_id=str(thread.id)
         )
         await guard.gate()
@@ -51,7 +52,7 @@ async def a_threadless_turn(user=None, text: str = QUESTION) -> str:
     from django.test import override_settings
 
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-        guard = await TurnGuard._start(make_agent([], None), channel="api", input=text, user=user)
+        guard = await start_guard(make_agent([], None), channel="api", input=text, user=user)
         await guard.gate()
         await guard.finish(ANSWER)
         return str(await guard.close())
@@ -154,7 +155,7 @@ class TestDeletedThreads:
 
         thread = await a_thread()
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-            guard = await TurnGuard._start(
+            guard = await start_guard(
                 make_agent([], None), channel="chat", input=QUESTION, thread_id=str(thread.id)
             )
             await guard.gate()
@@ -265,7 +266,7 @@ class TestDeletedUsers:
 
         user = await UserFactory.acreate()
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-            guard = await TurnGuard._start(
+            guard = await start_guard(
                 make_agent([], None), channel="api", input=QUESTION, user=user
             )
             await guard.gate()

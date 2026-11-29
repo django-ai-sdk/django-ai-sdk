@@ -38,6 +38,7 @@ from tests.oversight.helpers import (
     slow_no,
     slow_yes,
     start,
+    start_guard,
     yes,
 )
 
@@ -457,7 +458,7 @@ class TestBrokenHandlers:
         from tests.oversight.helpers import make_agent
 
         with patch.object(TurnGuard, "under_policy", raising):
-            guard = await TurnGuard._start(
+            guard = await start_guard(
                 make_agent([], None, policy="no-such-policy"), channel="api", input="hi"
             )
             gate_result = await guard.gate()

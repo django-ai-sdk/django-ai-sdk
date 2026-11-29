@@ -5,13 +5,12 @@ from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.authoring.models import AuthoredPolicy
 from django_ai_sdk.oversight.authoring.schemas import PolicyIn, TryIn
 from django_ai_sdk.oversight.authoring.services import AuthoringService
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.registry import find_policy_class
 from django_ai_sdk.oversight.registry import get_resolved_policy
 from django_ai_sdk.permissions import ConflictError, PermissionDenied
 
 from tests.oversight.authoring.helpers import AUTHOR, VIEW, refunds
-from tests.oversight.helpers import make_agent
+from tests.oversight.helpers import make_agent, start_guard
 from tests.oversight.review.helpers import reader
 
 
@@ -30,7 +29,7 @@ def judged(*judges) -> dict:
 
 
 async def gate(policy: str, text: str):
-    guard = await TurnGuard._start(make_agent([], None, policy=policy), channel="api", input=text)
+    guard = await start_guard(make_agent([], None, policy=policy), channel="api", input=text)
     return await guard.gate()
 
 

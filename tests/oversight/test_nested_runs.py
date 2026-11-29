@@ -29,6 +29,7 @@ from tests.oversight.helpers import (
     chat,
     delegation,
     make_agent,
+    start_guard,
 )
 
 
@@ -66,7 +67,7 @@ def secret_subagent(ran: list[str], *responses: Any) -> type[Agent]:
 class TestNestedRuns:
     async def outer(self) -> TurnGuard:
         agent, _ = agent_with("x", policy=LenientPolicy)
-        guard = await TurnGuard._start(agent, channel="chat", input="hi")
+        guard = await start_guard(agent, channel="chat", input="hi")
         assert guard.active
         return guard
 
@@ -137,7 +138,7 @@ class TestNestedRuns:
 
     async def test_a_closed_turn_is_never_joined(self):
         agent, model = agent_with("Sure.")
-        outer = await TurnGuard._start(agent, channel="chat", input="hi")
+        outer = await start_guard(agent, channel="chat", input="hi")
         go = asyncio.Event()
 
         async def later() -> Any:
@@ -159,7 +160,7 @@ class TestNestedRuns:
 class TestSubagents:
     async def test_its_policy_checks_its_tools_under_a_laxer_coordinator(self):
         ran: list[str] = []
-        lenient = await TurnGuard._start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         component = await delegation(secret_subagent(ran))
@@ -221,14 +222,14 @@ class TestSubagents:
         monkeypatch.setattr(runs, "run_with_oversight", spy)
         context = [HaystackChatMessage.from_user(f"my key is {SECRET}")]
         await component.run_async(messages=context, task="who")
-        guard = await TurnGuard._start(make_agent([], None), channel="chat", input="x")
+        guard = await start_guard(make_agent([], None), channel="chat", input="x")
         with guarding(guard):
             await component.run_async(messages=context, task="who")
         assert handed == [[], context]
 
     async def test_a_child_turns_tool_calls_stay_in_the_child_turn(self):
         ran: list[str] = []
-        lenient = await TurnGuard._start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         component = await delegation(secret_subagent(ran, call("send", text="hello"), "done"))
@@ -257,7 +258,7 @@ class TestSubagents:
             def get_llm(self, **kwargs: Any) -> Any:
                 return MockChatGenerator(responses=[call("patient"), "done"])
 
-        lenient = await TurnGuard._start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         streamed: list[Any] = []
@@ -333,7 +334,7 @@ class TestSubagents:
 
     async def test_the_same_policy_joins_the_coordinators_turn(self):
         ran: list[str] = []
-        guard = await TurnGuard._start(make_agent([], None), channel="chat", input="x")
+        guard = await start_guard(make_agent([], None), channel="chat", input="x")
         component = await delegation(secret_subagent(ran))
         with guarding(guard):
             await component.run_async(messages=[HaystackChatMessage.from_user("x")], task="send")
@@ -364,7 +365,7 @@ class TestSubagents:
         from django_ai_sdk.agents.subagent import subagent_response
 
         ran: list[str] = []
-        guard = asyncio.run(TurnGuard._start(make_agent([], None), channel="chat", input="x"))
+        guard = asyncio.run(start_guard(make_agent([], None), channel="chat", input="x"))
         component = asyncio.run(delegation(secret_subagent(ran, "done")))
         with guarding(guard):
             result = component.run(messages=[HaystackChatMessage.from_user("x")], task="send")

@@ -13,7 +13,6 @@ from django_ai_sdk.adapters.citations import NumberedSource, SourceRegistry
 from django_ai_sdk.agents import ToolAgent, ToolAgentConfig
 from django_ai_sdk.conversation.models import Thread
 from django_ai_sdk.memories.models import Entry, ThreadMemory
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.permissions import AllowAll
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
@@ -25,6 +24,7 @@ from tests.oversight.helpers import (
     call,
     chat_turns,
     make_agent,
+    start_guard,
 )
 
 
@@ -37,7 +37,7 @@ class TestSeededSources:
         registry.add(
             [NumberedSource(title="Pay · §2", content="the 25th", doc_id="d2", chunk_id="c2")]
         )
-        guard = await TurnGuard._start(make_agent([], None), channel="api", input="q")
+        guard = await start_guard(make_agent([], None), channel="api", input="q")
 
         guard.set_sources(registry.all, seeded=registry.seeded)
 

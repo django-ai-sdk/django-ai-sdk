@@ -43,6 +43,7 @@ from tests.oversight.helpers import (
     lookup_tool,
     make_agent,
     start,
+    start_guard,
 )
 
 IBAN = "NL91ABNA0417164300"
@@ -90,7 +91,7 @@ class TestHooks:
 class TestToolCallsInTheTurn:
     async def guard(self) -> TurnGuard:
         agent, _ = agent_with("x", policy=RunPolicy)
-        guard = await TurnGuard._start(agent, channel="run", input="find Jan")
+        guard = await start_guard(agent, channel="run", input="find Jan")
         assert guard.active
         return guard
 
