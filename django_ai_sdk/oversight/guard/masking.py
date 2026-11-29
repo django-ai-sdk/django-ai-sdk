@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 from django_ai_sdk.oversight.conf import deadline_ms, setting
 from django_ai_sdk.oversight.guard.judging import (
-    FAIL_CLOSED_ACTIONS,
     Answered,
     Matched,
     TurnState,
@@ -27,12 +26,11 @@ from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.judges.base import TOO_LONG, Judge
 from django_ai_sdk.oversight.lenses import Entities
 from django_ai_sdk.oversight.patterns import mask_all
-from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
+from django_ai_sdk.oversight.rules import FAIL_CLOSED_ACTIONS, Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import Mode, Stage, Subject, TextSpan, TurnContext
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
-    from collections.abc import Set as AbstractSet
 
     from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.oversight.guard import TurnGuard
@@ -103,7 +101,7 @@ class TurnMasks:
                     first.acted += [a for a in match.acted if a.kind not in kinds]
                     first.failed = first.failed and match.failed
         for match in by_rule.values():
-            acting = [a for a in match.acted if a.kind in FAIL_CLOSED_ACTIONS]
+            acting = [a for a in match.acted if isinstance(a, FAIL_CLOSED_ACTIONS)]
             for action in acting:
                 if judged.blocked:
                     break
@@ -111,7 +109,7 @@ class TurnMasks:
                     judged.block(block_message(match, action))
                 elif isinstance(action, RestrictTools) and not action.names:
                     judged.block(removed_tool_message(match, action))
-            protects = any(a.kind in FAIL_CLOSED_ACTIONS for a in match.rule.then)
+            protects = any(isinstance(a, FAIL_CLOSED_ACTIONS) for a in match.rule.then)
             if acting or (match.rule.mode is Mode.REPORT and protects):
                 judged.matched.append(Matched(match.rule, match.stage, acting, failed=match.failed))
         judged.restrict = restricted_tools(judged.matched, None)
@@ -217,10 +215,10 @@ async def judge_other_text(
 
 def chunk_chars(policy: ResolvedPolicy, lenses: Iterable[Lens]) -> int | None:
     limits = [
-        judge.TEXT_CHARS
+        judge.text_limit
         for lens in lenses
         for judge in policy.judges_for(lens)
-        if isinstance(judge, Judge) and judge.TEXT_CHARS
+        if isinstance(judge, Judge) and judge.text_limit
     ]
     return min(limits, default=None)
 
@@ -245,15 +243,18 @@ def _enforced_rules(policy: ResolvedPolicy) -> list[Rule]:
     return [rule for rule in policy.rules.values() if rule.mode is Mode.ENFORCE]
 
 
-def _lenses_read_by(rules: Iterable[Rule], kinds: AbstractSet[str]) -> set[str]:
-    """The lenses read by the rules that take an action of one of `kinds`."""
+def _lenses_read_by(rules: Iterable[Rule], actions: tuple[type[Action], ...]) -> set[str]:
+    """The lenses read by the rules that take one of `actions`."""
     return {
-        name for rule in rules if any(a.kind in kinds for a in rule.then) for name in rule.lenses()
+        name
+        for rule in rules
+        if any(isinstance(a, actions) for a in rule.then)
+        for name in rule.lenses()
     }
 
 
 def gate_masking_lenses(policy: ResolvedPolicy) -> list[Lens]:
-    names = _lenses_read_by(_enforced_rules(policy), {"mask"})
+    names = _lenses_read_by(_enforced_rules(policy), (Mask,))
     return [
         lens
         for lens in policy.active_lenses(Stage.GATE, Subject.QUESTION)

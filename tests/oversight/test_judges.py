@@ -434,7 +434,7 @@ class TestAliases:
 class TestJudgeConfigs:
     def test_a_kind_calls_its_constructor_with_the_other_keys(self):
         judge = judge_from_dict({"kind": "local", "positive": "INJECTION", "text_chars": 99})
-        assert (type(judge).__name__, judge.positive, judge.TEXT_CHARS) == ("LocalClassifier", "INJECTION", 99)
+        assert (type(judge).__name__, judge.positive, judge.text_limit) == ("LocalClassifier", "INJECTION", 99)
 
     @pytest.mark.parametrize(
         ("config", "says"),
@@ -1228,8 +1228,8 @@ class TestTooLongToJudge:
             answer = await ask_judge(Judge.typesafe(text_chars=10), lens, TurnContext(output="a" * 11))
         assert answer is not None and answer.error == TOO_LONG
         request.assert_not_awaited()
-        assert (Judge.llm(text_chars=50).TEXT_CHARS, Judge.local(text_chars=60).TEXT_CHARS) == (50, 60)
-        assert Judge.typesafe().TEXT_CHARS == TypeSafe.TEXT_CHARS
+        assert (Judge.llm(text_chars=50).text_limit, Judge.local(text_chars=60).text_limit) == (50, 60)
+        assert Judge.typesafe().text_limit == TypeSafe.TEXT_CHARS
         assert Judge.typesafe(text_chars=10).batch_key() != Judge.typesafe().batch_key()
 
     async def test_too_long_counts_as_a_match_and_refuses(self):

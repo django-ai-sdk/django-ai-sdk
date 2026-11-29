@@ -11,7 +11,7 @@ from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.permissions import OversightDefaultPermission
 from django_ai_sdk.oversight.schemas import ResolveIn, TurnFilter
-from django_ai_sdk.oversight.services import TURN_COLUMNS, OversightService
+from django_ai_sdk.oversight.services import OversightService
 from django_ai_sdk.permissions import (
     ConflictError,
     Operation,
@@ -154,7 +154,22 @@ class TestTurns:
         )
         turn = await Turn.objects.aget(id=turn.id)
         [row] = (await OversightService.list_turns(user=await reader(METRICS))).items
-        for column in TURN_COLUMNS:
+        columns = (
+            "created_at",
+            "status",
+            "channel",
+            "agent_id",
+            "agent_name",
+            "policy",
+            "outcome",
+            "report_outcome",
+            "severity",
+            "model",
+            "tokens",
+            "cost",
+            "latency_ms",
+        )
+        for column in columns:
             assert getattr(row, column) == getattr(turn, column), column
 
     async def test_a_cursor_it_did_not_hand_out_is_refused(self):

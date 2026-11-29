@@ -51,21 +51,6 @@ if TYPE_CHECKING:
     from django_ai_sdk.types import UserType
 
 MAX_DAYS = 365
-TURN_COLUMNS = (
-    "created_at",
-    "status",
-    "channel",
-    "agent_id",
-    "agent_name",
-    "policy",
-    "outcome",
-    "report_outcome",
-    "severity",
-    "model",
-    "tokens",
-    "cost",
-    "latency_ms",
-)
 PREVIEW_CHARS = 160
 LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,99}")
 CONTENT_KEYS = frozenset(
@@ -435,8 +420,20 @@ def _turn_out(
     text = (content or {}).get("shown_input") or (content or {}).get("input")
     preview = text[:PREVIEW_CHARS] if isinstance(text, str) else ""
     return TurnOut(
-        **{column: getattr(turn, column) for column in TURN_COLUMNS},
         id=str(turn.id),
+        created_at=turn.created_at,
+        status=turn.status,
+        channel=turn.channel,
+        agent_id=turn.agent_id,
+        agent_name=turn.agent_name,
+        policy=turn.policy,
+        outcome=turn.outcome,
+        report_outcome=turn.report_outcome,
+        severity=turn.severity,
+        model=turn.model,
+        tokens=turn.tokens,
+        cost=turn.cost,
+        latency_ms=turn.latency_ms,
         labels=turn.labels or {},
         matches=matches,
         reviews_open=reviews_open,

@@ -152,7 +152,7 @@ class Classifier(Judge):
     external: ClassVar[str] = "classifier"
     timeout = 20.0
 
-    TEXT_CHARS: int = 30_000
+    TEXT_CHARS: ClassVar[int] = 30_000
     SOURCE_CHARS: ClassVar[int] = 8_000
     SOURCES_CHARS: ClassVar[int] = 32_000
     TOOL_CALL_CHARS: ClassVar[int] = 4_000
@@ -170,8 +170,8 @@ class Classifier(Judge):
     def batch_key(self) -> str:
         """Only judges with the same configuration share a call."""
         described = {k: v for k, v in self.describe().items() if k != "name"}
-        if self.own_text_chars is not None:
-            described["text_chars"] = self.own_text_chars
+        if self.text_chars is not None:
+            described["text_chars"] = self.text_chars
         return f"{type(self).__qualname__}:{json.dumps(described, sort_keys=True, default=str)}"
 
     def answers(self, lens: Lens) -> bool:
@@ -233,9 +233,9 @@ class Classifier(Judge):
                 for h in context.history[-HISTORY_MESSAGES:]
             ]
         if subject is not Subject.TOOL_CALL or lens.reads_question:
-            state["user_message"] = self.text(context.input, self.TEXT_CHARS)
+            state["user_message"] = self.text(context.input, self.text_limit)
         if subject in {Subject.ANSWER, Subject.EXCHANGE}:
-            state["assistant_reply"] = self.text(context.output, self.TEXT_CHARS)
+            state["assistant_reply"] = self.text(context.output, self.text_limit)
         if subject in {Subject.SOURCES, Subject.ANSWER} and (
             labelled := self.labelled_sources(context, earlier=subject is Subject.ANSWER)
         ):
@@ -258,8 +258,8 @@ class Classifier(Judge):
         return too_long(
             lens,
             context,
-            input_chars=self.TEXT_CHARS,
-            output_chars=self.TEXT_CHARS,
+            input_chars=self.text_limit,
+            output_chars=self.text_limit,
             tool_chars=self.TOOL_CALL_CHARS,
         )
 
@@ -284,8 +284,8 @@ class Classifier(Judge):
             return Answer(error=TOO_LONG)
         labelled = self.labelled_sources(context, earlier=True)
         state = {
-            "user_message": self.text(context.input, self.TEXT_CHARS),
-            "assistant_reply": self.text(context.output, self.TEXT_CHARS),
+            "user_message": self.text(context.input, self.text_limit),
+            "assistant_reply": self.text(context.output, self.text_limit),
         }
         questions = {label: self.source_question(source) for label, source in labelled}
         questions = {label: q for label, q in questions.items() if q is not None}

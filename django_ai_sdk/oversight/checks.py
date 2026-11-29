@@ -38,7 +38,7 @@ from django_ai_sdk.oversight.registry import (
     get_invalid_policies,
     get_policies,
 )
-from django_ai_sdk.oversight.rules import Block, Mask, Notify, RestrictTools
+from django_ai_sdk.oversight.rules import FAIL_CLOSED_ACTIONS, Block, Mask, Notify, RestrictTools
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage
 
 if TYPE_CHECKING:
@@ -185,8 +185,8 @@ def agent_runtime_bases() -> list[type]:
 def agent_policy_name(cls: type) -> str:
     from django_ai_sdk.oversight.agents import attribute_policy
 
-    name, source = attribute_policy(cls)
-    return name if source == "agent" else ""
+    chosen = attribute_policy(cls)
+    return chosen.name if chosen.source == "agent" else ""
 
 
 def agent_checks() -> list[Any]:
@@ -297,7 +297,7 @@ def waiting_rule_checks(name: str, resolved: ResolvedPolicy) -> list[Any]:
             for n in sorted(rule.lenses())
             if (lens := resolved.lenses.get(n)) is not None and lens.enabled
         ]
-        stopping = sorted({a.kind for a in rule.then} & {Block.kind, RestrictTools.kind})
+        stopping = sorted({a.kind for a in rule.then if isinstance(a, Block | RestrictTools)})
         inline = [lens.name for lens in lenses if set(lens.stages) & set(INLINE_STAGES)]
         reflect_only = [lens.name for lens in lenses if set(lens.stages) == {Stage.REFLECT}]
         if stopping and inline and reflect_only:
@@ -403,8 +403,6 @@ def built_judges(resolved: ResolvedPolicy, lens: Lens) -> list[Judge]:
 
 
 def deadline_errors(name: str, resolved: ResolvedPolicy) -> list[Any]:
-    from django_ai_sdk.oversight.guard.judging import FAIL_CLOSED_ACTIONS
-
     messages: list[Any] = []
     for stage in (Stage.GATE, Stage.TOOL):
         deadline = deadline_ms(stage)
@@ -421,7 +419,7 @@ def deadline_errors(name: str, resolved: ResolvedPolicy) -> list[Any]:
                 slow[lens.name] = max(timeouts)
         for rule in resolved.active_rules():
             protective = [
-                a for a in rule.then if a.kind in FAIL_CLOSED_ACTIONS and stage in a.effective
+                a for a in rule.then if isinstance(a, FAIL_CLOSED_ACTIONS) and stage in a.effective
             ]
             reads = sorted(rule.lenses() & set(slow))
             if rule.mode is not Mode.ENFORCE or not protective or not reads:

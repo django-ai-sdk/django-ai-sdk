@@ -119,7 +119,7 @@ class LLMJudge(Judge):
 
     external: ClassVar[str] = "model gateway"
     timeout = JUDGE_TIMEOUT
-    TEXT_CHARS: int = INPUT_CHARS
+    TEXT_CHARS: ClassVar[int] = INPUT_CHARS
     instructions = JUDGE_INSTRUCTIONS
 
     def __init__(
@@ -145,8 +145,8 @@ class LLMJudge(Judge):
 
     def text_limits(self) -> tuple[int, int]:
         """The question and answer limits; `text_chars`, when given, replaces both."""
-        if self.own_text_chars is not None:
-            return self.own_text_chars, self.own_text_chars
+        if self.text_chars is not None:
+            return self.text_chars, self.text_chars
         return INPUT_CHARS, OUTPUT_CHARS
 
     def describe(self) -> dict[str, Any]:

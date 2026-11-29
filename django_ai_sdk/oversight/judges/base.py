@@ -71,9 +71,9 @@ class Judge(ABC):
     external: ClassVar[str] = ""
     timeout: float = DEFAULT_TIMEOUT
     name: str = ""
-    TEXT_CHARS: int = 0
+    TEXT_CHARS: ClassVar[int] = 0
     # The `text_chars` this judge was built with, None when it keeps its class's limit.
-    own_text_chars: int | None = None
+    text_chars: int | None = None
 
     def __init__(
         self, *, name: str = "", timeout: float | None = None, text_chars: int | None = None
@@ -83,7 +83,12 @@ class Judge(ABC):
         if timeout is not None:
             self.timeout = timeout
         if text_chars is not None:
-            self.TEXT_CHARS = self.own_text_chars = text_chars
+            self.text_chars = text_chars
+
+    @property
+    def text_limit(self) -> int:
+        """The most text this judge reads: its own `text_chars`, else its class's `TEXT_CHARS`."""
+        return self.TEXT_CHARS if self.text_chars is None else self.text_chars
 
     @staticmethod
     def pattern(**options: Any) -> PatternJudge:

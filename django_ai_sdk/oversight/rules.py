@@ -354,6 +354,8 @@ ACTION_KINDS: dict[str, type[Action]] = {
 
 ACTION_ORDER = tuple(cls.kind for cls in (Block, RestrictTools, Mask, Queue, Notify))
 USER_FACING = frozenset({Block.kind, RestrictTools.kind, Mask.kind})
+# The actions a rule keeps when a lens it reads failed and the stage fails closed.
+FAIL_CLOSED_ACTIONS: tuple[type[Action], ...] = (Block, Mask, RestrictTools)
 
 
 def action_from_dict(node: Mapping[str, Any]) -> Action:

@@ -234,7 +234,8 @@ def _dependents(name: str) -> list[str]:
     named = []
     for agent_id, agent in sorted(registry.all().items()):
         try:
-            if attribute_policy(agent)[0] == name:
+            chosen = attribute_policy(agent)
+            if chosen.source == "agent" and chosen.name == name:
                 named.append(agent_id)
         except TypeError:
             continue

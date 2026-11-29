@@ -435,6 +435,21 @@ class TestStillUsed:
         with pytest.raises(UserError, match="name it in code"):
             await AuthoringService.delete_policy("refunds", user=await author())
 
+    async def test_an_agent_on_the_default_policy_does_not_name_it_in_code(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from django.test import override_settings
+        from django_ai_sdk.agents.registry import registry
+
+        await save()
+        monkeypatch.setitem(registry._instances, "default-bot", SimpleNamespace(oversight=None))
+        with (
+            override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "refunds"}),
+            pytest.raises(UserError, match="it is DEFAULT_POLICY") as refused,
+        ):
+            await AuthoringService.delete_policy("refunds", user=await author())
+        assert "name it in code" not in str(refused.value)
+
 
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)

@@ -12,7 +12,7 @@ from django_ai_sdk.oversight.judges.base import (
     sampled,
 )
 from django_ai_sdk.oversight.judges.classifier import batched
-from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
+from django_ai_sdk.oversight.rules import FAIL_CLOSED_ACTIONS, Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import (
     INLINE_STAGES,
     Answer,
@@ -61,8 +61,6 @@ class Answered:
 
 
 NO_JUDGE = "no judge can run here"
-
-FAIL_CLOSED_ACTIONS = frozenset({"block", "mask", "restrict_tools"})
 
 
 @dataclass
@@ -275,7 +273,7 @@ def match_rules(
         if decided:
             matched.append(Matched(rule, stage, acted))
         elif fail_closed and decided is None:
-            kept = [a for a in acted if a.kind in FAIL_CLOSED_ACTIONS]
+            kept = [a for a in acted if isinstance(a, FAIL_CLOSED_ACTIONS)]
             if kept:
                 matched.append(Matched(rule, stage, kept, failed=True))
     return matched
