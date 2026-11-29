@@ -27,7 +27,6 @@ from django_ai_sdk.oversight.judges.base import (
     registered_judges,
     takes_text_and_context,
 )
-from django_ai_sdk.oversight.lenses import JudgeLens
 from django_ai_sdk.oversight.notifiers import configured_notifiers, is_notifier_config
 from django_ai_sdk.oversight.policy import (
     PREFIX,
@@ -339,7 +338,6 @@ def judge_pool_checks() -> list[Any]:
         functions.extend(
             (f"{function_name(spec)} on lens {lens.name!r} in policy {name!r}", spec)
             for lens in lenses
-            if isinstance(lens, JudgeLens)
             for spec in lens.judges
             if is_function_judge(spec)
         )

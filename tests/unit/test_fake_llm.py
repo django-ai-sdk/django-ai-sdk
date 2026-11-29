@@ -53,13 +53,13 @@ class TestFakeLLM:
         assert text_of(parts) == "On its way."
 
     async def test_a_model_judge_runs_on_it(self):
-        from django_ai_sdk.oversight import JudgeLens
+        from django_ai_sdk.oversight import Lens
         from django_ai_sdk.oversight import Judge
         from django_ai_sdk.oversight.judges.base import ask_judge
         from django_ai_sdk.oversight.types import TurnContext
 
         fake = FakeLLM('{"value": true, "confidence": 0.9, "rationale": "r"}')
-        lens = JudgeLens(name="f", question="Is it rude?")
+        lens = Lens(name="f", question="Is it rude?")
         answer = await ask_judge(Judge.llm(llm=fake), lens, TurnContext(input="hi"))
         assert answer is not None and (answer.value, answer.confidence) == (True, 0.9)
         assert len(fake.calls) == 1

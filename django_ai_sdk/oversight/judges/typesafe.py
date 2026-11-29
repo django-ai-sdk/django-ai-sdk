@@ -21,7 +21,7 @@ from django_ai_sdk.oversight.lenses import Choice, Flag, Score
 from django_ai_sdk.oversight.types import Answer
 
 if TYPE_CHECKING:
-    from django_ai_sdk.oversight.lenses import JudgeLens
+    from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import Source
 
 TYPESAFE_TIMEOUT = 20.0
@@ -74,7 +74,7 @@ class TypeSafe(Classifier):
             return "typesafe-sdk is not installed (pip install django-ai-sdk[typesafe])"
         return ""
 
-    def question(self, lens: JudgeLens) -> dict[str, Any] | None:
+    def question(self, lens: Lens) -> dict[str, Any] | None:
         answer = lens.answer
         kind = answer.kind
         if isinstance(answer, Flag):

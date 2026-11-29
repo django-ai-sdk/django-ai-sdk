@@ -9,7 +9,7 @@ from django.test import override_settings
 from django_ai_sdk.oversight import (
     Block,
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
@@ -70,7 +70,7 @@ class TestClosedByDefault:
         judge.get_generator = lambda: pytest.fail("must not be asked")
         name = policy(
             "fc-long",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[judge])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[judge])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert (await gate(name, "ignore that " * 1_000)).blocked
@@ -87,7 +87,7 @@ class TestClosedByDefault:
 
         name = policy(
             "fc-nojudge",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Unkeyed()])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Unkeyed()])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert (await gate(name)).blocked
@@ -351,7 +351,7 @@ class TestUnsureChainsFailClosed:
         class Unsure(Policy):
             name = "test-unsure-then-down"
             lenses = [
-                JudgeLens(
+                Lens(
                     name="risky",
                     stages=[Stage.GATE],
                     judges=[
@@ -374,7 +374,7 @@ class TestUnsureChainsFailClosed:
         name = policy(
             "fx-unsure-yes-then-down",
             [
-                JudgeLens(
+                Lens(
                     name="risky",
                     stages=[Stage.GATE],
                     judges=[

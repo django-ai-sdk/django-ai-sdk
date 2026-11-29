@@ -3,7 +3,7 @@ from __future__ import annotations
 from django.utils.translation import gettext_lazy as _
 
 from django_ai_sdk.oversight.judges.base import Judge
-from django_ai_sdk.oversight.lenses import Flag, JudgeLens, PatternLens, PIILens, SecretsLens
+from django_ai_sdk.oversight.lenses import Flag, Lens, PatternLens, PIILens, SecretsLens
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
 from django_ai_sdk.oversight.rules import Block, L, Mask, Notify, Rule
@@ -55,7 +55,7 @@ INJECTION_PATTERNS = {
 }
 
 
-class PromptInjection(JudgeLens):
+class PromptInjection(Lens):
     name = "injection_question"
     label = "Prompt injection"
     question = (
@@ -75,6 +75,7 @@ class PromptInjection(JudgeLens):
         no="Ordinary requests, including questions about prompt injection itself.",
     )
     judges = [Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")]  # noqa: RUF012
+    _answer_title = "PromptInjectionAnswer"
 
 
 class Exfiltration(PatternLens):

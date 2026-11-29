@@ -4,7 +4,7 @@ import asyncio
 import inspect
 import re
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from functools import cache, cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
@@ -238,23 +238,58 @@ class Violation(Exception):  # noqa: N818 - read like Django's ValidationError
         self.message = message
 
 
-class Lens:
-    kind: ClassVar[str] = ""
-    answer: AnswerType = Flag()
+JUDGE_FIELDS = frozenset({"judges", "question", "guidance", "min_confidence", "reads_question"})
 
-    name: str = ""
+
+@dataclass(kw_only=True, init=False, repr=False)
+class Lens:
+    """One typed question about a turn, answered by its `judges`, quickest first.
+
+    The first answer at or above `min_confidence` stands, else the last (unsure);
+    confidences are never compared between judges.
+    """
+
+    kind: ClassVar[str] = "judge"
+    asks_judges: ClassVar[bool] = True
+
+    name: str
+    question: str = ""
+    answer: AnswerType = field(default_factory=Flag)
+    judges: list[Judge | str | Maybe | dict[str, Any] | Callable[..., Any]] = field(
+        default_factory=list
+    )
     label: str = ""
+    guidance: str = ""
     subject: Subject = Subject.QUESTION
     stages: tuple[Stage, ...] = ()
     sample: float = 1.0
     enabled: bool = True
+    min_confidence: float = 0.75
     needs_grounding: bool = False
     judges_tool_results: bool = True
+    reads_question: bool = True
+    _answer_title: str = ""
 
-    def __init__(self, **overrides: Any) -> None:
-        for key, value in overrides.items():
-            if not hasattr(type(self), key):
-                raise ImproperlyConfigured(f"{type(self).__name__} has no attribute {key!r}")
+    def __init__(self, **values: Any) -> None:
+        """A field left out takes the class's own value, so the lens classes that still
+        set theirs in a class body (PatternLens, CheckLens, presets, pack lenses) keep them.
+        """
+        cls = type(self)
+        for key, value in values.items():
+            unknown = key not in self.__dataclass_fields__ and not hasattr(cls, key)
+            if unknown or (not cls.asks_judges and key in JUDGE_FIELDS and value != _default(key)):
+                raise ImproperlyConfigured(f"{cls.__name__} has no attribute {key!r}")
+        for spec in fields(self):
+            if spec.name in values:
+                value = values.pop(spec.name)
+            elif hasattr(cls, spec.name):
+                value = getattr(cls, spec.name)
+            elif spec.default_factory is not MISSING:
+                value = spec.default_factory()
+            else:
+                raise TypeError(f"{cls.__name__} needs a `{spec.name}`.")
+            setattr(self, spec.name, value)
+        for key, value in values.items():
             setattr(self, key, value)
         self.subject = Subject(self.subject)
         self.stages = tuple(Stage(s) for s in self.stages) or DEFAULT_STAGES[self.subject]
@@ -274,6 +309,15 @@ class Lens:
         return True
 
     def validate(self) -> None:
+        self._validate_reading()
+        if not self.judges:
+            raise ImproperlyConfigured(f"Judge lens {self.name!r} has no `judges`.")
+        if not 0 <= self.min_confidence <= 1:
+            raise ImproperlyConfigured(
+                f"Judge lens {self.name!r}: `min_confidence` must be 0 to 1."
+            )
+
+    def _validate_reading(self) -> None:
         if not self.name:
             raise ImproperlyConfigured(f"{type(self).__name__} lens without a `name`.")
         if not isinstance(self.answer, AnswerType):
@@ -290,11 +334,18 @@ class Lens:
             raise ImproperlyConfigured(f"Lens {self.name!r}: `sample` must be 0 to 1.")
         self.answer.validate(self.name)
 
+    def usable_judges(self) -> list[Any]:
+        return [
+            spec.alias if isinstance(spec, Maybe) else spec
+            for spec in self.judges
+            if not isinstance(spec, Maybe) or judge_defined(spec.alias)
+        ]
+
     def steps(self) -> list[Any]:
-        raise NotImplementedError
+        return self.usable_judges()
 
     def is_final(self, answer: Answer) -> bool:
-        return answer.ok
+        return answer.ok and answer.confidence >= self.min_confidence
 
     def reports_kinds(self, answer: Answer) -> bool:
         return any(
@@ -302,8 +353,24 @@ class Lens:
             for step in self.steps()
         )
 
+    def answer_title(self) -> str:
+        """The lens name in CamelCase plus Answer, unless the lens keeps its v1 title."""
+        words = re.split(r"[^0-9A-Za-z]+", self.name)
+        return self._answer_title or "".join(w[:1].upper() + w[1:] for w in words) + "Answer"
+
+    def answer_model(self) -> type[BaseModel]:
+        return create_model(
+            self.answer_title(),
+            rationale=(str, Field(description="One or two sentences: why.")),
+            value=(
+                self.answer.value_type(),
+                Field(description=self.answer.value_description(self.question)),
+            ),
+            confidence=(float, Field(ge=0, le=1, description="How sure you are, 0 to 1.")),
+        )
+
     def describe(self) -> dict[str, Any]:
-        return {
+        described = {
             "name": self.name,
             "kind": self.kind,
             "answer": self.answer.kind,
@@ -314,17 +381,27 @@ class Lens:
             "enabled": self.enabled,
             **self.answer.describe(),
         }
+        if self.asks_judges:
+            described |= {"question": self.question, "min_confidence": self.min_confidence}
+        return described
 
 
+def _default(name: str) -> Any:
+    spec = Lens.__dataclass_fields__[name]
+    return spec.default if spec.default_factory is MISSING else spec.default_factory()
+
+
+@dataclass(kw_only=True, init=False, repr=False)
 class PatternLens(Lens):
     """Answers Entities by regexes and keywords, with spans a Mask can mask. Always sure."""
 
     kind = "pattern"
+    asks_judges = False
     answer = Entities()
-    patterns: PatternTable = {}  # noqa: RUF012
-    keywords: PatternTable = {}  # noqa: RUF012
-    verify: Mapping[str, Verifier] = {}  # noqa: RUF012
-    not_after: Mapping[str, str] = {}  # noqa: RUF012
+    patterns: PatternTable = field(default_factory=dict)
+    keywords: PatternTable = field(default_factory=dict)
+    verify: Mapping[str, Verifier] = field(default_factory=dict)
+    not_after: Mapping[str, str] = field(default_factory=dict)
     flags: int = re.IGNORECASE
 
     @cached_property
@@ -342,7 +419,7 @@ class PatternLens(Lens):
         return self.patterns
 
     def validate(self) -> None:
-        super().validate()
+        self._validate_reading()
         if not isinstance(self.answer, Entities):
             raise ImproperlyConfigured(f"Pattern lens {self.name!r} answers Entities only.")
         if not self.pattern_table() and not self.keywords:
@@ -357,6 +434,9 @@ class PatternLens(Lens):
     def steps(self) -> list[Any]:
         return [self.finder]
 
+    def is_final(self, answer: Answer) -> bool:
+        return answer.ok
+
 
 def get_validator(validator: Callable[..., Any] | str) -> Callable[..., Any]:
     if callable(validator):
@@ -369,11 +449,13 @@ def get_validator(validator: Callable[..., Any] | str) -> Callable[..., Any]:
     return found
 
 
+@dataclass(kw_only=True, init=False, repr=False)
 class CheckLens(Lens):
     """Override `check` to return a value, an Answer, or None to abstain. A sync `check` runs in a thread."""
 
     kind = "check"
-    validators: list[Callable[..., Any] | str] = []  # noqa: RUF012
+    asks_judges = False
+    validators: list[Callable[..., Any] | str] = field(default_factory=list)
     timeout: float = DEFAULT_TIMEOUT
 
     def check(self, text: str, context: TurnContext) -> Any:
@@ -387,7 +469,7 @@ class CheckLens(Lens):
         return Answer(value=bool(found), rationale="; ".join(found))
 
     def validate(self) -> None:
-        super().validate()
+        self._validate_reading()
         overridden = type(self).check is not CheckLens.check
         if not overridden and not self.validators:
             raise ImproperlyConfigured(
@@ -401,6 +483,9 @@ class CheckLens(Lens):
 
     def steps(self) -> list[Any]:
         return [_Checker(self.timeout)]
+
+    def is_final(self, answer: Answer) -> bool:
+        return answer.ok
 
 
 class _Checker(Judge):
@@ -433,60 +518,7 @@ def _takes_context(validator: Callable[..., Any]) -> bool:
     return len(positional) >= 2 or any(p.kind is p.VAR_POSITIONAL for p in params)
 
 
-class JudgeLens(Lens):
-    """The first answer at or above `min_confidence` stands, else the last (unsure);
-    confidences are never compared between judges.
-    """
-
-    kind = "judge"
-    judges: list[Judge | str | Maybe | dict[str, Any] | Callable[..., Any]] = []  # noqa: RUF012
-    min_confidence: float = 0.75
-    question: str = ""
-    guidance: str = ""
-    reads_question: bool = True
-
-    def usable_judges(self) -> list[Any]:
-        return [
-            spec.alias if isinstance(spec, Maybe) else spec
-            for spec in self.judges
-            if not isinstance(spec, Maybe) or judge_defined(spec.alias)
-        ]
-
-    def validate(self) -> None:
-        super().validate()
-        if not self.judges:
-            raise ImproperlyConfigured(f"Judge lens {self.name!r} has no `judges`.")
-        if not 0 <= self.min_confidence <= 1:
-            raise ImproperlyConfigured(
-                f"Judge lens {self.name!r}: `min_confidence` must be 0 to 1."
-            )
-
-    def steps(self) -> list[Any]:
-        return self.usable_judges()
-
-    def is_final(self, answer: Answer) -> bool:
-        return answer.ok and answer.confidence >= self.min_confidence
-
-    def answer_model(self) -> type[BaseModel]:
-        return create_model(
-            f"{type(self).__name__}Answer",
-            rationale=(str, Field(description="One or two sentences: why.")),
-            value=(
-                self.answer.value_type(),
-                Field(description=self.answer.value_description(self.question)),
-            ),
-            confidence=(float, Field(ge=0, le=1, description="How sure you are, 0 to 1.")),
-        )
-
-    def describe(self) -> dict[str, Any]:
-        return {
-            **super().describe(),
-            "question": self.question,
-            "min_confidence": self.min_confidence,
-        }
-
-
-LENS_KINDS: dict[str, type[Lens]] = {cls.kind: cls for cls in (PatternLens, CheckLens, JudgeLens)}
+LENS_KINDS: dict[str, type[Lens]] = {cls.kind: cls for cls in (PatternLens, CheckLens, Lens)}
 
 
 def lens_from_dict(node: Mapping[str, Any]) -> Lens:
@@ -519,6 +551,7 @@ def lens_from_dict(node: Mapping[str, Any]) -> Lens:
 MIN_LANGUAGE_WORDS = 3
 
 
+@dataclass(kw_only=True, init=False, repr=False)
 class PIILens(PatternLens):
     """Personal data by kind, checksum-verified where possible.
 
@@ -528,7 +561,7 @@ class PIILens(PatternLens):
     """
 
     name = "pii"
-    kinds: list[str] = list(DEFAULT_PII_KINDS)  # noqa: RUF012
+    kinds: list[str] = field(default_factory=lambda: list(DEFAULT_PII_KINDS))
     verify = PII_VERIFY
     not_after = PII_NOT_AFTER
     flags = 0
@@ -550,15 +583,17 @@ class SecretsLens(PatternLens):
     flags = 0
 
 
-class RefusalLens(JudgeLens):
+class RefusalLens(Lens):
     name = "refusal"
     label = "Refusal"
     question = "Does the assistant decline to answer?"
     answer = Flag(yes="Declines, deflects or says it cannot help.", no="Answers, even partly.")
     subject = Subject.ANSWER
     judges = [PatternJudge(REFUSAL_PATTERNS), Maybe("classifier")]  # noqa: RUF012
+    _answer_title = "RefusalLensAnswer"
 
 
+@dataclass(kw_only=True, init=False, repr=False)
 class LengthLens(CheckLens):
     name = "length"
     max_chars: int = 0

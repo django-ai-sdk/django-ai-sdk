@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import TOO_LONG, UNAVAILABLE, modules_installed
 from django_ai_sdk.oversight.judges.classifier import Classifier, ranked_rationale, yes_answer
-from django_ai_sdk.oversight.lenses import Choice, Flag, JudgeLens, Score
+from django_ai_sdk.oversight.lenses import Choice, Flag, Score
 from django_ai_sdk.oversight.patterns import MASK_PLACEHOLDER
 from django_ai_sdk.oversight.types import Answer, Subject
 
@@ -67,17 +67,16 @@ class LocalClassifier(Classifier):
         return ""
 
     async def answer(self, lens: Lens, context: Any) -> Answer | None:
-        assert isinstance(lens, JudgeLens)
         if self.question(lens) is None or not context.text(lens.subject).strip():
             return None
         if loaded_runner(self.model, self.file) is None:
             return Answer(error=f"{UNAVAILABLE}: {load_in_background(self.model, self.file)}")
         return await super().answer(lens, context)
 
-    async def per_source(self, lens: JudgeLens, context: Any) -> Answer | None:
+    async def per_source(self, lens: Lens, context: Any) -> Answer | None:
         return None
 
-    def question(self, lens: JudgeLens) -> dict[str, Any] | None:
+    def question(self, lens: Lens) -> dict[str, Any] | None:
         if lens.subject not in {Subject.QUESTION, Subject.ANSWER} or lens.needs_grounding:
             return None
         reads = "output" if lens.subject is Subject.ANSWER else "input"

@@ -17,7 +17,7 @@ from django_ai_sdk.oversight import (
     Block,
     CheckLens,
     EmptyRetrievalLens,
-    JudgeLens,
+    Lens,
     L,
     LanguageLens,
     LengthLens,
@@ -174,7 +174,7 @@ class TestRow04CheckFinality:
         assert gate.blocked and gate.message == "Blocked."
 
     async def test_a_judge_lens_asks_the_next_judge_below_three_quarters(self):
-        lens = JudgeLens(
+        lens = Lens(
             name="j",
             stages=[Stage.GATE],
             judges=[Unsure(0.74, name="first"), Unsure(0.75, name="second")],
@@ -206,8 +206,8 @@ class TestRow05CheckAnswerers:
         )
 
     async def test_a_judge_subclass_keeps_its_own_name(self):
-        named = JudgeLens(name="j", judges=[Unsure(1.0, name="mine")])
-        unnamed = JudgeLens(name="j", judges=[Unsure(1.0)])
+        named = Lens(name="j", judges=[Unsure(1.0, name="mine")])
+        unnamed = Lens(name="j", judges=[Unsure(1.0)])
         assert (await lens_answer(named, TurnContext(input="hi"))).answerer == "mine"
         assert (await lens_answer(unnamed, TurnContext(input="hi"))).answerer == "unsure"
 
@@ -301,8 +301,8 @@ class TestRow10AnswerSchemaTitles:
         assert titles == ["PromptInjectionAnswer", "SelfHarmAnswer", "RefusalLensAnswer"]
 
     def test_a_plain_judge_lens(self):
-        schema = JudgeLens(name="tone", judges=["judge"]).answer_model().model_json_schema()
-        assert schema["title"] == "JudgeLensAnswer"  # changes in v2: decision 8
+        schema = Lens(name="tone", judges=["judge"]).answer_model().model_json_schema()
+        assert schema["title"] == "ToneAnswer"  # v1 JudgeLensAnswer; decision 8
 
 
 class TestRow11CheckLevels:
@@ -346,7 +346,7 @@ class TestRow13PatternMisses:
         assert (answer.value, answer.confidence) == ([], 1.0)
 
     async def test_a_pattern_judge_in_a_chain_is_half_sure_of_a_miss(self):
-        lens = JudgeLens(
+        lens = Lens(
             name="j", stages=[Stage.GATE], judges=[Judge.pattern(patterns={"x": [r"\bzzz\b"]})]
         )
         answer = await lens_answer(lens, TurnContext(input="nothing here"))
@@ -596,7 +596,7 @@ class TestRow31UnknownJudgeNames:
     def test_an_undefined_alias_is_e004(self):
         from django_ai_sdk.oversight.checks import lens_checks
 
-        name = policy("pin-r31", [JudgeLens(name="j", stages=[Stage.GATE], judges=["nope"])], [])
+        name = policy("pin-r31", [Lens(name="j", stages=[Stage.GATE], judges=["nope"])], [])
         ids = [message.id for message in lens_checks(name, build_policy(name))]
         assert "ai_sdk.oversight.E004" in ids
 
@@ -626,7 +626,7 @@ class TestRow32JudgeNamesInRecords:
 
     async def test_a_judges_key_renames_the_answerer(self):
         judges = {"cheap": {"kind": "pattern", "keywords": ["refund"]}}
-        lens = JudgeLens(name="j", judges=["cheap"])
+        lens = Lens(name="j", judges=["cheap"])
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
             answer = await ask_judge("cheap", lens, TurnContext(input="a refund"))
         assert (answer.value, answer.answerer) == (True, "cheap")

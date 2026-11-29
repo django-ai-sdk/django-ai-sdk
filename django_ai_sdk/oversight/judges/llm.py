@@ -22,7 +22,6 @@ from django_ai_sdk.oversight.judges.base import (
     too_long,
     unit,
 )
-from django_ai_sdk.oversight.lenses import JudgeLens
 from django_ai_sdk.oversight.patterns import mask_secrets
 from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.pricing import cost_for, token_counts
@@ -56,7 +55,7 @@ TAGS = ("turn", "history", "question", "sources", "source", "answer", "tool_call
 _TAG = re.compile(r"<(\s*/?\s*(?:" + "|".join(TAGS) + r")\b)", re.IGNORECASE)
 
 
-def render_turn(lens: JudgeLens, context: TurnContext) -> str:
+def render_turn(lens: Lens, context: TurnContext) -> str:
     parts: list[str] = []
     subject = lens.subject
     if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
@@ -186,7 +185,6 @@ class LLMJudge(Judge):
 
         from django_ai_sdk.generators.schema import schema_kwargs
 
-        assert isinstance(lens, JudgeLens)
         if too_long(
             lens,
             context,

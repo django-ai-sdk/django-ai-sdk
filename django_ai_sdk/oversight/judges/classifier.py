@@ -18,14 +18,13 @@ from django_ai_sdk.oversight.judges.base import (
     masked_clip,
     too_long,
 )
-from django_ai_sdk.oversight.lenses import Entities, Flag, JudgeLens
+from django_ai_sdk.oversight.lenses import Entities, Flag, Lens
 from django_ai_sdk.oversight.patterns import mask_json, mask_secrets
 from django_ai_sdk.oversight.types import Answer, Source, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Iterable
 
-    from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import TurnContext
 
 BATCH_DELAY = 0.005
@@ -53,7 +52,7 @@ TAKEN_FROM_NO = (
     "The reply's facts are not in the source: it only shares the topic, or it says something else."
 )
 
-STATES_FACTS = JudgeLens(
+STATES_FACTS = Lens(
     name="facts",
     question="Does `assistant_reply` state facts as its answer to `user_message`?",
     answer=Flag(
@@ -160,7 +159,7 @@ class Classifier(Judge):
     HISTORY: ClassVar[int] = HISTORY_MESSAGES
 
     @abstractmethod
-    def question(self, lens: JudgeLens) -> Any | None:
+    def question(self, lens: Lens) -> Any | None:
         """Turn `lens` into this classifier's question, or None if it can't answer it."""
 
     @abstractmethod
@@ -177,12 +176,10 @@ class Classifier(Judge):
         return f"{type(self).__qualname__}:{json.dumps(described, sort_keys=True, default=str)}"
 
     def answers(self, lens: Lens) -> bool:
-        assert isinstance(lens, JudgeLens)
         per_source = isinstance(lens.answer, Entities) and lens.answer.per_source
         return per_source or self.question(lens) is not None
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
-        assert isinstance(lens, JudgeLens)
         if isinstance(lens.answer, Entities) and lens.answer.per_source:
             return await self.per_source(lens, context)
         question = self.question(lens)
@@ -229,7 +226,7 @@ class Classifier(Judge):
             labelled.append((f"S{len(labelled) + 1}", kept))
         return labelled
 
-    def state(self, lens: JudgeLens, context: TurnContext) -> dict[str, Any]:
+    def state(self, lens: Lens, context: TurnContext) -> dict[str, Any]:
         subject = lens.subject
         state: dict[str, Any] = {}
         if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
@@ -270,7 +267,7 @@ class Classifier(Judge):
 
     def source_question(self, source: Source) -> Any | None:
         return self.question(
-            JudgeLens(
+            Lens(
                 name="taken_from",
                 question="Is `assistant_reply` taken from this source?",
                 guidance=f"Source: {source.title}\n{source.content}",
@@ -278,7 +275,7 @@ class Classifier(Judge):
             )
         )
 
-    async def per_source(self, lens: JudgeLens, context: TurnContext) -> Answer | None:
+    async def per_source(self, lens: Lens, context: TurnContext) -> Answer | None:
         """Which sources the answer is taken from, one yes/no per source.
 
         Confidence is the lowest per-source one.

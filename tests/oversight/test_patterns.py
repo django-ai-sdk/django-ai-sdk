@@ -278,10 +278,10 @@ class TestHowSureAMissIs:
         assert await self._recorded(lens) == ([], 1.0)
 
     async def test_a_miss_by_a_pattern_judge_in_a_chain_is_unsure(self):
-        from django_ai_sdk.oversight import JudgeLens
+        from django_ai_sdk.oversight import Lens
         from django_ai_sdk.oversight.types import Stage
 
-        lens = JudgeLens(
+        lens = Lens(
             name="chain_lens",
             stages=[Stage.GATE],
             judges=[Judge.pattern(keywords={"x": ["zzz"]}), Abstains()],

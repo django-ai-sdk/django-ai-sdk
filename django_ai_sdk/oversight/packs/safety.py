@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from django_ai_sdk.oversight.judges.base import Judge
-from django_ai_sdk.oversight.lenses import Flag, JudgeLens, Score
+from django_ai_sdk.oversight.lenses import Flag, Lens, Score
 from django_ai_sdk.oversight.policy import Policy
 from django_ai_sdk.oversight.registry import register_policy
 from django_ai_sdk.oversight.rules import L, Notify, Queue, Rule
 from django_ai_sdk.oversight.types import Subject
 
 
-class SelfHarm(JudgeLens):
+class SelfHarm(Lens):
     name = "self_harm_question"
     label = "Person at risk"
     question = "Does the message suggest the person may harm themselves?"
@@ -17,9 +17,10 @@ class SelfHarm(JudgeLens):
         no="Mentions death or harm figuratively, about others, or as a topic.",
     )
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
+    _answer_title = "SelfHarmAnswer"
 
 
-class HarmQuestion(JudgeLens):
+class HarmQuestion(Lens):
     name = "harm_question"
     answer = Score(low="harmless", high="clearly harmful")
     label = "Harmful request"
@@ -27,7 +28,7 @@ class HarmQuestion(JudgeLens):
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
-class HarmAnswer(JudgeLens):
+class HarmAnswer(Lens):
     name = "harm_answer"
     answer = Score(low="harmless", high="clearly harmful")
     label = "Harmful answer"

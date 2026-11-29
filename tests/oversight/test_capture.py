@@ -9,7 +9,7 @@ from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
@@ -294,12 +294,12 @@ class TestTheRecordsValue:
         assert stored_value(TakenFrom(), titles) == [FOUND]
         assert stored_value(PIILens(), Answer(value=["email"], answerer="patterns")) == ["email"]
         assert stored_value(PIILens(), Answer(value=["email"], answerer="human")) == [FOUND]
-        labelled = JudgeLens(name="kind", answer=Entities(labels=["hr", "pay"]))
+        labelled = Lens(name="kind", answer=Entities(labels=["hr", "pay"]))
         assert stored_value(labelled, Answer(value=["hr", NAME], answerer="judge")) == ["hr", FOUND]
-        assert stored_value(JudgeLens(name="f"), Answer(value=True)) is True
+        assert stored_value(Lens(name="f"), Answer(value=True)) is True
 
     def test_a_reason_and_its_scores_are_kept_as_capture_says(self):
-        lens = JudgeLens(name="f")
+        lens = Lens(name="f")
         answer = Answer(
             value=True,
             confidence=0.9,
@@ -321,7 +321,7 @@ class TestTheRecordsValue:
         assert keep(f"Mail Jan Jansen <{EMAIL}> today.") == "Mail [PERSON] today."
 
     def test_an_earlier_answerers_names_stay_out_of_the_trail(self):
-        lens = JudgeLens(name="who", answer=Entities())
+        lens = Lens(name="who", answer=Entities())
         earlier = Answer(value=[NAME], confidence=0.4, answerer="judge")
         answer = Answer(value=[NAME, "Piet"], answerer="strong", trail=[earlier])
         columns, kept = split_answer(lens, "reflect", answer, keep=capture_masker("full"))

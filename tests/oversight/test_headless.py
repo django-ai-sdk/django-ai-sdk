@@ -9,7 +9,7 @@ from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.oversight import (
     Block,
     Judge,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Policy,
@@ -266,7 +266,7 @@ class TestHeadless:
         @register_policy
         class TypeSafeOnly(Policy):
             name = "test-typesafe-only"
-            lenses = [JudgeLens(name="typesafe_flag", stages=[Stage.GATE], judges=[Judge.typesafe()])]
+            lenses = [Lens(name="typesafe_flag", stages=[Stage.GATE], judges=[Judge.typesafe()])]
 
         down = AsyncMock(side_effect=ConnectionError("down"))
         with (

@@ -8,7 +8,7 @@ from django.test import override_settings
 from django_ai_sdk.agents import Agent
 from django_ai_sdk.oversight import (
     Notify,
-    JudgeLens,
+    Lens,
     L,
     Judge,
     Mask,
@@ -156,7 +156,7 @@ class TestPolicyAndDeployChecks:
     def test_an_enforced_gate_rule_only_a_slow_judge_answers_is_a_deploy_warning(self):
         name = policy(
             "fc-judge-only",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Judge.llm(model="m")])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Judge.llm(model="m")])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert "ai_sdk.oversight.E013" in self._deploy_ids(name)
@@ -169,7 +169,7 @@ class TestPolicyAndDeployChecks:
     def test_a_local_classifier_is_not_a_slow_judge(self):
         name = policy(
             "fc-local",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Judge.local()])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Judge.local()])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert "ai_sdk.oversight.E013" not in self._deploy_ids(name)
@@ -186,7 +186,7 @@ class TestPolicyAndDeployChecks:
 
         name = policy(
             "fc-custom-external",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Remote()])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Remote()])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert "ai_sdk.oversight.E013" in self._deploy_ids(name)
@@ -195,7 +195,7 @@ class TestPolicyAndDeployChecks:
         name = policy(
             "fc-tool-judge",
             [
-                JudgeLens(
+                Lens(
                     name="j",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -211,7 +211,7 @@ class TestPolicyAndDeployChecks:
         return policy(
             name,
             [
-                JudgeLens(
+                Lens(
                     name="j",
                     stages=[Stage.GATE],
                     judges=[
@@ -226,7 +226,7 @@ class TestPolicyAndDeployChecks:
     def test_a_report_or_alert_rule_on_a_slow_judge_is_not_flagged(self):
         name = policy(
             "fc-judge-report",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Judge.llm(model="m")])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Judge.llm(model="m")])],
             [
                 Rule("r", when=L("j").is_true, then=Block(), mode=Mode.REPORT),
                 Rule("a", when=L("j").is_true, then=Notify(to=[]), mode=ENFORCE),
@@ -263,7 +263,7 @@ class TestChecks:
         def level(judge: Any) -> list[int]:
             name = policy(
                 f"fc-blind-{type(judge).__name__}",
-                [JudgeLens(name="j", judges=[judge])],
+                [Lens(name="j", judges=[judge])],
                 [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
             )
             found = policy_checks(set())
@@ -283,7 +283,7 @@ class TestChecks:
 
         name = policy(
             "fc-maybe-defined",
-            [JudgeLens(name="risky", question="Risky?", judges=[Judge.maybe("classifier")])],
+            [Lens(name="risky", question="Risky?", judges=[Judge.maybe("classifier")])],
             [Rule("r", when=L("risky").is_true, then=Block(), mode=ENFORCE)],
         )
         register_judge("classifier", Judge.typesafe())
@@ -302,7 +302,7 @@ class TestChecks:
 
         name = policy(
             "fc-entities-classifier",
-            [JudgeLens(name="names", answer=Entities(), question="Which?", judges=[Judge.typesafe()])],
+            [Lens(name="names", answer=Entities(), question="Which?", judges=[Judge.typesafe()])],
             [Rule("r", when=L("names").is_true, then=Block(), mode=ENFORCE)],
         )
         with patch.object(TypeSafe, "missing", return_value=""):
@@ -313,7 +313,7 @@ class TestChecks:
         from django_ai_sdk.oversight.rules import Notify
         from django_ai_sdk.oversight.checks import policy_checks
 
-        lens = JudgeLens(name="j", judges=[Judge.pattern(patterns=[r"x"])])
+        lens = Lens(name="j", judges=[Judge.pattern(patterns=[r"x"])])
         when = L("j").is_true
         typo = policy("fc-notify-typo", [lens], [Rule("r", when=when, then=Notify(to=["siem"]))])
         loud = policy("fc-notify-none", [lens], [Rule("r", when=when, then=Notify(), mode=ENFORCE)])
@@ -332,7 +332,7 @@ class TestChecks:
         from django_ai_sdk.oversight.checks import policy_checks
         from django_ai_sdk.oversight.rules import Notify
 
-        lens = JudgeLens(name="j", judges=[Judge.pattern(patterns=[r"x"])])
+        lens = Lens(name="j", judges=[Judge.pattern(patterns=[r"x"])])
         rule = Rule("r", when=L("j").is_true, then=Notify(severity="high", to=[]), mode=ENFORCE)
         quiet = policy("fc-notify-marks-only", [lens], [rule])
 
@@ -347,8 +347,8 @@ class TestChecks:
     def test_a_block_that_waits_for_a_reflect_lens_warns(self):
         from django_ai_sdk.oversight.checks import policy_checks
 
-        gate = JudgeLens(name="g", stages=[Stage.GATE], judges=[Judge.pattern(patterns=[r"x"])])
-        later = JudgeLens(name="later", stages=[Stage.REFLECT], judges=[Judge.pattern(patterns=[r"y"])])
+        gate = Lens(name="g", stages=[Stage.GATE], judges=[Judge.pattern(patterns=[r"x"])])
+        later = Lens(name="later", stages=[Stage.REFLECT], judges=[Judge.pattern(patterns=[r"y"])])
         both = L("g").is_true & L("later").is_true
         mixed = policy(
             "fc-reflect-block",
@@ -436,7 +436,7 @@ class TestEachErrorIsRaised:
         assert any("'test-e002-ping'" in msg and "extends itself" in msg for msg in found)
 
     def test_a_lens_naming_an_undefined_judge_alias_is_e004(self, registry_snapshot: Any):
-        policy("fc-e004", [JudgeLens(name="j", judges=["no_such_alias"])], [])
+        policy("fc-e004", [Lens(name="j", judges=["no_such_alias"])], [])
         found = [m.msg for m in errors_with("E004")]
         assert any("'fc-e004'" in msg and "'no_such_alias'" in msg for msg in found)
 
@@ -454,7 +454,7 @@ class TestEachErrorIsRaised:
 
     def test_a_registered_judge_satisfies_e004(self, registry_snapshot: Any):
         register_judge("fc_own", lambda text, context: False)
-        policy("fc-e004-own", [JudgeLens(name="j", judges=["fc_own"])], [])
+        policy("fc-e004-own", [Lens(name="j", judges=["fc_own"])], [])
         assert not [m for m in errors_with("E004") if "'fc-e004-own'" in m.msg]
 
     def test_a_default_policy_that_names_no_policy_is_e006(self):
@@ -487,7 +487,7 @@ class TestJudgePoolDeployChecks:
         def three(text, context, extra):
             return False
 
-        policy("fc-e017", [JudgeLens(name="j", judges=[three])], [])
+        policy("fc-e017", [Lens(name="j", judges=[three])], [])
         [found] = self.deploy()
         assert "three" in found.msg and "'fc-e017'" in found.msg
 
@@ -496,7 +496,7 @@ class TestJudgePoolDeployChecks:
         from django_ai_sdk.oversight.registry import build_policy
 
         register_judge("fc_dup", lambda text: False)
-        name = policy("fc-pool", [JudgeLens(name="j", judges=["fc_dup"])], [])
+        name = policy("fc-pool", [Lens(name="j", judges=["fc_dup"])], [])
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"fc_dup": {"kind": "typesafe"}}}):
             assert policy_errors(name, build_policy(name)) == []
 

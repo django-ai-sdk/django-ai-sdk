@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import re
 import time
 
@@ -11,7 +12,7 @@ from django_ai_sdk.oversight import (
     Choice,
     Entities,
     Flag,
-    JudgeLens,
+    Lens,
     L,
     PatternLens,
     Score,
@@ -422,6 +423,33 @@ class TestFlag:
             Flag().parse("ja")
 
 
+class TestOneLens:
+    def test_a_lens_needs_a_name(self):
+        with pytest.raises(TypeError, match="name"):
+            Lens(question="?", judges=["judge"])
+
+    def test_replace_keeps_every_other_field(self):
+        lens = Lens(name="f", question="F?", judges=["judge"], min_confidence=0.9)
+        changed = dataclasses.replace(lens, name="g")
+        assert (changed.name, changed.question, changed.judges) == ("g", "F?", ["judge"])
+        assert changed.min_confidence == 0.9 and changed == dataclasses.replace(changed)
+
+    def test_the_answer_title_is_the_lens_name_in_camel_case(self):
+        from django_ai_sdk.oversight.packs import quality, safety
+
+        assert Lens(name="legal_risk").answer_model().__name__ == "LegalRiskAnswer"
+        for cls in (
+            safety.HarmQuestion,
+            safety.HarmAnswer,
+            quality.ContextRelevance,
+            quality.Groundedness,
+            quality.TakenFrom,
+            quality.AnswerRelevance,
+            quality.Helpfulness,
+        ):
+            assert cls().answer_title() == f"{cls.__name__}Answer"
+
+
 class TestAttributesBelongWhereTheyAreRead:
     def test_an_attribute_no_lens_of_its_kind_has(self):
         with pytest.raises(ImproperlyConfigured, match="judges"):
@@ -431,12 +459,12 @@ class TestAttributesBelongWhereTheyAreRead:
         with pytest.raises(TypeError, match="labels"):
             Flag(labels=["a"])  # ty: ignore[unknown-argument]
         with pytest.raises(ImproperlyConfigured, match="labels"):
-            JudgeLens(name="f", judges=["judge"], labels=["a"])
+            Lens(name="f", judges=["judge"], labels=["a"])
         with pytest.raises(ValueError, match="labels"):
             lens_from_dict({"kind": "judge", "name": "f", "judges": ["j"], "labels": ["a"]})
 
     def test_options_left_out_take_the_answer_types_defaults(self):
-        flag = JudgeLens(name="f", judges=["judge"])
+        flag = Lens(name="f", judges=["judge"])
         assert flag.answer == Flag(yes="Yes.", no="No.")
         score = Score(low="none")
         assert (score.low, score.middle, score.high) == ("none", "partly", "completely")
@@ -447,18 +475,18 @@ class TestAttributesBelongWhereTheyAreRead:
 
     def test_a_choice_set_default_must_be_among_its_labels(self):
         with pytest.raises(ImproperlyConfigured, match="default"):
-            JudgeLens(
+            Lens(
                 name="c", judges=["j"], answer=Choice(labels=["a", "b"], default="other")
             ).validate()
 
     def test_a_judge_only_choice_needs_no_other_label(self):
-        lens = JudgeLens(name="c", judges=["j"], answer=Choice(labels=["a", "b"]))
+        lens = Lens(name="c", judges=["j"], answer=Choice(labels=["a", "b"]))
         lens.validate()
         assert lens.answer.from_detections([]) == "b"
 
     def test_an_answer_type_not_an_instance_is_refused(self):
         with pytest.raises(ImproperlyConfigured, match=r"write Score\(\)"):
-            JudgeLens(name="s", judges=["j"], answer=Score).validate()  # ty: ignore[invalid-argument-type]
+            Lens(name="s", judges=["j"], answer=Score).validate()  # ty: ignore[invalid-argument-type]
 
 
 class TestFromDict:
@@ -485,7 +513,7 @@ class TestFromDict:
                 "stages": ["reflect"],
             }
         )
-        assert isinstance(lens, JudgeLens) and lens.answer == Choice(labels=["hr", "other"])
+        assert isinstance(lens, Lens) and lens.answer == Choice(labels=["hr", "other"])
         assert lens.stages == (Stage.REFLECT,)
 
     def test_flat_json_options_keep_the_presets_own(self):

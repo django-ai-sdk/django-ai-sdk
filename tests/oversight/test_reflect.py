@@ -174,7 +174,7 @@ class TestReflect:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_reflect_either():
-    from django_ai_sdk.oversight import Notify, Judge, JudgeLens
+    from django_ai_sdk.oversight import Notify, Judge, Lens
     from django_ai_sdk.oversight.reflection import judge_reflect_stage
     from django_ai_sdk.oversight.registry import build_policy
 
@@ -190,7 +190,7 @@ async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_refl
             return self.fn(context.text(lens.subject), context)
 
     unsure = Said(lambda text, v: Answer(value=True, confidence=0.5), "unsure")
-    lens = JudgeLens(
+    lens = Lens(
         name="risky",
         subject=Subject.ANSWER,
         stages=[Stage.REFLECT],

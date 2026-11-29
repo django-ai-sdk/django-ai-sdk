@@ -16,7 +16,7 @@ from django_ai_sdk.oversight.conf import (
     setting,
 )
 from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, build_judges, judge_defined
-from django_ai_sdk.oversight.lenses import CheckLens, JudgeLens, Lens
+from django_ai_sdk.oversight.lenses import CheckLens, Lens
 from django_ai_sdk.oversight.rules import Mask, Rule
 from django_ai_sdk.oversight.types import INLINE_STAGES, Capture, Mode, Stage, Subject
 
@@ -262,13 +262,7 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
     dead: set[str] = set()
     optional: set[str] = set()
     for lens in resolved.lenses.values():
-        named = (
-            lens.judges
-            if isinstance(lens, JudgeLens)
-            else lens.validators
-            if isinstance(lens, CheckLens)
-            else []
-        )
+        named = lens.validators if isinstance(lens, CheckLens) else lens.judges
         messages.extend(
             Error(
                 f"Lens {lens.name!r} in policy {name!r} names judge {judge!r}, which neither "
@@ -278,7 +272,7 @@ def lens_checks(name: str, resolved: Any) -> list[Any]:
             for judge in named
             if isinstance(judge, str) and not judge_defined(judge)
         )
-        if not isinstance(lens, JudgeLens):
+        if not lens.judges:
             continue
         if lens.enabled and not any(
             _can_answer(judge, lens) for judge in built_judges(resolved, lens)
@@ -330,8 +324,6 @@ def deadline_errors(name: str, resolved: Any) -> list[Any]:
             continue
         slow: dict[str, float] = {}
         for lens in resolved.active_lenses(stage):
-            if not isinstance(lens, JudgeLens):
-                continue
             timeouts = [
                 judge.timeout
                 for judge in built_judges(resolved, lens)

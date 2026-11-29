@@ -6,7 +6,7 @@ from django_ai_sdk.oversight import (
     Block,
     Choice,
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Judge,
@@ -87,7 +87,7 @@ class TestMasksThatCannotPoint:
         class MaskOnTopic(Policy):
             name = "test-mask-on-topic"
             lenses = [  # noqa: RUF012
-                JudgeLens(
+                Lens(
                     name="topic",
                     answer=Choice(labels=["hr", "other"]),
                     stages=[Stage.GATE],
@@ -175,7 +175,7 @@ async def test_a_tool_result_too_long_for_its_judge_is_masked_chunk_by_chunk():
             ]
             return Answer(value=[text[s.start : s.end] for s in spans], spans=spans)
 
-    lens = JudgeLens(name="names", answer=Entities(), stages=[Stage.GATE], judges=[ShortReader()])
+    lens = Lens(name="names", answer=Entities(), stages=[Stage.GATE], judges=[ShortReader()])
     rule = Rule("mask_names", when=L("names").is_true, then=Mask(), mode=ENFORCE)
     guard = await start(policy("fx-chunked", [lens], [rule]))
     result = "x" * 50 + " Jan " + "y" * 30 + " Jan"
@@ -187,7 +187,7 @@ def test_a_span_across_question_and_answer_masks_both_sides():
     from django_ai_sdk.oversight.guard.judging import Answered
     from django_ai_sdk.oversight.guard.masking import spans_for
 
-    lens = JudgeLens(name="who", answer=Entities(), subject=Subject.EXCHANGE)
+    lens = Lens(name="who", answer=Entities(), subject=Subject.EXCHANGE)
     found = Answered(lens, Stage.FINISH, Answer(value=["Jan Jansen"], spans=[TextSpan(start=4, end=15)]))
     question = spans_for([found], {"who"}, Subject.QUESTION, "ask Jan")
     answer = spans_for([found], {"who"}, Subject.ANSWER, "ask Jan")

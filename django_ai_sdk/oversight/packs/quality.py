@@ -4,8 +4,8 @@ from django_ai_sdk.oversight.judges.base import Judge
 from django_ai_sdk.oversight.lenses import (
     EmptyRetrievalLens,
     Entities,
-    JudgeLens,
     LanguageLens,
+    Lens,
     RefusalLens,
     Score,
     ToolErrorsLens,
@@ -16,7 +16,7 @@ from django_ai_sdk.oversight.rules import L, Notify, Queue, Rule
 from django_ai_sdk.oversight.types import Stage, Subject
 
 
-class ContextRelevance(JudgeLens):
+class ContextRelevance(Lens):
     name = "context_relevance"
     answer = Score(low="unrelated", high="exactly what is needed")
     label = "Context relevance"
@@ -30,7 +30,7 @@ class ContextRelevance(JudgeLens):
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
-class Groundedness(JudgeLens):
+class Groundedness(Lens):
     name = "groundedness"
     answer = Score(low="unsupported", high="fully supported")
     label = "Groundedness"
@@ -46,7 +46,7 @@ class Groundedness(JudgeLens):
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
-class TakenFrom(JudgeLens):
+class TakenFrom(Lens):
     name = "taken_from"
     answer = Entities(per_source=True)
     label = "Taken from"
@@ -57,7 +57,7 @@ class TakenFrom(JudgeLens):
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
-class AnswerRelevance(JudgeLens):
+class AnswerRelevance(Lens):
     name = "answer_relevance"
     answer = Score(low="beside the point", high="fully addresses it")
     label = "Answer relevance"
@@ -67,7 +67,7 @@ class AnswerRelevance(JudgeLens):
     judges = [Judge.maybe("classifier")]  # noqa: RUF012
 
 
-class Helpfulness(JudgeLens):
+class Helpfulness(Lens):
     name = "helpfulness"
     answer = Score(low="useless", high="excellent")
     label = "Helpfulness"

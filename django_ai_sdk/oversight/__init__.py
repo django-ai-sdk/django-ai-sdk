@@ -12,7 +12,6 @@ from django_ai_sdk.oversight.lenses import (
     EmptyRetrievalLens,
     Entities,
     Flag,
-    JudgeLens,
     LanguageLens,
     LengthLens,
     Lens,

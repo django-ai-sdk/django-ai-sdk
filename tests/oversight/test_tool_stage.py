@@ -479,7 +479,7 @@ class TestToolResultMasking:
             assert await guard.mask_text(self.IBAN_RESULT) == str(UNCHECKED_TEXT)
 
     async def test_a_result_too_long_to_judge_is_withheld_without_firing_the_block(self):
-        from django_ai_sdk.oversight import Block, JudgeLens
+        from django_ai_sdk.oversight import Block, Lens
         from django_ai_sdk.oversight.guard.notices import UNCHECKED_TEXT
         from django_ai_sdk.oversight.judges.base import TOO_LONG, Judge
         from django_ai_sdk.oversight.types import Answer
@@ -494,7 +494,7 @@ class TestToolResultMasking:
         class Fraud(Policy):
             name = "test-fraud-long-result"
             lenses = [  # noqa: RUF012
-                JudgeLens(name="pressure", question="Pushes a payment?", judges=[ShortOnly()])
+                Lens(name="pressure", question="Pushes a payment?", judges=[ShortOnly()])
             ]
             rules = [  # noqa: RUF012
                 Rule("stop_fraud", when=L("pressure").is_true, then=Block("No."), mode=ENFORCE)
@@ -624,18 +624,18 @@ class TestOverLengthResults:
         return Answer(value=["person"] if spans else [], spans=spans)
 
     def masking(self, name: str) -> str:
-        from django_ai_sdk.oversight import Entities, JudgeLens, Mask
+        from django_ai_sdk.oversight import Entities, Lens, Mask
 
-        lens = JudgeLens(
+        lens = Lens(
             name="names", question="Names?", answer=Entities(), judges=[self.short_judge(self.names)]
         )
         return policy(name, [lens], [Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)])
 
     async def blocks(self, name, fn, when, text, **lens):
-        from django_ai_sdk.oversight import Block, JudgeLens
+        from django_ai_sdk.oversight import Block, Lens
         from django_ai_sdk.oversight.guard.notices import BLOCKED_TEXT
 
-        judged = JudgeLens(name="x", question="?", judges=[self.short_judge(fn)], **lens)
+        judged = Lens(name="x", question="?", judges=[self.short_judge(fn)], **lens)
         guard = await start(
             policy(name, [judged], [Rule("r", when=when, then=Block("No."), mode=ENFORCE)])
         )
@@ -707,10 +707,10 @@ class TestOverLengthResults:
                 raise RuntimeError("down")
             return self.names(text)
 
-        from django_ai_sdk.oversight import Entities, JudgeLens, Mask
+        from django_ai_sdk.oversight import Entities, Lens, Mask
 
         judge = self.short_judge(names_or_down)
-        lens = JudgeLens(name="names", question="Names?", answer=Entities(), judges=[judge])
+        lens = Lens(name="names", question="Names?", answer=Entities(), judges=[judge])
         mask = Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)
         name = policy("test-chunk-down", [lens], [mask])
         guard = await start(name)

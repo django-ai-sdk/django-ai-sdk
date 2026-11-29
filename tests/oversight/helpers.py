@@ -18,7 +18,7 @@ from django_ai_sdk.oversight import (
     CheckLens,
     Choice,
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
@@ -69,7 +69,7 @@ class GuardPolicy(Policy):
         ),
         PIILens(name="pii", stages=[Stage.GATE]),
         PIILens(name="pii_out", subject=Subject.ANSWER, stages=[Stage.FINISH]),
-        JudgeLens(
+        Lens(
             name="topic",
             answer=Choice(labels=["hr", "other"]),
             stages=[Stage.GATE],

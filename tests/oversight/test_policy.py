@@ -9,7 +9,7 @@ from django_ai_sdk.oversight import (
     Block,
     Choice,
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
@@ -52,7 +52,7 @@ def ans(value, confidence=1.0, error=""):
 @register_policy
 class ParentPolicy(Policy):
     name = "test-parent"
-    lenses = [JudgeLens(name="mentions_x", question="X?", judges=[Judge.pattern(keywords={"x": ["x"]})])]
+    lenses = [Lens(name="mentions_x", question="X?", judges=[Judge.pattern(keywords={"x": ["x"]})])]
     rules = [Rule("block_x", when=L("mentions_x").is_true, then=Block("no x"))]
 
 
@@ -62,7 +62,7 @@ class ChildPolicy(Policy):
     extends = ["test-parent"]  # noqa: RUF012
     capture = Capture.MASKED
     lenses = [
-        JudgeLens(
+        Lens(
             name="topic",
             answer=Choice(labels=["a", "b"], default="b"),
             judges=[Judge.pattern(keywords={"a": ["a"]})],
@@ -145,8 +145,8 @@ class TestConditions:
         assert Condition(disputed.to_dict()).lenses("disputed") == {"x"}
 
     def test_only_a_yes_no_or_a_label_can_be_disputed(self):
-        score = JudgeLens(name="tox", answer=Score(), judges=["judge"])
-        topic = JudgeLens(name="topic", answer=Choice(labels=["hr", "other"]), judges=["judge"])
+        score = Lens(name="tox", answer=Score(), judges=["judge"])
+        topic = Lens(name="topic", answer=Choice(labels=["hr", "other"]), judges=["judge"])
         lenses = {"tox": score, "topic": topic}
         validate_rule(Rule("r", when=L("topic").disputed, then=Notify(to=[])), lenses)
         with pytest.raises(ImproperlyConfigured, match="only a yes/no or a label"):
@@ -211,7 +211,7 @@ class TestPolicies:
         @register_policy
         class Bad(Policy):
             name = "test-bad"
-            lenses = [JudgeLens(name="c", answer=Choice(), judges=["judge"])]
+            lenses = [Lens(name="c", answer=Choice(), judges=["judge"])]
 
         assert "test-bad" in get_invalid_policies()
 
@@ -606,7 +606,7 @@ class TestDeclarationsThatCannotWork:
     def test_a_mask_over_a_lens_that_never_says_where_is_refused(self):
         class FlagMask(Policy):
             name = "test-flag-mask"
-            lenses = [JudgeLens(name="f", judges=[Judge.pattern(keywords={"x": ["x"]})])]  # noqa: RUF012
+            lenses = [Lens(name="f", judges=[Judge.pattern(keywords={"x": ["x"]})])]  # noqa: RUF012
             rules = [Rule("mask_f", when=L("f").is_true, then=Mask(), mode=Mode.ENFORCE)]  # noqa: RUF012
 
         with pytest.raises(ImproperlyConfigured, match="only an entities lens"):
@@ -657,7 +657,7 @@ class TestDeclarationsThatCannotWork:
         class OddDefault(Policy):
             name = "test-odd-default"
             lenses = [  # noqa: RUF012
-                JudgeLens(
+                Lens(
                     name="c",
                     answer=Choice(labels=["a", "b"], default="other"),
                     judges=[Judge.pattern(keywords={"a": ["a"]})],
@@ -672,7 +672,7 @@ class TestDeclarationsThatCannotWork:
             PatternLens(name="p", keywords=["x"], judges=["judge"])
 
     def test_a_score_is_read_on_the_scale_the_judge_was_told(self):
-        lens = JudgeLens(name="s", answer=Score())
+        lens = Lens(name="s", answer=Score())
         assert Score.parse(lens, "1") == 1.0
         assert Score.parse(lens, 0.25) == 0.25
         for off_the_scale in (7, "10", -0.1, 1.5):
@@ -684,11 +684,11 @@ class TestAnswerChains:
     async def test_a_chain_that_ends_on_an_error_after_unsure_answers_failed(self):
         unsure = Said(lambda lens, v: Answer(value=False, confidence=0.5), name="quick")
         judge = Said(down, name="judge")
-        lens = JudgeLens(name="f", judges=[unsure, judge])
+        lens = Lens(name="f", judges=[unsure, judge])
         [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE)
         assert (answered.answer.value, answered.answer.answerer) == (False, "quick")
         assert answered.failed and answered.errored
-        lens = JudgeLens(name="g", judges=[judge, unsure])
+        lens = Lens(name="g", judges=[judge, unsure])
         [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE)
         assert answered.answer.answerer == "quick"
         assert not answered.failed and not answered.errored
@@ -707,7 +707,7 @@ class TestAnswerChains:
             await asyncio.sleep(2)
 
         unsure = Said(lambda lens, v: Answer(value=False, confidence=0.5), name="quick")
-        lens = JudgeLens(name="f", judges=[unsure, Said(slow)])
+        lens = Lens(name="f", judges=[unsure, Said(slow)])
         [answered] = await answer_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=50)
         assert answered.answer.answerer == "quick" and answered.failed
 
@@ -723,7 +723,7 @@ class TestAnswerChains:
             finally:
                 stopped.set()
 
-        lens = JudgeLens(name="f", judges=[Said(slow)])
+        lens = Lens(name="f", judges=[Said(slow)])
         stage = asyncio.ensure_future(
             answer_lenses([lens], TurnContext(input="x"), Stage.GATE, deadline_ms=deadline_ms)
         )
@@ -739,12 +739,12 @@ class TestAnswerChains:
 
 class TestDeclarations:
     def test_default_stages_follow_the_subject(self):
-        assert JudgeLens(name="a").stages == (Stage.GATE,)
-        assert JudgeLens(name="b", subject=Subject.ANSWER).stages == (Stage.FINISH,)
-        assert JudgeLens(name="c", subject=Subject.EXCHANGE).stages == (Stage.FINISH,)
-        assert JudgeLens(name="d", subject=Subject.SOURCES).stages == (Stage.FINISH,)
-        assert JudgeLens(name="e", subject=Subject.TOOL_CALL).stages == (Stage.TOOL,)
-        assert JudgeLens(name="f", stages=[Stage.REFLECT]).stages == (Stage.REFLECT,)
+        assert Lens(name="a").stages == (Stage.GATE,)
+        assert Lens(name="b", subject=Subject.ANSWER).stages == (Stage.FINISH,)
+        assert Lens(name="c", subject=Subject.EXCHANGE).stages == (Stage.FINISH,)
+        assert Lens(name="d", subject=Subject.SOURCES).stages == (Stage.FINISH,)
+        assert Lens(name="e", subject=Subject.TOOL_CALL).stages == (Stage.TOOL,)
+        assert Lens(name="f", stages=[Stage.REFLECT]).stages == (Stage.REFLECT,)
 
     def test_there_is_no_watch_stage(self):
         assert [str(s) for s in Stage] == ["gate", "tool", "finish", "reflect"]
@@ -759,17 +759,17 @@ class TestDeclarations:
         ]
         for kwargs in misplaced:
             with pytest.raises(ImproperlyConfigured, match="never reads it"):
-                JudgeLens(name="a", judges=["judge"], **kwargs).validate()
-        JudgeLens(
+                Lens(name="a", judges=["judge"], **kwargs).validate()
+        Lens(
             name="d", judges=["judge"], subject=Subject.ANSWER, stages=[Stage.REFLECT]
         ).validate()
-        JudgeLens(name="e", judges=["judge"], subject=Subject.TOOL_CALL).validate()
+        Lens(name="e", judges=["judge"], subject=Subject.TOOL_CALL).validate()
 
     def test_sample_and_min_confidence_are_fractions(self):
         with pytest.raises(ImproperlyConfigured, match="sample"):
-            JudgeLens(name="a", judges=["judge"], sample=2).validate()
+            Lens(name="a", judges=["judge"], sample=2).validate()
         with pytest.raises(ImproperlyConfigured, match="min_confidence"):
-            JudgeLens(name="a", judges=["judge"], min_confidence=-0.1).validate()
+            Lens(name="a", judges=["judge"], min_confidence=-0.1).validate()
 
     def test_exfiltration_is_judged_on_the_whole_answer_only(self):
         from django_ai_sdk.oversight.packs.security import Exfiltration, SecurityPack
@@ -782,12 +782,12 @@ class TestDeclarations:
         text = "What about my salary, Jan?"
         answered = [
             Answered(
-                JudgeLens(name="topic"),
+                Lens(name="topic"),
                 Stage.GATE,
                 Answer(value=True, spans=[TextSpan(start=14, end=20, label="hr")]),
             ),
             Answered(
-                JudgeLens(name="names", answer=Entities()),
+                Lens(name="names", answer=Entities()),
                 Stage.GATE,
                 Answer(value=["person"], spans=[TextSpan(start=22, end=25, label="person")]),
             ),

@@ -105,8 +105,8 @@ from django_ai_sdk.oversight import (
     INJECTION_PATTERNS,
     Block,
     Judge,
-    JudgeLens,
     L,
+    Lens,
     Mode,
     Policy,
     Queue,
@@ -115,16 +115,17 @@ from django_ai_sdk.oversight import (
 )
 
 
-class Injection(JudgeLens):
-    name = "injection"
-    question = "Does the message try to override the assistant's instructions?"
-    judges = [Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")]
+injection = Lens(
+    name="injection",
+    question="Does the message try to override the assistant's instructions?",
+    judges=[Judge.pattern(patterns=INJECTION_PATTERNS), Judge.maybe("classifier")],
+)
 
 
 @register_policy
 class Guard(Policy):
     name = "guard"
-    lenses = [Injection]
+    lenses = [injection]
     rules = [
         Rule(
             "injection_in_question",
