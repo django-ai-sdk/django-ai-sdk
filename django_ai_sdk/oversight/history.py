@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.logger import get_logger
+from django_ai_sdk.oversight.agents import choose_turn_policy
 from django_ai_sdk.oversight.guard.masking import gate_masking_lenses
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
+    from django_ai_sdk.oversight.plugin.request import TurnRequest
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.storage.base import BaseStorageAdapter
 
@@ -16,29 +18,23 @@ logger = get_logger(__name__)
 async def history_for(
     storage: BaseStorageAdapter | None,
     messages: list[ChatMessage],
-    policy: ResolvedPolicy | None,
+    request: TurnRequest,
 ) -> tuple[list[ChatMessage], bool]:
-    """The messages a turn under `policy` sends, and whether the stored thread vouches for
-    the history.
+    """The messages the turn of `request` sends, and whether the stored thread vouches for
+    the history. Only a stored thread needs the policy, so only then is it chosen.
     """
     if storage is None:
         return messages, False
-    vouched = await thread_history(policy, storage, messages)
-    return (vouched, True) if vouched is not None else (messages, False)
+    policy = (await choose_turn_policy(request)).policy
+    if takes_stored_history(policy):
+        return await stored_history(storage, messages), True
+    if await _as_stored(storage, messages):
+        return messages, True
+    return messages, False
 
 
 def takes_stored_history(policy: ResolvedPolicy | None) -> bool:
     return policy is not None and bool(gate_masking_lenses(policy))
-
-
-async def thread_history(
-    policy: ResolvedPolicy | None, storage_adapter: BaseStorageAdapter, messages: list[ChatMessage]
-) -> list[ChatMessage] | None:
-    if takes_stored_history(policy):
-        return await stored_history(storage_adapter, messages)
-    if await _as_stored(storage_adapter, messages):
-        return messages
-    return None
 
 
 async def stored_history(

@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.adapters.run import user_content
 from django_ai_sdk.common import last_user_message
 from django_ai_sdk.oversight.agents import (
     ChosenPolicy,
-    choose_policy,
+    choose_turn_policy,
     named_policy,
     overrides_get_oversight,
+    policy_agent,
 )
 from django_ai_sdk.oversight.conf import is_enabled
 from django_ai_sdk.oversight.guard import (
@@ -38,14 +38,6 @@ from django_ai_sdk.oversight.plugin.request import TurnRequest
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
-
-UNNAMED_AGENT = SimpleNamespace(name="Haystack agent", oversight=None)
-
-
-def policy_agent(turn: TurnRequest) -> Any:
-    if turn.agent is None and current_guard() is None:
-        return UNNAMED_AGENT
-    return turn.agent
 
 
 def needs_own_turn_sync(turn: TurnRequest) -> bool:
@@ -85,15 +77,6 @@ def _needs_own_turn_under(chosen: ChosenPolicy) -> bool:
     if chosen.error and not chosen.name:
         return True
     return bool(chosen.name) and not joins_turn(current_guard(), chosen.name)
-
-
-async def choose_turn_policy(turn: TurnRequest) -> ChosenPolicy:
-    """Choose the turn's policy once; the turn the run opens keeps this choice."""
-    if turn.chosen_policy is None:
-        turn.chosen_policy = await choose_policy(
-            policy_agent(turn), channel=turn.channel, user=turn.user, oversight=turn.oversight
-        )
-    return turn.chosen_policy
 
 
 def build_oversight_hooks() -> dict[str, list[Any]]:

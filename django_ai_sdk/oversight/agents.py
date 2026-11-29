@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
 from django.core.exceptions import ImproperlyConfigured
@@ -18,11 +19,13 @@ from django_ai_sdk.oversight.registry import (
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
+    from django_ai_sdk.oversight.plugin.request import TurnRequest
 
 logger = get_logger(__name__)
 
 FINGERPRINT_CHARS = 16
 DEFAULT_CHANNEL = "default"
+UNNAMED_AGENT = SimpleNamespace(name="Haystack agent", oversight=None)
 
 
 def agent_key(agent: Agent) -> str:
@@ -74,6 +77,24 @@ async def choose_policy(
     if resolved is None:
         return ChosenPolicy(name=name, error="policy could not be loaded")
     return ChosenPolicy(name=name, policy=resolved)
+
+
+def policy_agent(turn: TurnRequest) -> Any:
+    # The guard imports this module, so it is imported where it is used.
+    from django_ai_sdk.oversight.guard import current_guard
+
+    if turn.agent is None and current_guard() is None:
+        return UNNAMED_AGENT
+    return turn.agent
+
+
+async def choose_turn_policy(turn: TurnRequest) -> ChosenPolicy:
+    """Choose the turn's policy once; the turn the run opens keeps this choice."""
+    if turn.chosen_policy is None:
+        turn.chosen_policy = await choose_policy(
+            policy_agent(turn), channel=turn.channel, user=turn.user, oversight=turn.oversight
+        )
+    return turn.chosen_policy
 
 
 async def declared_policy(

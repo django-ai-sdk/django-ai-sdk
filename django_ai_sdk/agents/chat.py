@@ -35,25 +35,8 @@ async def chat_turn(
     storage_adapter: BaseStorageAdapter | None,
     user: AbstractBaseUser | AnonymousUser | None,
 ) -> Any:
-    from django_ai_sdk.oversight.agents import choose_policy
     from django_ai_sdk.oversight.history import history_for
     from django_ai_sdk.oversight.plugin import TurnRequest, mask_stored_question
-
-    storage = storage_adapter if thread else None
-    chosen = await choose_policy(agent, channel="chat", user=user) if storage else None
-    sent, vouched = await history_for(storage, messages, chosen.policy if chosen else None)
-    if sent is not messages:
-        messages = sent
-        newest = bool(messages) and messages[-1].role == "user"
-        await agent._resolve_attachments(
-            messages[:-1] if newest else messages, thread, user, inline_images=False
-        )
-
-    if agent.max_history and len(messages) > agent.max_history:
-        messages = messages[-agent.max_history :]
-        logger.debug(
-            f"Applied max_history={agent.max_history}, kept {len(messages)} most recent messages"
-        )
 
     async def admit(request: TurnRequest) -> None:
         mask_stored_question(messages, request)
@@ -69,6 +52,25 @@ async def chat_turn(
                     await ThreadService.update_thread(thread.id, title=title, user=user)
             except Exception:
                 logger.exception("Thread title generation failed")
+
+    request = TurnRequest(
+        agent=agent, channel="chat", user=user, thread_id=thread_id, on_gated=admit
+    )
+    sent, request.history_vouched = await history_for(
+        storage_adapter if thread else None, messages, request
+    )
+    if sent is not messages:
+        messages = sent
+        newest = bool(messages) and messages[-1].role == "user"
+        await agent._resolve_attachments(
+            messages[:-1] if newest else messages, thread, user, inline_images=False
+        )
+
+    if agent.max_history and len(messages) > agent.max_history:
+        messages = messages[-agent.max_history :]
+        logger.debug(
+            f"Applied max_history={agent.max_history}, kept {len(messages)} most recent messages"
+        )
 
     async def build_adapter() -> Streamable:
         adapter = await agent.get_pipeline_adapter(thread_id=thread_id, user=user)
@@ -91,19 +93,13 @@ async def chat_turn(
         from django_ai_sdk.adapters.base import Stream
 
         if isinstance(adapter, Stream) and adapter.agent_component is not None:
-            adapter.turn_request = TurnRequest(
-                agent=agent,
-                channel="chat",
-                user=user,
-                thread_id=thread_id,
-                history_vouched=vouched,
-                on_gated=admit,
-                chosen_policy=chosen,
-            )
+            adapter.turn_request = request
             adapter.hook_context = context or None
             return adapter
         adapter.hook_context = context or None
-        return await _unguardable(agent, adapter, messages, admit, user, thread_id, chosen)
+        return await _unguardable(
+            agent, adapter, messages, admit, user, thread_id, request.chosen_policy
+        )
 
     logger.debug("Initiating stream response")
     return await stream_response(

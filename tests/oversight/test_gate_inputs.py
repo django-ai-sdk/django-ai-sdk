@@ -415,6 +415,23 @@ class TestStoredHistory:
             "new",
         ]
 
+    async def test_history_chooses_the_request_policy_only_for_a_stored_thread(self):
+        from django_ai_sdk.oversight.history import history_for
+        from django_ai_sdk.oversight.plugin import TurnRequest
+
+        agent = make_agent([], None)
+        asked = conversation(3)
+        unstored = TurnRequest(agent=agent, channel="chat")
+        assert await history_for(None, asked, unstored) == (asked, False)
+        assert unstored.chosen_policy is None
+
+        stored = TurnRequest(agent=agent, channel="chat")
+        kept = [ChatMessage(role=m.role, content=f"stored {i}") for i, m in enumerate(asked[:-1])]
+        sent, vouched = await history_for(FakeStorage(kept), asked, stored)
+        assert vouched
+        assert [m.content for m in sent] == ["stored 0", "stored 1", "stored 2", "q"]
+        assert stored.chosen_policy.name == "test-guard"
+
 
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)
@@ -456,6 +473,7 @@ class TestAttachments:
         question = ChatMessage(
             role="user", content="hi", attachments=[Attachment(document_id="d1")]
         )
+
         def start(opening):
             seen.extend(a for m in opening["messages"] for a in m.attachments)
 
@@ -477,11 +495,11 @@ class TestAttachments:
             calls.append(kwargs)
             return await real(self, *args, **kwargs)
 
-        async def vouched(guard, storage, messages):
+        async def vouched(storage, messages):
             return messages
 
         with (
-            patch("django_ai_sdk.oversight.history.thread_history", vouched),
+            patch("django_ai_sdk.oversight.history.stored_history", vouched),
             patch.object(TurnGuard, "gate_history", gate_history),
         ):
             await chat_turns(agent, [("user", "hi")], thread_id=str(thread.id), user=user)
@@ -502,13 +520,13 @@ class TestAttachments:
             for attachment in earlier.attachments:
                 attachment.context = INJECTION
 
-        async def vouched(policy, storage, messages):
+        async def vouched(storage, messages):
             return messages
 
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=conversation),
             patch("django_ai_sdk.memories.services.MemoryService.resolve_attachments", resolve),
-            patch("django_ai_sdk.oversight.history.thread_history", vouched),
+            patch("django_ai_sdk.oversight.history.stored_history", vouched),
             patch.object(Stream, "merge_messages", merged),
         ):
             parts = await chat_turns(
