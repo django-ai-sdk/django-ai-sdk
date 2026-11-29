@@ -6,7 +6,6 @@ from django.utils.translation import gettext_lazy as _
 
 from django_ai_sdk.oversight.conf import setting
 from django_ai_sdk.oversight.content import stored_value
-from django_ai_sdk.oversight.notifiers import notify_events
 from django_ai_sdk.oversight.rules import (
     ACTION_ORDER,
     TOOL_UNAVAILABLE_MESSAGE,
@@ -134,16 +133,6 @@ class TurnNotices:
         if stage is not Stage.FINISH:
             return []
         return [m for m in self.guard.matched if m.stage is Stage.TOOL and m not in matched]
-
-    def notifications(self, matched: list[Matched]) -> list[tuple[dict[str, Any], list[str]]]:
-        return notify_events(
-            self.guard.id,
-            matched,
-            thread_id=self.guard.thread_id,
-            agent=self.guard.context.agent_name,
-            channel=self.guard.channel,
-            outcome=str(self.guard.outcome),
-        )
 
 
 def first_block_message(matched: Iterable[Matched]) -> str | None:

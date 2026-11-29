@@ -19,6 +19,7 @@ from django_ai_sdk.oversight.content import (
     turn_literals,
     without_nul,
 )
+from django_ai_sdk.oversight.notifiers import notify_events
 from django_ai_sdk.oversight.rules import Notify, Queue, with_default_text
 from django_ai_sdk.oversight.types import (
     Answer,
@@ -59,7 +60,6 @@ def record_turn(guard: TurnGuard, *, closing: bool = True) -> str:
         # PostgreSQL rejects NUL characters in text, so strip them.
         content = without_nul(capture_content(guard, policy.capture, keep))
     answer_rows, texts = _build_answers(guard.answered, keep=keep, ids=guard.record.answer_ids)
-    texts = without_nul(texts)
     added = answer_rows[saved_answered:]
     matched = guard.matched[saved_matched:]
     columns = _turn_columns(guard, closing=closing, created=created)
@@ -94,12 +94,25 @@ def record_turn(guard: TurnGuard, *, closing: bool = True) -> str:
         )
         if closing and columns.get("reflect_state") == Turn.ReflectState.PENDING:
             transaction.on_commit(lambda: tasks.enqueue_reflect(turn.id))
-        if events := guard.notices.notifications(matched):
+        if events := _notifier_events(guard, matched):
             transaction.on_commit(lambda: tasks.enqueue_notifications(events))
     guard.record.row_written = True
     guard.record.answer_ids = [str(row.id) for row in answer_rows]
     guard.record.matches_saved = len(guard.matched)
     return str(turn.id)
+
+
+def _notifier_events(
+    guard: TurnGuard, matched: list[Matched]
+) -> list[tuple[dict[str, Any], list[str]]]:
+    return notify_events(
+        guard.id,
+        matched,
+        thread_id=guard.thread_id,
+        agent=guard.context.agent_name,
+        channel=guard.channel,
+        outcome=str(guard.outcome),
+    )
 
 
 def _turn_columns(guard: TurnGuard, *, closing: bool, created: Any) -> dict[str, Any]:
@@ -165,7 +178,7 @@ def _build_answers(
         answer_rows.append(row)
         if kept:
             texts[str(row.id)] = kept
-    return answer_rows, texts
+    return answer_rows, without_nul(texts)
 
 
 def split_answer(
@@ -235,7 +248,6 @@ def record_answers(
         found = {**(found or {}), **found_literals(answered, {s: context.text(s) for s in Subject})}
     keep = capture_masker(turn.content.capture, found) if turn.content else None
     answer_rows, texts = _build_answers(answered, keep=keep)
-    texts = without_nul(texts)
     with transaction.atomic():
         current = Turn.objects.select_for_update().only("labels", "severity").get(pk=turn.pk)
         if matched:

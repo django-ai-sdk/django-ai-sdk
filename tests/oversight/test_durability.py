@@ -29,6 +29,7 @@ from django_ai_sdk.oversight.rules import Block, Queue
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.notifiers import event_id
+from django_ai_sdk.oversight.recording import _notifier_events
 from django_ai_sdk.oversight.reflection import REFLECT_ATTEMPTS, claim_for_reflect, run_reflection
 from django_ai_sdk.oversight.registry import resolve_policy
 from django_ai_sdk.oversight.trial import dry_run
@@ -582,7 +583,7 @@ class TestStableEventIds:
         guard = await start("test-durable-noisy", "hello")
         with patch("django_ai_sdk.oversight.tasks.enqueue_notifications"):
             await guard.gate()
-        first, again = guard.notices.notifications(guard.matched), guard.notices.notifications(guard.matched)
+        first, again = _notifier_events(guard, guard.matched), _notifier_events(guard, guard.matched)
         assert [e["id"] for e, _ in first] == [e["id"] for e, _ in again]
         assert first[0][0]["id"] == event_id(guard.id, "tell", "gate")
 
