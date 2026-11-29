@@ -441,6 +441,17 @@ async def test_a_code_policy_named_by_its_class_takes_its_name_back(registry_sna
 
     await save("care")
     assert get_policy_class("care") is not Care
-    assert policy_name(Care) == "care"
+    assert policy_name(Care) == "care"  # changes in v2: decision 12
     assert get_policy_class("care") is Care
     assert (await gate("care", "what about my salary?")).blocked
+
+
+@pytest.mark.usefixtures("no_reflect_queue")
+@pytest.mark.django_db(transaction=True)
+async def test_an_authored_policy_extending_code_saves_when_it_replaces_nothing():
+    from tests.oversight.helpers import INJECTION
+
+    await gate("security", INJECTION)
+    out = await save("child", extends=["au-base", "security"], lenses=[], rules=[])
+    assert (out.loaded, out.error) == (True, "")
+    assert (await gate("child", "a xylophone")).blocked

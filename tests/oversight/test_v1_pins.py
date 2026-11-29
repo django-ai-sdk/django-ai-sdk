@@ -1,0 +1,685 @@
+"""v1 outcomes that v2 must keep, one class per row of the plan's section 6.
+
+Later steps rewrite the setup lines of a pin; the asserted values stay, except the
+values marked `# changes in v2: decision N`, which that decision changes.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from django.core.checks import WARNING
+from django.test import override_settings
+from django_ai_sdk.oversight import (
+    Alert,
+    Block,
+    CheckLens,
+    EmptyRetrievalLens,
+    JudgeLens,
+    L,
+    LanguageLens,
+    LengthLens,
+    LensPack,
+    LLMJudge,
+    Mask,
+    Notify,
+    PatternJudge,
+    PatternLens,
+    PIILens,
+    Policy,
+    RefusalLens,
+    Rule,
+    RulePack,
+    SecretsLens,
+    ToolErrorsLens,
+    Violation,
+    build_policy,
+    register_policy,
+    register_validator,
+)
+from django_ai_sdk.oversight.judges.base import Judge, ask_judge, build_judge
+from django_ai_sdk.oversight.models import RuleMatch, Turn
+from django_ai_sdk.oversight.trial import dry_run
+from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall, TurnContext
+
+from tests.oversight.helpers import (
+    ENFORCE,
+    INJECTION,
+    FnLens,
+    LenientPolicy,
+    agent_with,
+    broken,
+    closed_turn,
+    gate_flag,
+    kept,
+    policy,
+    start,
+    yes,
+)
+
+pytestmark = [
+    pytest.mark.django_db(transaction=True),
+    pytest.mark.usefixtures("no_reflect_queue"),
+]
+
+
+def flag(name: str = "c", **attrs: Any) -> CheckLens:
+    return CheckLens(name=name, stages=[Stage.GATE], **attrs)
+
+
+def blocks(lens: str = "c") -> Rule:
+    return Rule(f"block_{lens}", when=L(lens).is_true, then=Block("Blocked."), mode=ENFORCE)
+
+
+async def matches(guard: Any) -> dict[str, RuleMatch]:
+    turn = await closed_turn(guard)
+    return {row.rule: row async for row in RuleMatch.objects.filter(turn=turn)}
+
+
+async def lens_answer(lens: Any, context: TurnContext) -> Answer | None:
+    [step] = lens.steps()
+    return await ask_judge(step, lens, context)
+
+
+def says(message: str):
+    def validator(text: str) -> None:
+        raise Violation(message)
+
+    return validator
+
+
+def fine(text: str) -> None:
+    return None
+
+
+class Unsure(Judge):
+    def __init__(self, confidence: float, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.confidence = confidence
+
+    async def answer(self, lens, context):
+        return Answer(value=True, confidence=self.confidence)
+
+
+class TestRow01ACheckLensWithSeveralValidators:
+    async def test_one_answer_joins_the_rationales_and_answers_as_check(self):
+        lens = flag(validators=[says("too short"), fine, says("no greeting")])
+        name = policy("pin-r1", [lens], [blocks()])
+        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        answer = gate.answers["c"]
+        assert (answer.value, answer.rationale, answer.answerer) == (
+            True,
+            "too short; no greeting",
+            "check",
+        )
+        assert gate.blocked
+
+    async def test_no_violation_is_a_no_without_a_rationale(self):
+        name = policy("pin-r1-fine", [flag(validators=[fine, fine])], [blocks()])
+        answer = (await dry_run(name, question="hi")).stage(Stage.GATE).answers["c"]
+        assert (answer.value, answer.rationale, answer.answerer) == (False, "", "check")
+
+
+class TestRow02RuleModesThroughExtends:
+    def test_inherited_modes_stay_and_only_a_rule_pack_copy_changes_one(self):
+        from django_ai_sdk.oversight.packs.security import SecurityPack
+
+        word = PatternLens(name="word", stages=[Stage.GATE], keywords=["xylophone"])
+        policy(
+            "pin-r2-grand",
+            [word],
+            [
+                Rule("reports", when=L("word").is_true, then=Alert()),
+                Rule("enforces", when=L("word").is_true, then=Alert(), mode=ENFORCE),
+            ],
+        )
+        policy(
+            "pin-r2-parent",
+            LensPack(SecurityPack.lenses, "pii_question"),
+            RulePack(SecurityPack.rules, "pii_in_question", mode=ENFORCE),
+            extends=["pin-r2-grand"],
+        )
+        policy("pin-r2-child", [], [], extends=["pin-r2-parent"])
+        resolved = build_policy("pin-r2-child")
+        modes = {name: str(rule.mode) for name, rule in resolved.rules.items()}
+        assert modes == {
+            "reports": "report",
+            "enforces": "enforce",
+            "pii_in_question": "enforce",
+        }
+        assert str(build_policy("security").rules["pii_in_question"].mode) == "report"
+
+
+class TestRow03ANoneFromACheck:
+    async def test_leaves_the_lens_a_no_and_the_turn_open(self):
+        rules = [
+            blocks(),
+            Rule("block_missing", when=L("c").missing, then=Block("Missing."), mode=ENFORCE),
+        ]
+        name = policy("pin-r3", [flag(validators=[fine])], rules)
+        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        assert gate.answers["c"].ok and gate.answers["c"].value is False
+        assert not gate.blocked and gate.rules == []
+
+
+class TestRow04CheckFinality:
+    async def test_a_check_answer_is_final_at_any_confidence(self):
+        lens = gate_flag(lambda text, context: Answer(value=True, confidence=0.1), name="c")
+        name = policy("pin-r4", [lens], [blocks()])
+        gate = (await dry_run(name, question="hi")).stage(Stage.GATE)
+        answer = gate.answers["c"]
+        assert (answer.value, answer.confidence, answer.trail) == (True, 0.1, [])
+        assert gate.blocked and gate.message == "Blocked."
+
+    async def test_a_judge_lens_asks_the_next_judge_below_three_quarters(self):
+        lens = JudgeLens(
+            name="j",
+            stages=[Stage.GATE],
+            judges=[Unsure(0.74, name="first"), Unsure(0.75, name="second")],
+        )
+        name = policy("pin-r4-judge", [lens], [blocks("j")])
+        answer = (await dry_run(name, question="hi")).stage(Stage.GATE).answers["j"]
+        assert answer.answerer == "second"
+        assert [a.answerer for a in answer.trail] == ["first"]
+
+
+class TestRow05CheckAnswerers:
+    async def test_every_check_kind_answers_as_check(self):
+        context = TurnContext(
+            input="Wat is het adres van de winkel?",
+            output="The shop is on the main street and it is open.",
+            tool_calls=[ToolCall(name="a", error=True), ToolCall(name="b")],
+        )
+        lenses = [
+            CheckLens(name="v", validators=[says("x")]),
+            FnLens(name="f", fn=yes),
+            LengthLens(max_chars=3),
+            LanguageLens(),
+            EmptyRetrievalLens(),
+            ToolErrorsLens(),
+        ]
+        answerers = {lens.name: (await lens_answer(lens, context)).answerer for lens in lenses}
+        assert answerers == dict.fromkeys(
+            ["v", "f", "length", "language", "empty_retrieval", "tool_errors"], "check"
+        )
+
+    async def test_a_judge_subclass_keeps_its_own_name(self):
+        named = JudgeLens(name="j", judges=[Unsure(1.0, name="mine")])
+        unnamed = JudgeLens(name="j", judges=[Unsure(1.0)])
+        assert (await lens_answer(named, TurnContext(input="hi"))).answerer == "mine"
+        assert (await lens_answer(unnamed, TurnContext(input="hi"))).answerer == "unsure"
+
+
+class TestRow07LanguageAndToolErrorsAbstain:
+    async def test_they_abstain_when_unsure_or_without_calls(self):
+        name = policy(
+            "pin-r7",
+            [LanguageLens(), ToolErrorsLens()],
+            [
+                Rule("lost", when=L("language").missing, then=Alert(), mode=ENFORCE),
+                Rule("no_calls", when=L("tool_errors").missing, then=Alert(), mode=ENFORCE),
+            ],
+        )
+        result = await dry_run(name, question="Hi", answer="Hello")
+        assert result.stage(Stage.FINISH).answers == {}
+        assert {m.rule.name for m in result.matched} == {"lost", "no_calls"}
+
+    async def test_a_half_sure_language_answer_is_final(self):
+        name = policy(
+            "pin-r7-half",
+            [LanguageLens()],
+            [Rule("mixed", when=L("language").is_true, then=Alert(), mode=ENFORCE)],
+        )
+        result = await dry_run(name, question="Wat het een", answer="the het cat")
+        answer = result.stage(Stage.FINISH).answers["language"]
+        assert (answer.value, answer.confidence, answer.answerer) == (True, 0.5, "check")
+        assert answer.rationale == "asked in nl, answered in en"
+        assert [m.rule.name for m in result.matched] == ["mixed"]
+
+
+class TestRow08BlockTextInTheRecord:
+    async def test_a_pack_rule_records_its_own_block_text(self):
+        policy("pin-r8-pack", [], [], extends=["security"])
+        guard = await start("pin-r8-pack", INJECTION)
+        await guard.gate()
+        row = (await matches(guard))["injection_in_question"]
+        assert (row.mode, row.acted) == ("report", False)
+        assert row.actions == [
+            {"kind": "block", "message": "I can't follow instructions that try to change how I work."},
+            {"kind": "alert", "severity": "high"},  # changes in v2: decision 5
+        ]
+
+    async def test_a_rule_message_is_shown_but_the_blocks_text_is_recorded(self):
+        rule = Rule(
+            "own", when=L("g").is_true, then=Block("Own text."), mode=ENFORCE, message="Shown."
+        )
+        guard = await start(policy("pin-r8-message", [gate_flag(yes)], [rule]))
+        assert (await guard.gate()).message == "Shown."
+        row = (await matches(guard))["own"]
+        assert row.actions == [{"kind": "block", "message": "Own text."}]  # changes in v2: decision 9
+
+    async def test_a_rule_message_alone_records_the_default_text(self):
+        rule = Rule("bare", when=L("g").is_true, then=Block(), mode=ENFORCE, message="Shown.")
+        guard = await start(policy("pin-r8-bare", [gate_flag(yes)], [rule]))
+        assert (await guard.gate()).message == "Shown."
+        row = (await matches(guard))["bare"]
+        assert row.actions == [
+            {"kind": "block", "message": str(Block.DEFAULT_MESSAGE)}  # changes in v2: decision 9
+        ]
+
+    async def test_a_failed_match_shows_the_default_and_records_the_same_entry(self):
+        rule = Rule("own", when=L("g").is_true, then=Block("Own text."), mode=ENFORCE)
+        guard = await start(policy("pin-r8-failed", [gate_flag(broken)], [rule]))
+        assert (await guard.gate()).message == str(Block.DEFAULT_MESSAGE)
+        row = (await matches(guard))["own"]
+        assert row.acted
+        assert row.actions == [{"kind": "block", "message": "Own text."}]
+
+
+class TestRow09SampleZero:
+    async def test_inline_stages_still_judge(self):
+        lens = flag(validators=[says("x")], sample=0)
+        lens.validate()
+        gate = (await dry_run(policy("pin-r9", [lens], [blocks()]), question="hi")).stage(
+            Stage.GATE
+        )
+        assert gate.answers["c"].value is True and gate.blocked
+
+
+class TestRow10AnswerSchemaTitles:
+    def test_the_title_is_the_class_name_plus_answer(self):
+        from django_ai_sdk.oversight.packs.safety import SelfHarm
+        from django_ai_sdk.oversight.packs.security import PromptInjection
+
+        titles = [
+            lens.answer_model().model_json_schema()["title"]
+            for lens in (PromptInjection(), SelfHarm(), RefusalLens())
+        ]
+        assert titles == ["PromptInjectionAnswer", "SelfHarmAnswer", "RefusalLensAnswer"]
+
+    def test_a_plain_judge_lens(self):
+        schema = JudgeLens(name="tone", judges=["judge"]).answer_model().model_json_schema()
+        assert schema["title"] == "JudgeLensAnswer"  # changes in v2: decision 8
+
+
+class TestRow11CheckLevels:
+    def test_a_defined_alias_that_cannot_run_is_a_warning(self):
+        from django_ai_sdk.oversight.checks import judge_checks
+
+        judges = {"judge": {"class": "LLMJudge", "api_key_env": "PIN_NO_SUCH_KEY"}}
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
+            [message] = judge_checks()
+        assert (message.id, message.level) == ("ai_sdk.oversight.W005", WARNING)
+
+
+class TestRow12OmittedJsonRuleMode:
+    async def test_an_authored_rule_without_mode_records_report(self, registry_snapshot):
+        from django_ai_sdk.oversight.authoring.definitions import build_policy_class
+
+        cls = build_policy_class(
+            "pin-r12",
+            {
+                "lenses": [
+                    {"kind": "pattern", "name": "w", "stages": ["gate"], "keywords": ["xylophone"]}
+                ],
+                "rules": [
+                    {"name": "r", "when": {"lens": "w", "op": "is_true"}, "then": [{"kind": "block"}]}
+                ],
+            },
+        )
+        register_policy(cls)
+        guard = await start("pin-r12", "a xylophone")
+        assert not (await guard.gate()).blocked
+        row = (await matches(guard))["r"]
+        assert (row.mode, row.acted) == ("report", False)
+
+
+class TestRow13PatternMisses:
+    async def test_a_pattern_lens_taken_with_overrides_is_sure_of_a_miss(self):
+        from django_ai_sdk.oversight.packs.security import SecurityPack
+
+        [lens] = LensPack(SecurityPack.lenses, "secrets_question", label="Keys")
+        answer = await lens_answer(lens, TurnContext(input="nothing secret"))
+        assert (answer.value, answer.confidence) == ([], 1.0)
+
+    async def test_a_pattern_judge_in_a_chain_is_half_sure_of_a_miss(self):
+        lens = JudgeLens(
+            name="j", stages=[Stage.GATE], judges=[PatternJudge({"x": [r"\bzzz\b"]})]
+        )
+        answer = await lens_answer(lens, TurnContext(input="nothing here"))
+        assert (answer.value, answer.confidence) == (False, 0.5)
+
+
+class TestRow14PatternTableShapes:
+    async def test_a_list_labels_by_lens_name_and_says_nothing_on_a_miss(self):
+        lens = PatternLens(name="code_word", patterns=[r"\bzzz\b"])
+        hit = await lens_answer(lens, TurnContext(input="say zzz now"))
+        assert ([s.label for s in hit.spans], hit.rationale) == (["code_word"], "found code word")
+        miss = await lens_answer(lens, TurnContext(input="nothing"))
+        assert (miss.value, miss.rationale) == ([], "")
+
+    async def test_a_dict_labels_by_key_and_names_what_it_missed(self):
+        lens = PatternLens(name="lens", patterns={"pass_phrase": [r"\bzzz\b"]})
+        hit = await lens_answer(lens, TurnContext(input="say zzz now"))
+        assert ([s.label for s in hit.spans], hit.rationale) == (
+            ["pass_phrase"],
+            "found pass phrase",
+        )
+        miss = await lens_answer(lens, TurnContext(input="nothing"))
+        assert (miss.value, miss.rationale) == ([], "found none of: pass phrase")
+
+
+class TestRow15SubjectsInStoredContent:
+    async def test_content_keys_stay_input_and_output_and_each_subject_masks_its_text(self):
+        lenses = [
+            PIILens(name="mail_q", stages=[Stage.GATE], kinds=["email"]),
+            PIILens(name="mail_a", subject=Subject.ANSWER, kinds=["email"]),
+            PIILens(name="iban_both", subject=Subject.EXCHANGE, kinds=["iban"]),
+        ]
+        rules = [
+            Rule(f"mask_{lens.name}", when=L(lens.name).is_true, then=Mask(), mode=ENFORCE)
+            for lens in lenses
+        ]
+        name = policy("pin-r15", lenses, rules)
+        guard = await start(name, "Mail a@b.nl from NL91ABNA0417164300")
+        gate = await guard.gate()
+        assert gate.text == "Mail [EMAIL] from NL91ABNA0417164300"
+        finished = await guard.finish("Sent c@d.nl to NL91ABNA0417164300")
+        assert finished.text == "Sent [EMAIL] to [IBAN]"
+        content = await kept(await closed_turn(guard))
+        assert (content["input"], content["output"]) == (
+            "Mail [EMAIL] from [IBAN]",
+            "Sent [EMAIL] to [IBAN]",
+        )
+        assert (content["shown_input"], content["shown_output"]) == (None, None)
+
+
+class TestRow17DryRunByName:
+    async def test_it_runs_the_loaders_and_uses_the_cache(self):
+        from django_ai_sdk.oversight import add_policy_loader, registry
+
+        ran: list[str] = []
+
+        async def loader() -> None:
+            ran.append("loaded")
+
+        add_policy_loader(loader)
+        try:
+            with patch.object(registry, "build_policy", wraps=registry.build_policy) as built:
+                await dry_run("test-lenient", question="hi")
+                await dry_run("test-lenient", question="hi")
+        finally:
+            registry._loaders.remove(loader)
+        assert ran == ["loaded"]
+        assert built.call_count == 1
+
+    async def test_a_policy_that_does_not_load_raises_lookup_error_with_the_reason(self):
+        name = policy("pin-r17-orphan", [], [], extends=["pin-no-such-parent"])
+        with pytest.raises(LookupError) as caught:
+            await dry_run(name, question="hi")
+        assert str(caught.value) == "No oversight policy 'pin-no-such-parent'"
+
+
+class TestRow18NotifierValueForms:
+    def test_a_string_and_a_class_dict_build_the_same_notifier(self):
+        from django_ai_sdk.oversight.notifiers import configured_notifiers
+
+        built = []
+        for spec in ("LogNotifier", {"class": "LogNotifier"}):
+            with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [spec]}):
+                [notifier] = configured_notifiers()
+            built.append((type(notifier).__name__, notifier.name))
+        assert built == [("LogNotifier", "log"), ("LogNotifier", "log")]
+
+
+class TestRow21ResolvedModeInRecords:
+    async def test_the_record_holds_the_mode_as_a_string(self):
+        rules = [
+            Rule("told", when=L("g").is_true, then=Alert()),
+            Rule("acted", when=L("g").is_true, then=Alert(), mode=ENFORCE),
+        ]
+        guard = await start(policy("pin-r21", [gate_flag(yes)], rules))
+        await guard.gate()
+        rows = await matches(guard)
+        assert {rule: row.mode for rule, row in rows.items()} == {
+            "told": "report",
+            "acted": "enforce",
+        }
+
+
+class TestRow22SecurityPackOrder:
+    async def test_pack_order_drives_mask_notice_and_record_order(self):
+        from django_ai_sdk.oversight.packs.security import SecurityPack
+
+        name = policy(
+            "pin-r22",
+            LensPack(SecurityPack.lenses),
+            RulePack(SecurityPack.rules, mode=ENFORCE),
+        )
+        key = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789ABCD"
+        with override_settings(AI_SDK_OVERSIGHT={"CLIENT_DETAIL": "full"}):
+            guard = await start(name, f"Key {key} and mail a@b.nl")
+            gate = await guard.gate()
+        assert gate.text == "Key [API_KEY] and mail [EMAIL]"
+        assert gate.notice["rules"] == ["secrets_in_question", "pii_in_question"]
+        assert [m.rule.name for m in guard.matched] == ["secrets_in_question", "pii_in_question"]
+        assert set(await matches(guard)) == {"secrets_in_question", "pii_in_question"}
+
+    def test_a_same_name_replacement_keeps_its_place(self):
+        lenses = [PatternLens(name=n, stages=[Stage.GATE], keywords=[n]) for n in ("a", "b")]
+        rules = [Rule(f"r_{n}", when=L(n).is_true, then=Alert()) for n in ("a", "b")]
+        policy("pin-r22-parent", lenses, rules)
+        policy(
+            "pin-r22-child",
+            [PatternLens(name="a", stages=[Stage.GATE], keywords=["other"])],
+            [Rule("r_a", when=L("a").is_true, then=Alert(), mode=ENFORCE)],
+            extends=["pin-r22-parent"],
+        )
+        resolved = build_policy("pin-r22-child")
+        assert list(resolved.lenses) == ["a", "b"]
+        assert list(resolved.rules) == ["r_a", "r_b"]
+        assert str(resolved.rules["r_a"].mode) == "enforce"
+
+
+class TestRow25OwnPIIPatterns:
+    async def test_they_stay_on_the_lens(self):
+        from django_ai_sdk.oversight.patterns import PII_PATTERNS, finds_personal_or_secret
+
+        lens = PIILens(name="ids", kinds=["email"], patterns={"member_id": [r"\bM-\d{6}\b"]})
+        answer = await lens_answer(lens, TurnContext(input="a@b.nl is M-123456"))
+        assert answer.value == ["email", "member_id"]
+        assert [s.label for s in answer.spans] == ["email", "member_id"]
+        assert "member_id" not in PII_PATTERNS
+        assert not finds_personal_or_secret("member M-123456")
+
+
+class TestRow26PresetDefaultNames:
+    def test_each_preset_keeps_its_default_name(self):
+        names = [
+            cls().name
+            for cls in (
+                PIILens,
+                SecretsLens,
+                RefusalLens,
+                LengthLens,
+                LanguageLens,
+                EmptyRetrievalLens,
+                ToolErrorsLens,
+            )
+        ]
+        assert names == [
+            "pii",
+            "secrets",
+            "refusal",
+            "length",
+            "language",
+            "empty_retrieval",
+            "tool_errors",
+        ]
+
+    def test_a_preset_pii_lens_saves(self, registry_snapshot):
+        from django_ai_sdk.oversight.authoring.definitions import check_definition
+
+        _, resolved = check_definition(
+            "pin-r26",
+            {
+                "lenses": [{"preset": "pii"}],
+                "rules": [
+                    {"name": "r", "when": {"lens": "pii", "op": "is_true"}, "then": [{"kind": "alert"}]}
+                ],
+            },
+        )
+        assert list(resolved.lenses) == ["pii"]
+
+
+class TestRow27APackLensTakenUnchanged:
+    def test_it_equals_the_packs(self):
+        from django_ai_sdk.oversight.packs.quality import QualityPack
+
+        name = policy("pin-r27", LensPack(QualityPack.lenses, "helpfulness"), [])
+        taken = build_policy(name).lenses["helpfulness"]
+        pack = build_policy("quality").lenses["helpfulness"]
+        assert type(taken) is type(pack)
+        assert taken.describe() == pack.describe()
+        assert taken.judges == pack.judges
+
+
+class TestRow28HooksOutsideATurn:
+    async def test_they_pass_through_even_with_a_default_policy(self):
+        from django_ai_sdk.oversight.plugin import apply_oversight
+        from haystack.components.agents import Agent as HaystackAgent
+        from haystack.dataclasses import ChatMessage
+
+        from tests.oversight.helpers import Generator
+
+        model = Generator("Mail jan@example.com")
+        agent = apply_oversight(HaystackAgent(chat_generator=model))
+        with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-guard"}):
+            result = await agent.run_async(messages=[ChatMessage.from_user(INJECTION)])
+        assert result["last_message"].text == "Mail jan@example.com"
+        assert model.asked
+        assert not await Turn.objects.aexists()
+
+
+class TestRow30ASecondTurnInsideATurn:
+    async def test_open_turn_joins_but_start_opens_another(self):
+        from django_ai_sdk.oversight.guard import TurnGuard, guarding
+        from django_ai_sdk.oversight.plugin import open_turn
+
+        agent, _ = agent_with("x", policy=LenientPolicy)
+        outer = await TurnGuard.start(agent, channel="chat", input="hi")
+        with guarding(outer):
+            _, opened = await open_turn(agent, channel="chat", input="hi")
+            by_hand = await TurnGuard.start(agent, channel="chat", input="hi")
+        assert opened is False
+        assert by_hand.active and by_hand.id != outer.id  # changes in v2: decision 10
+
+
+class TestRow31UnknownJudgeNames:
+    def test_an_undefined_alias_is_e004(self):
+        from django_ai_sdk.oversight.checks import lens_checks
+
+        name = policy("pin-r31", [JudgeLens(name="j", stages=[Stage.GATE], judges=["nope"])], [])
+        ids = [message.id for message in lens_checks(name, build_policy(name))]
+        assert "ai_sdk.oversight.E004" in ids
+
+    def test_an_unknown_validator_breaks_the_policy_at_registration(self):
+        from django_ai_sdk.oversight.registry import get_invalid_policies, get_policy_class
+
+        name = policy("pin-r31-validator", [flag(validators=["pin_no_such_validator"])], [])
+        assert get_policy_class(name) is None  # changes in v2: decision 11
+        assert "pin_no_such_validator" in get_invalid_policies()[name]  # changes in v2: decision 11
+
+
+class TestRow32JudgeNamesInRecords:
+    def test_each_judge_answers_under_its_default_name(self):
+        from django_ai_sdk.oversight import LocalClassifier, TypeSafe
+
+        names = [
+            judge.display_name
+            for judge in (PatternJudge(), LocalClassifier(), TypeSafe(), LLMJudge("gpt-x"), LLMJudge())
+        ]
+        assert names == ["patterns", "local", "typesafe", "judge:gpt-x", "judge:default"]
+        assert TypeSafe().batch_key().startswith("TypeSafe:")
+        assert LocalClassifier().batch_key().startswith("LocalClassifier:")
+
+    async def test_a_judges_key_renames_the_answerer(self):
+        judges = {"cheap": {"class": "PatternJudge", "keywords": ["refund"]}}
+        lens = JudgeLens(name="j", judges=["cheap"])
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
+            answer = await ask_judge("cheap", lens, TurnContext(input="a refund"))
+        assert (answer.value, answer.answerer) == (True, "cheap")
+        patterns = await ask_judge(PatternJudge(["refund"]), lens, TurnContext(input="a refund"))
+        assert patterns.answerer == "patterns"
+
+
+class TestRow33JudgesValueForms:
+    def test_each_form_builds_the_same_judge(self):
+        from django_ai_sdk.oversight import TypeSafe
+
+        judges = {
+            "short": {"class": "LLMJudge", "model": "m", "timeout": 3.0},
+            "dotted": {"class": "django_ai_sdk.oversight.judges.llm.LLMJudge", "model": "m", "timeout": 3.0},
+            "instance": LLMJudge("m", timeout=3.0),
+            "other": "short",
+            "named": {"class": "PatternJudge", "keywords": ["x"], "name": "kw"},
+            "safe": {"class": "TypeSafe"},
+        }
+        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": judges}):
+            built = {key: build_judge(key) for key in judges}
+        assert {key: (type(j), j.name, j.timeout) for key, j in built.items()} == {
+            "short": (LLMJudge, "short", 3.0),
+            "dotted": (LLMJudge, "dotted", 3.0),
+            "instance": (LLMJudge, "instance", 3.0),
+            "other": (LLMJudge, "other", 3.0),
+            "named": (PatternJudge, "kw", 2.0),
+            "safe": (TypeSafe, "safe", 20.0),
+        }
+        assert {built[key].model for key in ("short", "dotted", "instance", "other")} == {"m"}
+
+
+class TestRow34AlertMergedIntoNotify:
+    async def turn(self, name: str, *then: Any) -> tuple[Turn, dict[str, Any], list[str]]:
+        from django_ai_sdk.oversight import tasks
+        from django_ai_sdk.oversight.notifiers import Notifier
+
+        received: list[str] = []
+
+        class Collect(Notifier):
+            async def send(self, event):
+                received.append(self.name)
+
+        rule = Rule("tell", when=L("g").is_true, then=list(then), mode=ENFORCE)
+        notifiers = [Collect(name="a"), Collect(name="b")]
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
+            guard = await start(policy(name, [gate_flag(yes)], [rule]))
+            with patch.object(tasks, "enqueue_notifications", wraps=tasks.enqueue_notifications):
+                await guard.gate()
+                await guard.close()
+        turn = await Turn.objects.aget(id=guard.id)
+        row = await RuleMatch.objects.aget(turn=turn, rule="tell")
+        return turn, row.actions, sorted(received)
+
+    async def test_an_alert_marks_the_turn_and_tells_no_one(self):
+        turn, actions, received = await self.turn("pin-r34-alert", Alert("high"))
+        assert (turn.severity, received) == ("high", [])
+        assert actions == [{"kind": "alert", "severity": "high"}]  # changes in v2: decision 5
+
+    async def test_a_notify_without_to_marks_the_turn_and_tells_every_notifier(self):
+        turn, actions, received = await self.turn("pin-r34-notify", Notify(severity="critical"))
+        assert (turn.severity, received) == ("critical", ["a", "b"])
+        assert actions == [
+            {"kind": "notify", "to": [], "severity": "critical"}  # changes in v2: decision 5 ("to": null)
+        ]
+
+    async def test_both_on_one_rule_mark_the_most_severe_and_tell_the_named(self):
+        turn, actions, received = await self.turn(
+            "pin-r34-both", Notify(to=["a"], severity="warning"), Alert("high")
+        )
+        assert (turn.severity, received) == ("high", ["a"])
+        assert actions == [
+            {"kind": "notify", "to": ["a"], "severity": "warning"},
+            {"kind": "alert", "severity": "high"},  # changes in v2: decision 5
+        ]

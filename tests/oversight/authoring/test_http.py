@@ -89,6 +89,38 @@ class TestRoutes:
         assert bad.status_code == 400
         assert "declared in code" in bad.json()["message"]
 
+    async def test_an_eq_true_test_on_a_flag_lens_saves(self):
+        client = await browser(AUTHOR, VIEW)
+        lens = {
+            "kind": "judge",
+            "name": "refund",
+            "stages": ["gate"],
+            "judges": [{"class": "PatternJudge", "keywords": ["refund"]}],
+        }
+        rule = {
+            "name": "no_refunds",
+            "when": {"lens": "refund", "op": "eq", "value": True},
+            "then": [{"kind": "block"}],
+            "mode": "enforce",
+        }
+        saved = await client.put(
+            f"{BASE}/policies/refunds/",
+            refunds(lenses=[lens], rules=[rule]),
+            content_type="application/json",
+        )
+        assert saved.status_code == 200, saved.content
+
+    async def test_an_undefined_judge_alias_is_a_400(self):
+        client = await browser(AUTHOR, VIEW)
+        lens = {"kind": "judge", "name": "refund", "stages": ["gate"], "judges": ["nope"]}
+        bad = await client.put(
+            f"{BASE}/policies/refunds/",
+            refunds(lenses=[lens], rules=[]),
+            content_type="application/json",
+        )
+        assert bad.status_code == 400
+        assert "'nope'" in bad.json()["message"]
+
     @pytest.mark.parametrize(
         ("method", "url", "body"),
         [
