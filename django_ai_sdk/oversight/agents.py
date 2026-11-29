@@ -60,9 +60,7 @@ async def choose_policy(
             value, where = await _declared_value(agent, channel=channel, user=user)
         else:
             value, where = oversight, "oversight="
-        name = _policy_name_and_reason(value, where)[0]
-        if isinstance(value, type):
-            registered_name(value)
+        name = named_policy(value, where)
     except Exception:
         logger.exception("Oversight could not choose a policy for {!r}", agent_key(agent))
         return ChosenPolicy(error="policy could not be chosen")
@@ -94,6 +92,14 @@ async def _declared_value(agent: Any, *, channel: str | None, user: Any) -> tupl
     if inspect.isawaitable(chosen):
         chosen = await chosen
     return chosen, "get_oversight()"
+
+
+def named_policy(value: Any, where: str) -> str:
+    """The policy name `value` declares. Raises when it is no policy or an unregistered one."""
+    name = _policy_name_and_reason(value, where)[0]
+    if isinstance(value, type):
+        registered_name(value)
+    return name
 
 
 def attribute_policy(agent: Any) -> tuple[str, str]:

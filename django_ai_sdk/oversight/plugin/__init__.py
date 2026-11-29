@@ -7,8 +7,8 @@ from django_ai_sdk.adapters.run import user_content
 from django_ai_sdk.common import last_user_message
 from django_ai_sdk.oversight.agents import (
     ChosenPolicy,
-    attribute_policy,
     choose_policy,
+    named_policy,
     overrides_get_oversight,
 )
 from django_ai_sdk.oversight.conf import is_enabled
@@ -35,7 +35,6 @@ from django_ai_sdk.oversight.plugin.hooks import (
     mask_streamed_result as mask_streamed_result,
 )
 from django_ai_sdk.oversight.plugin.request import TurnRequest
-from django_ai_sdk.oversight.registry import registered_name
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
@@ -50,15 +49,22 @@ def policy_agent(turn: TurnRequest) -> Any:
 
 
 def needs_own_turn_sync(turn: TurnRequest) -> bool:
-    """Whether the run needs a turn of its own, which only an async run opens."""
+    """Whether the run needs a turn of its own, which only an async run opens. It reuses the
+    policy already chosen for the turn; without one it reads the declared policy, and when
+    only get_oversight() could tell, it answers True.
+    """
     agent, oversight = policy_agent(turn), turn.oversight
     if agent is None or oversight is False or not is_enabled():
         return False
+    if turn.chosen_policy is not None:
+        return _needs_own_turn_under(turn.chosen_policy)
     try:
         if oversight is None and overrides_get_oversight(agent):
             return True
-        chosen = getattr(agent, "oversight", None) if oversight is None else oversight
-        name = registered_name(chosen) if isinstance(chosen, type) else attribute_policy(agent)[0]
+        if oversight is None:
+            name = named_policy(getattr(agent, "oversight", None), "Agent.oversight")
+        else:
+            name = named_policy(oversight, "oversight=")
     except Exception:
         return True
     return bool(name) and not joins_turn(current_guard(), name)
@@ -69,7 +75,10 @@ async def needs_own_turn(turn: TurnRequest) -> bool:
     agent, oversight = policy_agent(turn), turn.oversight
     if agent is None or oversight is False or not is_enabled():
         return False
-    chosen = await choose_turn_policy(turn)
+    return _needs_own_turn_under(await choose_turn_policy(turn))
+
+
+def _needs_own_turn_under(chosen: ChosenPolicy) -> bool:
     if chosen.error and not chosen.name:
         return True
     return bool(chosen.name) and not joins_turn(current_guard(), chosen.name)
@@ -144,6 +153,13 @@ def run_with_oversight_sync(
     """
     if needs_own_turn_sync(turn):
         raise RuntimeError("This run needs a turn of its own: use run_with_oversight.")
+    return run_without_own_turn_sync(agent, messages, turn=turn, **kwargs)
+
+
+def run_without_own_turn_sync(
+    agent: Any, messages: list[Any], *, turn: TurnRequest, **kwargs: Any
+) -> dict[str, Any]:
+    """For a caller that already asked needs_own_turn_sync(turn) and got False."""
     with settled_outside_a_turn():
         return _apply_oversight(agent).run(
             messages=messages, hook_context=turn.hook_context(), **kwargs

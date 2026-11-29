@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.adapters.interfaces import Streamable
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.common import ChatMessage
+    from django_ai_sdk.oversight.agents import ChosenPolicy
     from django_ai_sdk.oversight.plugin import TurnRequest
     from django_ai_sdk.storage.base import BaseStorageAdapter
     from django_ai_sdk.storage.schemas import ThreadInfo
@@ -102,7 +103,7 @@ async def chat_turn(
             adapter.hook_context = context or None
             return adapter
         adapter.hook_context = context or None
-        return await _unguardable(agent, adapter, messages, admit, user, thread_id)
+        return await _unguardable(agent, adapter, messages, admit, user, thread_id, chosen)
 
     logger.debug("Initiating stream response")
     return await stream_response(
@@ -121,15 +122,15 @@ async def _unguardable(
     admit: Callable[[TurnRequest], Awaitable[None]],
     user: AbstractBaseUser | AnonymousUser | None,
     thread_id: str | None,
+    chosen: ChosenPolicy | None,
 ) -> Any:
+    from django_ai_sdk.oversight.guard import guard_turn
     from django_ai_sdk.oversight.plugin import TurnRequest
     from django_ai_sdk.oversight.stream import close_unguardable
-    from django_ai_sdk.oversight.turns import open_turn
 
-    async with open_turn(
-        agent, channel="chat", user=user, thread_id=thread_id, messages=messages
-    ) as turn:
-        guard = turn.guard
+    async with guard_turn(
+        agent, channel="chat", user=user, thread_id=thread_id, messages=messages, chosen=chosen
+    ) as guard:
         if guard is not None and (blocked_stream := await close_unguardable(guard)) is not None:
             return blocked_stream
     await admit(TurnRequest())

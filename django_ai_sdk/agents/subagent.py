@@ -309,14 +309,14 @@ class SubagentStreamFilter:
         task: str | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
-        from django_ai_sdk.oversight.plugin import needs_own_turn_sync, run_with_oversight_sync
+        from django_ai_sdk.oversight.plugin import needs_own_turn_sync, run_without_own_turn_sync
 
         turn = self._build_turn()
         if needs_own_turn_sync(turn):
             return _answered(str(UNGUARDABLE))
         seen: set[str] = set()
         with self._span():
-            result = run_with_oversight_sync(
+            result = run_without_own_turn_sync(
                 self._agent,
                 _handoff_context(messages),
                 turn=turn,

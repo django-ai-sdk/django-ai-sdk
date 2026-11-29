@@ -156,6 +156,38 @@ class TestGetOversight:
         await chat_turns(agent, [("user", "hi")], thread_id=str(thread.id), user=user)
         assert seen == ["chat"]
 
+    async def test_a_chat_through_an_adapter_that_is_not_a_stream_chooses_once(self):
+        from django_ai_sdk.events import MessageStartEvent, StreamEndEvent, TextChunkEvent
+        from django_ai_sdk.oversight.models import Turn
+
+        from tests.factories.db import UserFactory
+
+        class Plain:
+            model = instructions = suggestion_generator = None
+
+            async def stream(self, messages):
+                yield MessageStartEvent(message_id="m")
+                yield TextChunkEvent(content="Plain answer.")
+                yield StreamEndEvent()
+
+        async def plain(thread_id=None, user=None):
+            return Plain()
+
+        seen = []
+
+        async def choose(*, channel=None, user=None, **kwargs):
+            seen.append(channel)
+            return RunPolicy
+
+        user = await UserFactory.acreate()
+        thread = await a_thread(user)
+        agent = make_agent([], Storage())
+        agent.get_pipeline_adapter = plain
+        agent.get_oversight = choose
+        await chat_turns(agent, [("user", "hi")], thread_id=str(thread.id), user=user)
+        assert seen == ["chat"]
+        assert "adapter cannot be guarded" in (await Turn.objects.aget()).error
+
     def test_the_old_name_is_gone(self):
         assert not hasattr(Agent, "get_oversight_policy")
         assert inspect.iscoroutinefunction(Agent.get_oversight)

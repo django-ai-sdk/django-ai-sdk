@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
@@ -370,6 +371,37 @@ class TestSubagents:
         with guarding(guard):
             result = component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
         assert subagent_response(result["messages"]) == "done"
+
+    def test_a_sync_delegation_chooses_once(self):
+        from django_ai_sdk.oversight import plugin
+
+        ran: list[str] = []
+        guard = asyncio.run(start_guard(make_agent([], None), channel="chat", input="x"))
+        component = asyncio.run(delegation(secret_subagent(ran, "done")))
+        with (
+            patch.object(
+                plugin, "overrides_get_oversight", wraps=plugin.overrides_get_oversight
+            ) as chooses,
+            guarding(guard),
+        ):
+            component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
+        assert chooses.call_count == 1
+
+    def test_a_sync_check_keeps_the_policy_already_chosen(self):
+        from django_ai_sdk.oversight import plugin
+        from django_ai_sdk.oversight.agents import ChosenPolicy
+        from django_ai_sdk.oversight.plugin import TurnRequest, needs_own_turn_sync
+
+        sub = secret_subagent([])()
+        with patch.object(
+            plugin, "overrides_get_oversight", wraps=plugin.overrides_get_oversight
+        ) as chooses:
+            assert needs_own_turn_sync(TurnRequest(agent=sub))
+            assert not needs_own_turn_sync(TurnRequest(agent=sub, chosen_policy=ChosenPolicy()))
+            assert needs_own_turn_sync(
+                TurnRequest(agent=sub, chosen_policy=ChosenPolicy(error="policy could not be chosen"))
+            )
+        assert chooses.call_count == 1
 
     def test_a_sync_delegation_whose_policy_only_a_hook_can_tell_is_refused(self):
         from django_ai_sdk.agents.subagent import UNGUARDABLE, subagent_response
