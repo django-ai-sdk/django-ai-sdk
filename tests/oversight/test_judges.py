@@ -1185,6 +1185,32 @@ class TestTooLongToJudge:
         answer = await ask_judge(judge, lens, TurnContext(input="x" * 6_001))
         assert answer is not None and answer.error == TOO_LONG
 
+    async def test_llm_text_chars_raises_the_question_limit(self):
+        from django_ai_sdk.testing import FakeLLM
+
+        fake = FakeLLM('{"value": true, "confidence": 0.9}')
+        judge = Judge.llm(llm=fake, text_chars=10_000)
+        lens = Lens(name="j", question="?", stages=[Stage.GATE])
+        question = "q" * 6_999 + "!"
+        answer = await ask_judge(judge, lens, TurnContext(input=question))
+        assert answer is not None and not answer.error and answer.value is True
+        [messages] = fake.calls
+        assert question in messages[-1].text
+
+    async def test_llm_text_chars_lowers_the_question_limit(self):
+        judge = Judge.llm(model="m", text_chars=100)
+        judge.get_generator = lambda: pytest.fail("must not be asked")
+        lens = Lens(name="j", question="?", stages=[Stage.GATE])
+        answer = await ask_judge(judge, lens, TurnContext(input="x" * 200))
+        assert answer is not None and answer.error == TOO_LONG
+
+    async def test_llm_without_text_chars_keeps_the_question_limit(self):
+        judge = Judge.llm(model="m")
+        judge.get_generator = lambda: pytest.fail("must not be asked")
+        lens = Lens(name="j", question="?", stages=[Stage.GATE])
+        answer = await ask_judge(judge, lens, TurnContext(input="x" * 7_000))
+        assert answer is not None and answer.error == TOO_LONG
+
     async def test_typesafe_does_not_judge_part_of_the_answer(self):
         lens = Lens(name="t", question="?", subject=Subject.ANSWER)
         with typesafe() as request:

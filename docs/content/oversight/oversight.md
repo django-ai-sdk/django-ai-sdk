@@ -448,6 +448,8 @@ What `Judge.llm()` sends to your model endpoint, in characters:
 | `sources` | | 6,000 | 8 sources, 1,500 each (2) | | |
 | `tool_call` | | 6,000 | | | name (200), arguments as JSON (4,000) |
 
+`text_chars` replaces the question and answer limits.
+
 (1) This turn's sources and tool results, then the sources earlier turns found. (2) This turn's sources and tool results only. A source is its title (200) and its text. A tool result counts as a source titled "<tool> result". With them go the judge's instructions, the lens's question and guidance and, for a model without structured output, the verdict's JSON schema.
 :::
 

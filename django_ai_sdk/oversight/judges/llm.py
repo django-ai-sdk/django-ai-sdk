@@ -55,7 +55,13 @@ TAGS = ("turn", "history", "question", "sources", "source", "answer", "tool_call
 _TAG = re.compile(r"<(\s*/?\s*(?:" + "|".join(TAGS) + r")\b)", re.IGNORECASE)
 
 
-def render_turn(lens: Lens, context: TurnContext) -> str:
+def render_turn(
+    lens: Lens,
+    context: TurnContext,
+    *,
+    input_chars: int = INPUT_CHARS,
+    output_chars: int = OUTPUT_CHARS,
+) -> str:
     parts: list[str] = []
     subject = lens.subject
     if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
@@ -63,7 +69,7 @@ def render_turn(lens: Lens, context: TurnContext) -> str:
         lines = "\n".join(f"{h.role}: {_evidence(h.content, HISTORY_ITEM_CHARS)}" for h in recent)
         parts.append(f"<history>\n{lines}\n</history>")
     if subject in {Subject.QUESTION, Subject.EXCHANGE, Subject.SOURCES, Subject.ANSWER}:
-        parts.append(f"<question>\n{_evidence(context.input, INPUT_CHARS)}\n</question>")
+        parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
     if subject in {Subject.SOURCES, Subject.ANSWER, Subject.EXCHANGE} and (
         evidence := context.grounding(earlier=subject is not Subject.SOURCES)
     ):
@@ -74,12 +80,12 @@ def render_turn(lens: Lens, context: TurnContext) -> str:
         )
         parts.append(f"<sources>\n{rendered}\n</sources>")
     if subject in {Subject.ANSWER, Subject.EXCHANGE}:
-        parts.append(f"<answer>\n{_evidence(context.output, OUTPUT_CHARS)}\n</answer>")
+        parts.append(f"<answer>\n{_evidence(context.output, output_chars)}\n</answer>")
     if subject is Subject.TOOL_CALL and context.tool_call:
         call = context.tool_call
         arguments = json.dumps(call.arguments, ensure_ascii=False, default=str)
         if lens.reads_question:
-            parts.append(f"<question>\n{_evidence(context.input, INPUT_CHARS)}\n</question>")
+            parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
         parts.append(
             f'<tool_call name="{escape_attribute(call.name)}">\n'
             f"{_evidence(arguments, TOOL_ARGUMENTS_CHARS)}\n</tool_call>"
@@ -137,6 +143,12 @@ class LLMJudge(Judge):
             name=name or f"judge:{model or 'default'}", timeout=timeout, text_chars=text_chars
         )
 
+    def text_limits(self) -> tuple[int, int]:
+        """The question and answer limits; `text_chars`, when given, replaces both."""
+        if "TEXT_CHARS" in vars(self):
+            return self.TEXT_CHARS, self.TEXT_CHARS
+        return INPUT_CHARS, OUTPUT_CHARS
+
     def describe(self) -> dict[str, Any]:
         return {**super().describe(), "model": self.model or "", "base_url": self.base_url}
 
@@ -184,11 +196,12 @@ class LLMJudge(Judge):
 
         from django_ai_sdk.generators.schema import schema_kwargs
 
+        input_chars, output_chars = self.text_limits()
         if too_long(
             lens,
             context,
-            input_chars=INPUT_CHARS,
-            output_chars=OUTPUT_CHARS,
+            input_chars=input_chars,
+            output_chars=output_chars,
             tool_chars=TOOL_ARGUMENTS_CHARS,
         ):
             return Answer(error=TOO_LONG)
@@ -197,7 +210,8 @@ class LLMJudge(Judge):
         native_schema = schema_kwargs(generator, answer_model)
         kwargs = {**self.generation_kwargs, **native_schema}
         structured = bool(native_schema)
-        prompt = f"{render_turn(lens, context)}\n\nQuestion: {lens.answer.value_description(lens.question)}"
+        turn = render_turn(lens, context, input_chars=input_chars, output_chars=output_chars)
+        prompt = f"{turn}\n\nQuestion: {lens.answer.value_description(lens.question)}"
         if lens.guidance:
             prompt += f"\n\nHow to judge:\n{lens.guidance}"
         if not structured:
