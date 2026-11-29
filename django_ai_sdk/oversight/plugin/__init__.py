@@ -8,9 +8,9 @@ from django_ai_sdk.common import last_user_message
 from django_ai_sdk.oversight.agents import (
     ChosenPolicy,
     choose_turn_policy,
-    named_policy,
     overrides_get_oversight,
     policy_agent,
+    registered_policy_name,
 )
 from django_ai_sdk.oversight.conf import is_enabled
 from django_ai_sdk.oversight.guard import (
@@ -48,16 +48,15 @@ def needs_own_turn_sync(turn: TurnRequest) -> bool:
     """
     if not _may_open_turn(turn):
         return False
-    agent, oversight = policy_agent(turn), turn.oversight
     if turn.chosen_policy is not None:
         return _needs_own_turn_under(turn.chosen_policy)
+    agent, oversight = policy_agent(turn), turn.oversight
     try:
-        if oversight is None and overrides_get_oversight(agent):
-            return True
         if oversight is None:
-            name = named_policy(getattr(agent, "oversight", None), "Agent.oversight")
-        else:
-            name = named_policy(oversight, "oversight=")
+            if overrides_get_oversight(agent):
+                return True
+            oversight = getattr(agent, "oversight", None)
+        name = registered_policy_name(oversight)
     except Exception:
         return True
     return bool(name) and not joins_turn(current_guard(), name)

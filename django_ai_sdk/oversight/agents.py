@@ -4,7 +4,7 @@ import hashlib
 import inspect
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeGuard
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -59,11 +59,10 @@ async def choose_policy(
     if oversight is False or not is_enabled():
         return ChosenPolicy()
     try:
-        if oversight is None:
-            value, where = await _declared_value(agent, channel=channel, user=user)
-        else:
-            value, where = oversight, "oversight="
-        name = named_policy(value, where)
+        chosen = oversight
+        if chosen is None:
+            chosen = await declared_oversight(agent, channel=channel, user=user)
+        name = registered_policy_name(chosen)
     except Exception:
         logger.exception("Oversight could not choose a policy for {!r}", agent_key(agent))
         return ChosenPolicy(error="policy could not be chosen")
@@ -97,34 +96,59 @@ async def choose_turn_policy(turn: TurnRequest) -> ChosenPolicy:
     return turn.chosen_policy
 
 
-async def declared_policy(
-    agent: Agent, *, channel: str | None = None, user: Any = None
-) -> tuple[str, str]:
-    return _policy_name_and_reason(*await _declared_value(agent, channel=channel, user=user))
-
-
-async def _declared_value(agent: Any, *, channel: str | None, user: Any) -> tuple[Any, str]:
+async def declared_oversight(agent: Any, *, channel: str | None, user: Any) -> object:
+    """What the agent's get_oversight() returns, or its `oversight` attribute without one."""
     # get_oversight() may look up an authored policy, which a loader registers.
     await run_policy_loaders()
     getter = getattr(agent, "get_oversight", None)
     if not callable(getter):
-        return getattr(agent, "oversight", None), "Agent.oversight"
+        return getattr(agent, "oversight", None)
     chosen = getter(channel=turn_channel(channel), user=user)
     if inspect.isawaitable(chosen):
         chosen = await chosen
-    return chosen, "get_oversight()"
+    return chosen
 
 
-def named_policy(value: Any, where: str) -> str:
-    """The policy name `value` declares. Raises when it is no policy or an unregistered one."""
-    name = _policy_name_and_reason(value, where)[0]
-    if isinstance(value, type):
-        registered_name(value)
-    return name
+def is_policy_class(value: object) -> TypeGuard[type[Policy]]:
+    return isinstance(value, type) and issubclass(value, Policy)
 
 
-def attribute_policy(agent: Any) -> tuple[str, str]:
-    return _policy_name_and_reason(getattr(agent, "oversight", None), "Agent.oversight")
+def policy_name(oversight: object) -> str:
+    """The policy name an oversight value chooses: none for False, DEFAULT_POLICY for None.
+    Raises TypeError for anything but a Policy subclass, False or None.
+    """
+    if oversight is False:
+        return ""
+    if oversight is None:
+        return str(setting("DEFAULT_POLICY") or "")
+    refuse_policy_name(oversight, "oversight")
+    if not is_policy_class(oversight):
+        raise TypeError(f"oversight takes a Policy subclass, False or None, not {oversight!r}.")
+    return oversight.name
+
+
+def registered_policy_name(oversight: object) -> str:
+    """`policy_name`, and raises LookupError for a Policy subclass no app registered."""
+    if is_policy_class(oversight):
+        return registered_name(oversight)
+    return policy_name(oversight)
+
+
+class AttributePolicy(NamedTuple):
+    """The policy an agent's `oversight` attribute chooses, and whether the agent declares it
+    itself ("agent"), leaves it to DEFAULT_POLICY ("default") or turns it off ("off").
+    """
+
+    name: str
+    source: Literal["off", "default", "agent"]
+
+
+def attribute_policy(agent: Any) -> AttributePolicy:
+    oversight = getattr(agent, "oversight", None)
+    name = policy_name(oversight)
+    if oversight is False:
+        return AttributePolicy(name, "off")
+    return AttributePolicy(name, "default" if oversight is None else "agent")
 
 
 def overrides_get_oversight(agent: Any) -> bool:
@@ -135,22 +159,11 @@ def overrides_get_oversight(agent: Any) -> bool:
     )
 
 
-def _policy_name_and_reason(chosen: Any, where: str) -> tuple[str, str]:
-    if chosen is False:
-        return "", "off"
-    if chosen is None:
-        return str(setting("DEFAULT_POLICY") or ""), "default"
-    refuse_policy_name(chosen, where)
-    if not (isinstance(chosen, type) and issubclass(chosen, Policy)):
-        raise TypeError(f"{where} takes a Policy subclass, False or None, not {chosen!r}.")
-    return chosen.name, "agent"
-
-
-def refuse_policy_name(value: Any, where: str) -> None:
+def refuse_policy_name(value: object, argument: str) -> None:
     """Python names a policy by its class; a name stays for stored agents, JSON and settings."""
     if isinstance(value, str):
         raise TypeError(
-            f"{where} takes a Policy subclass, False or None, not the string {value!r}"
+            f"{argument} takes a Policy subclass, False or None, not the string {value!r}"
             + ("; use False to turn oversight off." if value == "" else ".")
         )
 
@@ -158,9 +171,7 @@ def refuse_policy_name(value: Any, where: str) -> None:
 def validate_oversight(cls: type) -> None:
     value = cls.__dict__.get("oversight")
     refuse_policy_name(value, f"{cls.__qualname__}.oversight")
-    if value is None or value is False:
-        return
-    if isinstance(value, type) and issubclass(value, Policy):
+    if value is None or value is False or is_policy_class(value):
         return
     raise ImproperlyConfigured(
         f"{cls.__qualname__}.oversight must be a Policy subclass, False or None, not {value!r}."
