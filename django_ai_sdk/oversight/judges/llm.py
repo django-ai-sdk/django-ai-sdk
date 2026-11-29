@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import html
 import json
 import re
@@ -18,6 +17,7 @@ from django_ai_sdk.oversight.judges.base import (
     UNSTATED_CONFIDENCE,
     Judge,
     masked_clip,
+    per_loop,
     secret_setting,
     too_long,
     unit,
@@ -126,13 +126,16 @@ class LLMJudge(Judge):
         generation_kwargs: dict[str, Any] | None = None,
         timeout: float | None = None,
         name: str = "",
+        text_chars: int | None = None,
     ) -> None:
         self.model = model
         self.llm_factory = llm
         self.base_url = base_url
         self.api_key_env = api_key_env
         self.generation_kwargs = generation_kwargs or {}
-        super().__init__(name=name or f"judge:{model or 'default'}", timeout=timeout)
+        super().__init__(
+            name=name or f"judge:{model or 'default'}", timeout=timeout, text_chars=text_chars
+        )
 
     def describe(self) -> dict[str, Any]:
         return {**super().describe(), "model": self.model or "", "base_url": self.base_url}
@@ -148,12 +151,8 @@ class LLMJudge(Judge):
         A changed key builds a new one.
         """
         generators = vars(self).setdefault("_generators", weakref.WeakKeyDictionary())
-        loop = asyncio.get_running_loop()
         key = secret_setting(self.api_key_env) if self.api_key_env else ""
-        cached = generators.get(loop)
-        if cached is None or cached[0] != key:
-            cached = generators[loop] = (key, self.get_generator())
-        return cached[1]
+        return per_loop(generators, key, self.get_generator)
 
     def get_generator(self) -> Any:
         """A new generator."""

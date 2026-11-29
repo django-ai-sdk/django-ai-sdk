@@ -42,8 +42,9 @@ class LocalClassifier(Classifier):
         positive: str = "",
         name: str = "",
         timeout: float | None = None,
+        text_chars: int | None = None,
     ) -> None:
-        super().__init__(name=name, timeout=timeout)
+        super().__init__(name=name, timeout=timeout, text_chars=text_chars)
         self.model = model
         self.file = file
         self.positive = positive

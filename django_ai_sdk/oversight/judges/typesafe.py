@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import asyncio
 import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django_ai_sdk.oversight.judges.base import (
     UNSTATED_CONFIDENCE,
     modules_installed,
+    per_loop,
     secret_setting,
     unit,
 )
@@ -21,6 +21,8 @@ from django_ai_sdk.oversight.lenses import Choice, Flag, Score
 from django_ai_sdk.oversight.types import Answer
 
 if TYPE_CHECKING:
+    import asyncio
+
     from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import Source
 
@@ -33,8 +35,7 @@ def typesafe_model() -> str | None:
     return secret_setting("TYPESAFE_MODEL") or None
 
 
-# One client per event loop: its pool is bound to the loop that opened it, and
-# background tasks under async_to_sync run on their own loop.
+# One client per event loop and key, through per_loop.
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str, Any]] = (
     weakref.WeakKeyDictionary()
 )
@@ -43,12 +44,7 @@ _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str, Any]] 
 def api_client(api_key: str) -> Any:
     from typesafe_sdk import AsyncTypeSafeClient
 
-    loop = asyncio.get_running_loop()
-    cached = _clients.get(loop)
-    if cached is None or cached[0] != api_key:
-        cached = (api_key, AsyncTypeSafeClient(api_key=api_key))
-        _clients[loop] = cached
-    return cached[1]
+    return per_loop(_clients, api_key, lambda: AsyncTypeSafeClient(api_key=api_key))
 
 
 class TypeSafe(Classifier):
@@ -59,9 +55,14 @@ class TypeSafe(Classifier):
     name = "typesafe"
 
     def __init__(
-        self, model: str | None = None, *, name: str = "", timeout: float | None = None
+        self,
+        model: str | None = None,
+        *,
+        name: str = "",
+        timeout: float | None = None,
+        text_chars: int | None = None,
     ) -> None:
-        super().__init__(name=name, timeout=timeout)
+        super().__init__(name=name, timeout=timeout, text_chars=text_chars)
         self.model = model
 
     def describe(self) -> dict[str, Any]:

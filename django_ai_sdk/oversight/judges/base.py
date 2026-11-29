@@ -22,6 +22,7 @@ from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
+    import weakref
     from collections.abc import Callable, Collection, Mapping
 
     from django_ai_sdk.oversight.judges.llm import LLMJudge
@@ -73,11 +74,15 @@ class Judge(ABC):
     name: str = ""
     TEXT_CHARS: int = 0
 
-    def __init__(self, *, name: str = "", timeout: float | None = None) -> None:
+    def __init__(
+        self, *, name: str = "", timeout: float | None = None, text_chars: int | None = None
+    ) -> None:
         if name:
             self.name = name
         if timeout is not None:
             self.timeout = timeout
+        if text_chars is not None:
+            self.TEXT_CHARS = text_chars
 
     @staticmethod
     def pattern(
@@ -128,7 +133,7 @@ class Judge(ABC):
         """A model asked the lens's question. `text_chars` None keeps the default limit."""
         from django_ai_sdk.oversight.judges.llm import LLMJudge
 
-        judge = LLMJudge(
+        return LLMJudge(
             model,
             llm=llm,
             base_url=base_url,
@@ -136,8 +141,8 @@ class Judge(ABC):
             generation_kwargs=generation_kwargs,
             timeout=timeout,
             name=name,
+            text_chars=text_chars,
         )
-        return _limit_text(judge, text_chars)
 
     @staticmethod
     def local(
@@ -152,14 +157,14 @@ class Judge(ABC):
         """A local ONNX classifier; `model` and `file` None keep the default model."""
         from django_ai_sdk.oversight.judges.local import ENGLISH, QUANTIZED, LocalClassifier
 
-        judge = LocalClassifier(
+        return LocalClassifier(
             ENGLISH if model is None else model,
             file=QUANTIZED if file is None else file,
             positive=positive,
             name=name,
             timeout=timeout,
+            text_chars=text_chars,
         )
-        return _limit_text(judge, text_chars)
 
     @staticmethod
     def typesafe(
@@ -172,7 +177,7 @@ class Judge(ABC):
         """The TypeSafe classifier service."""
         from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
-        return _limit_text(TypeSafe(model, name=name, timeout=timeout), text_chars)
+        return TypeSafe(model, name=name, timeout=timeout, text_chars=text_chars)
 
     @staticmethod
     def maybe(name: str) -> Maybe:
@@ -210,12 +215,6 @@ class Judge(ABC):
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.display_name!r}>"
-
-
-def _limit_text[J: Judge](judge: J, text_chars: int | None) -> J:
-    if text_chars is not None:
-        judge.TEXT_CHARS = text_chars
-    return judge
 
 
 @dataclass(frozen=True)
@@ -366,6 +365,23 @@ def unit(value: Any, default: float) -> float:
         return default
 
 
+def per_loop[T](
+    cache: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str, T]],
+    key: str,
+    build: Callable[[], T],
+) -> T:
+    """What `build` makes, kept once per running event loop and rebuilt when `key` changes.
+
+    An async client is bound to the loop that opened it, and background tasks under
+    async_to_sync run on their own loop.
+    """
+    loop = asyncio.get_running_loop()
+    cached = cache.get(loop)
+    if cached is None or cached[0] != key:
+        cached = cache[loop] = (key, build())
+    return cached[1]
+
+
 def secret_setting(name: str) -> str:
     return str(os.environ.get(name) or resolve_setting(name, "") or "").strip()
 
@@ -377,9 +393,6 @@ def sampled(key: str, rate: float) -> bool:
         return False
     digest = hashlib.sha256(key.encode()).digest()
     return int.from_bytes(digest[:8], "big") / 2**64 < rate
-
-
-JUDGES_PACKAGE = "django_ai_sdk.oversight.judges"
 
 
 class FunctionJudge(Judge):
@@ -600,7 +613,7 @@ def judge_from_dict(spec: Any) -> Judge | Maybe | str:
                 f'Judge config {spec!r}: "class" is a dotted path to a Judge subclass of your '
                 f'own; build a built-in judge with {{"kind": ...}}, one of {", ".join(JUDGE_KINDS)}'
             )
-        return build_configured(kwargs, Judge, JUDGES_PACKAGE)
+        return build_configured(kwargs, Judge, "")
     kind = kwargs.pop("kind")
     if kind not in JUDGE_KINDS:
         raise ImproperlyConfigured(
