@@ -208,6 +208,7 @@ class TestWatched:
     @pytest.mark.django_db(transaction=True)
     async def test_a_policy_name_is_refused_at_every_layer(self):
         from django_ai_sdk.oversight.guard import guard_turn
+        from django_ai_sdk.oversight.guard.request import TurnRequest
 
         agent = make_agent([], None)
         for name in ("", "test-guard"):
@@ -215,7 +216,11 @@ class TestWatched:
                 async with open_turn(agent, channel="api", input="hi", oversight=name):
                     pass
             with pytest.raises(TypeError):
-                async with guard_turn(agent, channel="api", input="hi", oversight=name):
+                TurnRequest(agent=agent, channel="api", oversight=name)
+            renamed = TurnRequest(agent=agent, channel="api")
+            renamed.oversight = name
+            with pytest.raises(TypeError):
+                async with guard_turn(renamed, input="hi"):
                     pass
         assert not await Turn.objects.aexists()
 

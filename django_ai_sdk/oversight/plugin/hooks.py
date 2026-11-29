@@ -30,8 +30,8 @@ from django_ai_sdk.agents.tool_agent import (
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.oversight.guard import current_guard, outlived_turn
 from django_ai_sdk.oversight.guard.notices import TOOL_UNAVAILABLE_MESSAGE, UNCHECKED_TEXT
+from django_ai_sdk.oversight.guard.request import REQUEST_KEY, TurnRequest
 from django_ai_sdk.oversight.guard.stages import StageResult
-from django_ai_sdk.oversight.plugin.request import REQUEST_KEY, TurnRequest
 from django_ai_sdk.oversight.types import Stage, ToolCall
 from django_ai_sdk.pricing import token_counts
 

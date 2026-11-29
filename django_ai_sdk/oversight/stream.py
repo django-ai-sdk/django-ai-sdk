@@ -24,9 +24,9 @@ from django_ai_sdk.events import (
 )
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.guard.notices import notice_base
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.plugin.hooks import mask_tool_result
-from django_ai_sdk.oversight.plugin.request import TurnRequest
 from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.types import Outcome, Stage
 from django_ai_sdk.receipts import receipt

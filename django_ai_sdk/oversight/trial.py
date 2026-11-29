@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.oversight.guard import TurnGuard
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.guard.stages import StageResult
 from django_ai_sdk.oversight.policy import ResolvedPolicy
 from django_ai_sdk.oversight.reflection import judge_reflect_stage
@@ -53,15 +54,8 @@ async def dry_run(
             f"dry_run takes a ResolvedPolicy, not {policy!r}: "
             "dry_run(await resolve_policy(name), ...)"
         )
-    guard = TurnGuard.under_policy(
-        policy,
-        agent=SimpleNamespace(name="Dry run"),
-        channel="dry_run",
-        user=user,
-        thread_id=None,
-        messages=None,
-        input=question,
-    )
+    turn = TurnRequest(agent=SimpleNamespace(name="Dry run"), channel="dry_run", user=user)
+    guard = TurnGuard.under_policy(policy, turn, messages=None, input=question)
     guard.recording = False
     result = DryRunResult(policy=policy.name)
     marks = [0, 0]

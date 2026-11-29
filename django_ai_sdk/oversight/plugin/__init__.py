@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from django_ai_sdk.adapters.run import user_content
@@ -19,6 +20,7 @@ from django_ai_sdk.oversight.guard import (
     settled_outside_a_turn,
 )
 from django_ai_sdk.oversight.guard.notices import UNCHECKED_TEXT
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.plugin.hooks import (
     GateQuestionHook,
     JudgeAnswerHook,
@@ -34,7 +36,6 @@ from django_ai_sdk.oversight.plugin.hooks import (
 from django_ai_sdk.oversight.plugin.hooks import (
     mask_streamed_result as mask_streamed_result,
 )
-from django_ai_sdk.oversight.plugin.request import TurnRequest
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
@@ -115,14 +116,8 @@ async def run_with_oversight(
     agent = _apply_oversight(agent)
     asked = question_index(messages)
     async with guard_turn(
-        policy_agent(turn),
-        channel=turn.channel,
-        user=turn.user,
-        thread_id=turn.thread_id,
+        dataclasses.replace(turn, agent=policy_agent(turn)),
         input=said_text(messages[asked]) if asked is not None else "",
-        oversight=turn.oversight,
-        chosen=turn.chosen_policy,
-        keep_open=turn.keep_open,
     ) as guard:
         if guard is not None:
             guard.message_id = turn.message_id or guard.message_id

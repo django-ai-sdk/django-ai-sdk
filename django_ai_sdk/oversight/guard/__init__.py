@@ -6,7 +6,7 @@ import contextvars
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
 from django.utils import timezone
@@ -15,7 +15,6 @@ from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.agents import (
-    ChosenPolicy,
     agent_key,
     choose_policy,
     fingerprint,
@@ -29,7 +28,7 @@ from django_ai_sdk.oversight.guard import stages
 from django_ai_sdk.oversight.guard.judging import Answered, Matched
 from django_ai_sdk.oversight.guard.masking import TurnMasks
 from django_ai_sdk.oversight.guard.notices import TurnNotices, merge_restrict
-from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy
+from django_ai_sdk.oversight.policy import ResolvedPolicy
 from django_ai_sdk.oversight.recording import record_turn
 from django_ai_sdk.oversight.types import (
     Capture,
@@ -46,11 +45,10 @@ from django_ai_sdk.utils import scoped
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterable
 
-    from django.contrib.auth.base_user import AbstractBaseUser
-    from django.contrib.auth.models import AnonymousUser
     from pydantic import BaseModel
 
     from django_ai_sdk.common import ChatMessage
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.guard.stages import StageResult
 
 logger = get_logger(__name__)
@@ -112,50 +110,38 @@ async def closing_turn(guard: TurnGuard, *, keep_open: bool = False) -> AsyncGen
 
 @contextlib.asynccontextmanager
 async def guard_turn(
-    agent: Any,
+    turn: TurnRequest,
     *,
-    channel: str | None,
-    user: AbstractBaseUser | AnonymousUser | None = None,
-    thread_id: str | None = None,
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
-    oversight: type[Policy] | Literal[False] | None = None,
-    chosen: ChosenPolicy | None = None,
-    keep_open: bool = False,
 ) -> AsyncGenerator[TurnGuard | None]:
-    """Run the block under a turn of `agent`, current for its tool hooks, closed when it ends.
+    """Run the block under a turn of `turn.agent`, current for its tool hooks, closed when it
+    ends; `turn.keep_open` leaves it open unless the block raises.
 
-    Yields the turn's guard, or None without a turn of its own: no `agent`, oversight off, no
+    Yields the turn's guard, or None without a turn of its own: no agent, oversight off, no
     policy, or an outer turn with the same policy, which the block then joins.
     """
-    if oversight is False:
+    if turn.oversight is False:
         with guarding(None), settled():
             yield None
         return
-    guard = await _open_own_guard(
-        agent,
-        channel=channel,
-        user=user,
-        thread_id=thread_id,
-        messages=messages,
-        input=input,
-        oversight=oversight,
-        chosen=chosen,
-    )
+    guard = await _open_own_guard(turn, messages=messages, input=input)
     if guard is None:
         with settled_outside_a_turn():
             yield None
         return
-    async with closing_turn(guard, keep_open=keep_open):
+    async with closing_turn(guard, keep_open=turn.keep_open):
         with guarding(guard):
             yield guard
 
 
-async def _open_own_guard(agent: Any, **opening: Any) -> TurnGuard | None:
-    if agent is None:
+async def _open_own_guard(
+    turn: TurnRequest, *, messages: list[ChatMessage] | None, input: str | None
+) -> TurnGuard | None:
+    if turn.agent is None:
         return None
     outer = current_guard()
-    guard = await TurnGuard._start(agent, **opening)
+    guard = await TurnGuard._start(turn, messages=messages, input=input)
     if not guard.active or joins_turn(outer, guard.resolved.name):
         return None
     if outer is not None:
@@ -382,62 +368,53 @@ class TurnGuard:
     @classmethod
     async def _start(
         cls,
-        agent: Any,
+        turn: TurnRequest,
         *,
-        channel: str | None = None,
-        user: AbstractBaseUser | AnonymousUser | None = None,
-        thread_id: str | None = None,
         messages: list[ChatMessage] | None = None,
         input: str | None = None,
-        oversight: type[Policy] | Literal[False] | None = None,
-        chosen: ChosenPolicy | None = None,
     ) -> TurnGuard:
-        """`oversight` overrides the agent's policy; False opens no turn. A policy that
-        fails to load blocks every stage, or under FAIL_MODE "open" runs unguarded. `chosen`
-        is the policy a caller already chose for this turn; without it the turn chooses.
+        """`turn.oversight` overrides the agent's policy; False opens no turn. A policy that
+        fails to load blocks every stage, or under FAIL_MODE "open" runs unguarded.
+        `turn.chosen_policy` is the policy a caller already chose for this turn; without it
+        the turn chooses.
         """
-        refuse_policy_name(oversight, "oversight=")
+        refuse_policy_name(turn.oversight, "oversight=")
         if input is None:
             input = last_user_text(messages or [])
         inert = cls(context=TurnContext(input=input))
-        if oversight is False or is_unguarded() or not is_enabled():
+        if turn.oversight is False or is_unguarded() or not is_enabled():
             return inert
 
-        opening = {
-            "agent": agent,
-            "channel": turn_channel(channel),
-            "user": user,
-            "thread_id": thread_id,
-            "messages": messages,
-            "input": input,
-        }
+        chosen = turn.chosen_policy
         if chosen is None:
-            chosen = await choose_policy(agent, channel=channel, user=user, oversight=oversight)
+            chosen = await choose_policy(
+                turn.agent, channel=turn.channel, user=turn.user, oversight=turn.oversight
+            )
         if chosen.error:
-            return cls.blocking_all(name=chosen.name, error=chosen.error, **opening)
+            return cls.blocking_all(
+                name=chosen.name, error=chosen.error, turn=turn, messages=messages, input=input
+            )
         if chosen.policy is None:
             return inert
-        return cls.under_policy(chosen.policy, **opening)
+        return cls.under_policy(chosen.policy, turn, messages=messages, input=input)
 
     @classmethod
     def under_policy(
         cls,
         policy: ResolvedPolicy,
+        turn: TurnRequest,
         *,
-        agent: Any,
-        channel: str,
-        user: Any,
-        thread_id: str | None,
         messages: list[ChatMessage] | None,
         input: str,
     ) -> TurnGuard:
+        agent, channel = turn.agent, turn_channel(turn.channel)
         messages = messages or []
-        user_pk = getattr(user, "pk", None)
+        user_pk = getattr(turn.user, "pk", None)
         guard = cls(
             active=True,
             policy=policy,
             channel=channel,
-            thread_id=str(thread_id or ""),
+            thread_id=str(turn.thread_id or ""),
             actor_id="" if user_pk is None else str(user_pk),
             created_at=timezone.now(),
             original_input=input,
@@ -455,16 +432,24 @@ class TurnGuard:
         return guard
 
     @classmethod
-    def blocking_all(cls, *, name: str, error: str, **opening: Any) -> TurnGuard:
+    def blocking_all(
+        cls,
+        *,
+        name: str,
+        error: str,
+        turn: TurnRequest,
+        messages: list[ChatMessage] | None,
+        input: str,
+    ) -> TurnGuard:
         if default_fail_mode() == "open":
             logger.error(
                 "Oversight runs a turn of {!r} unguarded: its {} (FAIL_MODE is open)",
-                agent_key(opening["agent"]),
+                agent_key(turn.agent),
                 error,
             )
-            return cls(context=TurnContext(input=opening["input"]))
+            return cls(context=TurnContext(input=input))
         try:
-            guard = cls.under_policy(_blocking_policy(name), **opening)
+            guard = cls.under_policy(_blocking_policy(name), turn, messages=messages, input=input)
         except Exception:
             logger.exception("Oversight could not open a blocking turn")
             guard = cls(active=True, policy=_blocking_policy(name), _closed=True)
@@ -473,7 +458,7 @@ class TurnGuard:
         guard.note_error(error)
         logger.error(
             "Oversight blocks a turn of {!r}: its {}",
-            agent_key(opening["agent"]),
+            agent_key(turn.agent),
             error,
         )
         return guard

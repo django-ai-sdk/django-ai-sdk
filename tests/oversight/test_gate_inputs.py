@@ -417,7 +417,7 @@ class TestStoredHistory:
 
     async def test_history_chooses_the_request_policy_only_for_a_stored_thread(self):
         from django_ai_sdk.oversight.history import history_for
-        from django_ai_sdk.oversight.plugin import TurnRequest
+        from django_ai_sdk.oversight.guard.request import TurnRequest
 
         agent = make_agent([], None)
         asked = conversation(3)

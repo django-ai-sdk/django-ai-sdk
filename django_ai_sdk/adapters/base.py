@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.adapters.suggestions import SuggestionGenerator
     from django_ai_sdk.artifacts.tool_artifacts import ToolArtifact
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.storage.base import BaseStorageAdapter
 
 

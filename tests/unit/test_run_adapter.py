@@ -83,7 +83,7 @@ class TestWithoutTools:
         assert generator.calls == 3
 
     async def test_the_callers_turn_request_is_left_alone(self):
-        from django_ai_sdk.oversight.plugin import TurnRequest
+        from django_ai_sdk.oversight.guard.request import TurnRequest
 
         class Out(BaseModel):
             value: str

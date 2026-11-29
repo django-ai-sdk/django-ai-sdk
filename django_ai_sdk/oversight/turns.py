@@ -7,8 +7,9 @@ from pydantic import BaseModel
 
 from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
+from django_ai_sdk.oversight.agents import refuse_policy_name
 from django_ai_sdk.oversight.guard import current_guard, guard_turn
-from django_ai_sdk.oversight.plugin.request import TurnRequest
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.types import Stage
 
 if TYPE_CHECKING:
@@ -100,15 +101,11 @@ async def open_turn(
     Inside an outer turn with the same policy it joins that turn. An exception other than
     `Blocked` is recorded as the run's error.
     """
-    async with guard_turn(
-        agent,
-        channel=channel,
-        user=user,
-        thread_id=thread_id,
-        messages=messages,
-        input=input,
-        oversight=oversight,
-    ) as guard:
+    refuse_policy_name(oversight, "oversight=")
+    turn = TurnRequest(
+        agent=agent, channel=channel, user=user, thread_id=thread_id, oversight=oversight
+    )
+    async with guard_turn(turn, messages=messages, input=input) as guard:
         yield OpenedTurn(guard, messages=messages, input=input)
 
 

@@ -19,7 +19,7 @@ from django_ai_sdk.oversight.registry import (
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
-    from django_ai_sdk.oversight.plugin.request import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
 
 logger = get_logger(__name__)
 

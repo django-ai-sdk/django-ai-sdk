@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from haystack.components.agents.state.state import State
 
     from django_ai_sdk.agents.base import Agent
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
 
 logger = get_logger(__name__)
 
@@ -283,7 +283,7 @@ class SubagentStreamFilter:
 
     def _build_turn(self) -> TurnRequest:
         from django_ai_sdk.oversight.guard import current_guard
-        from django_ai_sdk.oversight.plugin import TurnRequest
+        from django_ai_sdk.oversight.guard.request import TurnRequest
 
         outer = current_guard()
         return TurnRequest(

@@ -31,6 +31,7 @@ from django_ai_sdk.oversight import (
     register_policy,
 )
 from django_ai_sdk.oversight.guard import TurnGuard
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.guard.judging import Answered, answer_lens, answer_lenses
 from django_ai_sdk.oversight.judges.base import build_judges
 from django_ai_sdk.oversight.models import Turn
@@ -357,17 +358,25 @@ async def delegation(sub_cls: type[Agent]) -> Any:
     return SubagentStreamFilter(haystack_agent, name="sub", subagent=subagent)
 
 
-async def start_guard(agent: Any, **opening: Any) -> TurnGuard:
+async def start_guard(
+    agent: Any,
+    *,
+    messages: list[ChatMessage] | None = None,
+    input: str | None = None,
+    **request: Any,
+) -> TurnGuard:
     """A turn guard of `agent` that is not current and stays open until the test closes it.
 
     `open_turn` would make it current for a block and close it; these tests drive it by hand.
+    `request` holds the other TurnRequest fields (channel, user, thread_id, ...).
     """
-    return await TurnGuard._start(agent, **opening)
+    turn = TurnRequest(agent=agent, **request)
+    return await TurnGuard._start(turn, messages=messages, input=input)
 
 
 @contextlib.contextmanager
 def watching_guard_starts(watch: Callable[[dict[str, Any]], None]) -> Iterator[None]:
-    """Call `watch` with the keyword arguments of every turn guard started in the block."""
+    """Call `watch` with the messages and input of every turn guard started in the block."""
     real = TurnGuard._start.__func__
 
     async def start(cls: type[TurnGuard], *args: Any, **kwargs: Any) -> TurnGuard:

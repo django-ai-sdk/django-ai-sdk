@@ -390,7 +390,8 @@ class TestSubagents:
     def test_a_sync_check_keeps_the_policy_already_chosen(self):
         from django_ai_sdk.oversight import plugin
         from django_ai_sdk.oversight.agents import ChosenPolicy
-        from django_ai_sdk.oversight.plugin import TurnRequest, needs_own_turn_sync
+        from django_ai_sdk.oversight.guard.request import TurnRequest
+        from django_ai_sdk.oversight.plugin import needs_own_turn_sync
 
         sub = secret_subagent([])()
         with patch.object(

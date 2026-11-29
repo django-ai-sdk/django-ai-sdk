@@ -17,6 +17,7 @@ SEAMS = {
     f"{OVERSIGHT}.conf": "the agent reads whether oversight is on, and its settings",
     f"{OVERSIGHT}.history": "a run and a chat pick the history the stored thread vouches for",
     f"{OVERSIGHT}.guard": "the adapter and subagents find the guard of the turn in flight",
+    f"{OVERSIGHT}.guard.request": "a chat, a run and a subagent say whose turn it is",
     f"{OVERSIGHT}.patterns": "a tool receipt leaves out values that look personal or secret",
     f"{OVERSIGHT}.policy": "agents and workflow steps accept a Policy",
     f"{OVERSIGHT}.plugin": "every Haystack Agent the SDK builds runs oversight as hooks from it",
@@ -156,6 +157,20 @@ def test_the_checks_authoring_imports_leave_agents_and_tasks_unloaded():
     tree = ast.parse((PACKAGE / "oversight" / "checks.py").read_text(encoding="utf-8"))
     top_level = {node.module for node in tree.body if isinstance(node, ast.ImportFrom)}
     assert top_level.isdisjoint({f"{OVERSIGHT}.agents", f"{OVERSIGHT}.tasks"})
+
+
+def test_the_guard_never_imports_the_plugin():
+    # The plugin opens turns through the guard, so the guard sits below it.
+    guard = sources(PACKAGE / "oversight" / "guard")
+    found = {
+        module_name(path): sorted(
+            target
+            for target in imported_modules(path)
+            if is_under(target, f"{OVERSIGHT}.plugin")
+        )
+        for path in guard
+    }
+    assert guard and {module: targets for module, targets in found.items() if targets} == {}
 
 
 def test_every_module_the_table_names_exists():

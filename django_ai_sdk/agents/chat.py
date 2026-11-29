@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.common import ChatMessage
     from django_ai_sdk.oversight.agents import ChosenPolicy
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.storage.base import BaseStorageAdapter
     from django_ai_sdk.storage.schemas import ThreadInfo
 
@@ -35,8 +35,9 @@ async def chat_turn(
     storage_adapter: BaseStorageAdapter | None,
     user: AbstractBaseUser | AnonymousUser | None,
 ) -> Any:
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.history import history_for
-    from django_ai_sdk.oversight.plugin import TurnRequest, mask_stored_question
+    from django_ai_sdk.oversight.plugin import mask_stored_question
 
     async def admit(request: TurnRequest) -> None:
         mask_stored_question(messages, request)
@@ -121,12 +122,13 @@ async def _unguardable(
     chosen: ChosenPolicy | None,
 ) -> Any:
     from django_ai_sdk.oversight.guard import guard_turn
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.stream import close_unguardable
 
-    async with guard_turn(
-        agent, channel="chat", user=user, thread_id=thread_id, messages=messages, chosen=chosen
-    ) as guard:
+    turn = TurnRequest(
+        agent=agent, channel="chat", user=user, thread_id=thread_id, chosen_policy=chosen
+    )
+    async with guard_turn(turn, messages=messages) as guard:
         if guard is not None and (blocked_stream := await close_unguardable(guard)) is not None:
             return blocked_stream
     await admit(TurnRequest())

@@ -8,7 +8,7 @@ from django_ai_sdk.oversight.guard.masking import gate_masking_lenses
 
 if TYPE_CHECKING:
     from django_ai_sdk.common import ChatMessage
-    from django_ai_sdk.oversight.plugin.request import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.storage.base import BaseStorageAdapter
 

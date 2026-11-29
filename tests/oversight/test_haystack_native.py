@@ -11,8 +11,8 @@ from django_ai_sdk.oversight import L, RestrictTools, Rule, Stage, Subject
 from django_ai_sdk.common import ChatMessage as SdkMessage
 from django_ai_sdk.oversight.guard import TurnGuard, current_guard, guarding
 from django_ai_sdk.oversight.models import Turn
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.plugin import (
-    TurnRequest,
     needs_own_turn,
     needs_own_turn_sync,
     build_oversight_hooks,

@@ -53,13 +53,13 @@ from django_ai_sdk.oversight.types import (
 
 if typing.TYPE_CHECKING:
     from django_ai_sdk.oversight.guard import TurnGuard, current_guard, unguarded
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.guard.stages import StageResult
     from django_ai_sdk.oversight.judges.local import load_local_classifier
     from django_ai_sdk.oversight.packs.quality import QualityPack
     from django_ai_sdk.oversight.packs.safety import SafetyPack
     from django_ai_sdk.oversight.packs.security import INJECTION_PATTERNS, SecurityPack
     from django_ai_sdk.oversight.plugin import (
-        TurnRequest,
         needs_own_turn,
         needs_own_turn_sync,
         run_with_oversight,
@@ -76,13 +76,13 @@ if typing.TYPE_CHECKING:
 _LAZY = {
     **dict.fromkeys(["TurnGuard", "current_guard", "unguarded"], "guard"),
     "StageResult": "guard.stages",
+    "TurnRequest": "guard.request",
     "load_local_classifier": "judges.local",
     "QualityPack": "packs.quality",
     "SafetyPack": "packs.safety",
     **dict.fromkeys(["INJECTION_PATTERNS", "SecurityPack"], "packs.security"),
     **dict.fromkeys(
         [
-            "TurnRequest",
             "needs_own_turn",
             "needs_own_turn_sync",
             "run_with_oversight",
