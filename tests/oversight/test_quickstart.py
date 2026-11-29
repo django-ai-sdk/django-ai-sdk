@@ -12,7 +12,6 @@ from unittest.mock import patch
 import pytest
 from django.test import override_settings
 
-from django_ai_sdk.oversight import Block
 from django_ai_sdk.oversight.models import ReviewItem, Turn
 from tests.oversight.helpers import chat, oversight_parts, text_of
 
@@ -32,7 +31,11 @@ def quickstart_blocks() -> dict[str, str]:
 
 @pytest.fixture
 def only_the_quickstart(registry_snapshot):
+    """Only the quickstart's policy and the pack part it extends."""
+    from django_ai_sdk.oversight.packs.security import InjectionPart
+
     registry_snapshot.reset_registry()
+    registry_snapshot.register_policy(InjectionPart)
 
 
 @pytest.fixture
@@ -71,10 +74,11 @@ class TestQuickstart:
             assert [m.id for m in check_oversight()] == []
 
     async def test_running_it_refuses_the_injection_and_queues_it(self, agents):
-        found = await run_block(
-            quickstart_blocks()["Run it"][0], {"SupportAgent": agents.SupportAgent}
-        )
-        assert found["answer"] == str(Block.DEFAULT_MESSAGE)
+        import json
+
+        code, shown = quickstart_blocks()["Run it"]
+        found = await run_block(code, {"SupportAgent": agents.SupportAgent})
+        assert found["answer"] == json.loads(shown)["message"]
         turn = await Turn.objects.aget()
         assert turn.outcome == "blocked"
         review = await ReviewItem.objects.aget()

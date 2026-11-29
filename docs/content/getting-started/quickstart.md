@@ -72,7 +72,7 @@ Optional extras you can install narrowly:
 
 | Extra | Adds |
 | --- | --- |
-| `typesafe` | The client for oversight's optional `TypeSafe` judge (a hosted commercial service) |
+| `typesafe` | The client for oversight's optional `Judge.typesafe()` (a hosted commercial service) |
 | `rag` / `chroma` / `qdrant` | Vector stores |
 | `mcp` | MCP integrations |
 | `files` | Document parsers |
