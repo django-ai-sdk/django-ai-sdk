@@ -1274,3 +1274,15 @@ class TestSampleAtInlineStages:
         gate = await (await start(name, "hello")).gate()
         assert asked == ["hello"]
         assert gate.blocked and gate.message == "judged"
+
+
+def test_a_judge_label_names_every_kind_of_judge_spec() -> None:
+    from django_ai_sdk.oversight.judges.base import judge_label
+
+    def too_long(text: str, context: TurnContext) -> bool:
+        return len(text) > 10
+
+    assert judge_label("classifier") == "classifier"
+    assert judge_label(Judge.maybe("judge")) == "judge?"
+    assert judge_label(Judge.pattern(keywords={"refund": ["refund"]})) == "patterns"
+    assert judge_label(too_long) == "check"

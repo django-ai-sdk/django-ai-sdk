@@ -276,10 +276,15 @@ class Maybe:
 
 
 def judge_label(spec: Any) -> str:
+    """How records and consoles name a judge spec: its display name, "alias?" for
+    `Judge.maybe(alias)`, "check" for a function, or the judge name itself.
+    """
     if isinstance(spec, Judge):
         return spec.display_name
     if isinstance(spec, Unbuilt):
         return spec.label
+    if isinstance(spec, Maybe):
+        return f"{spec.alias}?"
     if is_function_judge(spec):
         return FunctionJudge.name
     return str(spec)
