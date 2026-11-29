@@ -15,6 +15,7 @@ from django.db.models import Count, DateTimeField, Exists, F, OuterRef, Q
 from django.db.models.fields.json import KeyTransform
 from django.utils import timezone
 
+from django_ai_sdk.common import MAX_PAGE_SIZE
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.content import expired, load_content
 from django_ai_sdk.oversight.permissions import (
@@ -49,8 +50,22 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.types import UserType
 
-MAX_LIMIT = 100
 MAX_DAYS = 365
+TURN_COLUMNS = (
+    "created_at",
+    "status",
+    "channel",
+    "agent_id",
+    "agent_name",
+    "policy",
+    "outcome",
+    "report_outcome",
+    "severity",
+    "model",
+    "tokens",
+    "cost",
+    "latency_ms",
+)
 PREVIEW_CHARS = 160
 LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,99}")
 CONTENT_KEYS = frozenset(
@@ -84,7 +99,7 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem, Turn
 
         await cls.has_perms(user, METRICS)
-        limit = max(1, min(limit, MAX_LIMIT))
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
         filters = filters or TurnFilter()
         qs = await cls.scoped(user, METRICS, Turn.objects.all())
         may_content = await cls.has_perms(user, CONTENT, raise_on_deny=False)
@@ -149,7 +164,7 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem, Turn
 
         await cls.has_perms(user, REVIEW)
-        limit = max(1, min(limit, MAX_LIMIT))
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
         with_rows = await cls.has_perms(user, METRICS, raise_on_deny=False)
         may_content = await cls.has_perms(user, CONTENT, raise_on_deny=False)
         related = ("turn", "turn__content") if may_content else ("turn",)
@@ -420,22 +435,10 @@ def _turn_out(
     text = (content or {}).get("shown_input") or (content or {}).get("input")
     preview = text[:PREVIEW_CHARS] if isinstance(text, str) else ""
     return TurnOut(
+        **{column: getattr(turn, column) for column in TURN_COLUMNS},
         id=str(turn.id),
-        created_at=turn.created_at,
-        status=turn.status,
-        channel=turn.channel,
-        agent_id=turn.agent_id,
-        agent_name=turn.agent_name,
-        policy=turn.policy,
-        outcome=turn.outcome,
-        report_outcome=turn.report_outcome,
-        severity=turn.severity,
         labels=turn.labels or {},
         matches=matches,
-        model=turn.model,
-        tokens=turn.tokens,
-        cost=turn.cost,
-        latency_ms=turn.latency_ms,
         reviews_open=reviews_open,
         reflected=turn.reflect_state == turn.ReflectState.DONE,
         preview=preview,

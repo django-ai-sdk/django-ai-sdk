@@ -11,7 +11,7 @@ from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.permissions import OversightDefaultPermission
 from django_ai_sdk.oversight.schemas import ResolveIn, TurnFilter
-from django_ai_sdk.oversight.services import OversightService
+from django_ai_sdk.oversight.services import TURN_COLUMNS, OversightService
 from django_ai_sdk.permissions import (
     ConflictError,
     Operation,
@@ -131,6 +131,31 @@ class TestTurns:
         assert pages == 3
         assert sorted(seen) == sorted(made)
         assert len(set(seen)) == 5
+
+    async def test_a_page_never_exceeds_the_shared_page_size(self):
+        from unittest.mock import patch
+
+        for n in range(3):
+            await a_turn(f"question {n}", "ok")
+        user = await reader(METRICS)
+        with patch("django_ai_sdk.oversight.services.MAX_PAGE_SIZE", 2):
+            page = await OversightService.list_turns(user=user, limit=500)
+        assert len(page.items) == 2
+
+    async def test_a_listed_turn_copies_its_columns(self):
+        turn = await Turn.objects.aget(id=await a_turn())
+        await Turn.objects.filter(id=turn.id).aupdate(
+            model="m-1",
+            prompt_tokens=5,
+            completion_tokens=7,
+            cost=0.5,
+            latency_ms=3.0,
+            severity="high",
+        )
+        turn = await Turn.objects.aget(id=turn.id)
+        [row] = (await OversightService.list_turns(user=await reader(METRICS))).items
+        for column in TURN_COLUMNS:
+            assert getattr(row, column) == getattr(turn, column), column
 
     async def test_a_cursor_it_did_not_hand_out_is_refused(self):
         user = await reader(METRICS)

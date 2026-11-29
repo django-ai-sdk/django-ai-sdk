@@ -21,14 +21,14 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-EVENT_NAMESPACE = uuid.UUID("5b0f6f2e-3c1d-4f43-9a55-7d3c0e0f1a11")
+_EVENT_NAMESPACE = uuid.UUID("5b0f6f2e-3c1d-4f43-9a55-7d3c0e0f1a11")
 
 
 def event_id(turn_id: Any, rule: str, stage: str) -> str:
-    return str(uuid.uuid5(EVENT_NAMESPACE, f"{turn_id}:{rule}:{stage}"))
+    return str(uuid.uuid5(_EVENT_NAMESPACE, f"{turn_id}:{rule}:{stage}"))
 
 
-def not_yet_raised(turn_id: Any, thread_id: str, matched: Iterable[Matched]) -> list[Matched]:
+def _not_yet_raised(turn_id: Any, thread_id: str, matched: Iterable[Matched]) -> list[Matched]:
     from django_ai_sdk.oversight.models import ReviewItem
 
     matched = list(matched)
@@ -63,7 +63,7 @@ def notify_events(
 ) -> list[tuple[dict[str, Any], list[str]]]:
     notifying = [m for m in matched if any(_sends(a) for a in m.acted)]
     events = []
-    for match in not_yet_raised(turn_id, thread_id, notifying):
+    for match in _not_yet_raised(turn_id, thread_id, notifying):
         for action in match.acted:
             if not _sends(action):
                 continue
@@ -93,8 +93,6 @@ class Notifier:
 
     `Notify(to=[...])` selects by `name`, default the lowercased class name without "Notifier".
     """
-
-    name: str = ""
 
     def __init__(self, *, name: str = "") -> None:
         self.name = name or type(self).__name__.removesuffix("Notifier").lower()
