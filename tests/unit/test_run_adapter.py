@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from haystack import component
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from django_ai_sdk.adapters.base import Run
 from django_ai_sdk.common import ChatMessage
@@ -61,6 +61,65 @@ class TestWithoutTools:
         generator = Scripted(reply)
 
         assert await Run(generator=generator).run([user_message()], response_format=Out) is None
+
+    async def test_a_reply_that_does_not_fit_gets_corrected(self):
+        from haystack.components.generators.chat import MockChatGenerator
+
+        class Out(BaseModel):
+            value: str
+
+        generator = MockChatGenerator(responses=["not json", '```json\n{"value": "x"}\n```'])
+
+        assert await Run(generator=generator).run([user_message()], response_format=Out) == Out(value="x")
+
+    async def test_a_reply_that_never_fits_raises_after_two_corrections(self):
+        class Out(BaseModel):
+            value: str
+
+        generator = Scripted('{"other": 1}')
+
+        with pytest.raises(ValidationError):
+            await Run(generator=generator).run([user_message()], response_format=Out)
+        assert generator.calls == 3
+
+    async def test_the_callers_turn_request_is_left_alone(self):
+        from django_ai_sdk.oversight.plugin import TurnRequest
+
+        class Out(BaseModel):
+            value: str
+
+        request = TurnRequest(oversight=False)
+
+        await Run(generator=Scripted('{"value": "x"}')).run(
+            [user_message()], response_format=Out, request=request
+        )
+
+        assert request.read_answer is None
+
+    @pytest.mark.usefixtures("installs_as_is")
+    async def test_a_withheld_native_schema_stays_out_of_the_generator(self):
+        from django_ai_sdk.adapters.run import withhold_native_schema
+
+        class Out(BaseModel):
+            value: str
+
+        generator = MagicMock()
+        fake_agent = MagicMock()
+        fake_agent.run_async = AsyncMock(
+            return_value={"messages": [], "structured_output": {"value": "x"}}
+        )
+
+        with (
+            patch("django_ai_sdk.adapters.run.Agent", return_value=fake_agent) as agent_cls,
+            withhold_native_schema(),
+        ):
+            result = await Run(generator=generator).run([user_message()], response_format=Out)
+
+        assert result == Out(value="x")
+        assert "generation_kwargs" not in fake_agent.run_async.call_args.kwargs
+        assert agent_cls.call_args.kwargs["state_schema"] == {"structured_output": {"type": dict}}
+        (hook,) = agent_cls.call_args.kwargs["hooks"]["on_exit"]
+        assert hook.schema is Out
 
 
 @pytest.mark.django_db(transaction=True)

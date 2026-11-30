@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import difflib
-import json
 import math
 import re
 from collections import Counter
@@ -13,6 +12,7 @@ if TYPE_CHECKING:
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
+from pydantic import BaseModel
 
 from django_ai_sdk.common import prompt
 from django_ai_sdk.logger import get_logger
@@ -85,27 +85,26 @@ def render(answer: str, sources: list[NumberedSource]) -> str:
     return f"Sources:\n{text}\n\nAnswer:\n{answer}"
 
 
-def parse_pairs(reply: str) -> list[tuple[str, list[tuple[int, str]]]]:
-    text = reply.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[-1].rsplit("```", 1)[0]
-    start, end = text.find("{"), text.rfind("}")
-    try:
-        data = json.loads(text[start : end + 1]) if start != -1 else {}
-    except json.JSONDecodeError:
-        return []
-    pairs = []
-    for item in data.get("citations") or [] if isinstance(data, dict) else []:
-        if not isinstance(item, dict) or not isinstance(item.get("quote"), str):
-            continue
-        support = [
-            (s["source"], s.get("text") if isinstance(s.get("text"), str) else "")
-            for s in item.get("support") or []
-            if isinstance(s, dict) and isinstance(s.get("source"), int)
-        ]
-        if item["quote"].strip() and support:
-            pairs.append((item["quote"].strip(), support))
-    return pairs
+class CitedPassage(BaseModel):
+    source: int
+    text: str = ""
+
+
+class CitedQuote(BaseModel):
+    quote: str
+    support: list[CitedPassage] = []
+
+
+class CitationReply(BaseModel):
+    citations: list[CitedQuote] = []
+
+
+def quoted_support(reply: CitationReply | None) -> list[tuple[str, list[tuple[int, str]]]]:
+    return [
+        (item.quote.strip(), [(p.source, p.text) for p in item.support])
+        for item in (reply.citations if reply is not None else [])
+        if item.quote.strip() and item.support
+    ]
 
 
 _IGNORED = re.compile(r"[\s*_`#>|]+")
@@ -283,14 +282,19 @@ async def cite(answer: str, registry: SourceRegistry, agent: Agent | Run) -> lis
     logger.info("Citing a block with {} of {} sources", len(sources), len(registry))
     if not sources:
         return []
+    from django_ai_sdk.adapters.run import withhold_native_schema  # noqa: PLC0415
     from django_ai_sdk.oversight.stream import run_side_task  # noqa: PLC0415
 
     asked = [ChatMessage(role="user", content=render(answer, sources))]
-    reply = await run_side_task(agent, asked, system_prompt=CITATION_PROMPT, response_format=None)
+    # Some OpenAI-compatible providers reject a native response_format.
+    with withhold_native_schema():
+        reply = await run_side_task(
+            agent, asked, system_prompt=CITATION_PROMPT, response_format=CitationReply
+        )
     citations: list[Citation] = []
     outcomes: Counter[str] = Counter()
     cursor = 0
-    for quote, support in parse_pairs(reply if isinstance(reply, str) else ""):
+    for quote, support in quoted_support(reply):
         evidence = get_evidence(support, registry, Evidence, outcomes)
         span = locate(answer, quote, cursor)
         if not evidence or span is None:

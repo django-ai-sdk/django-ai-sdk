@@ -22,6 +22,7 @@ from django_ai_sdk.generators import (
     openrouter_chat,
     schema_kwargs,
 )
+from haystack import component
 from haystack.components.generators.chat import OpenAIChatGenerator, OpenAIResponsesChatGenerator
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 from haystack.dataclasses import ReasoningContent, StreamingChunk
@@ -195,13 +196,27 @@ class TestStructuredOutput:
         "class_name",
         ["OllamaChatGenerator", "AnthropicChatGenerator", "TransformersChatGenerator"],
     )
-    def test_vendors_without_a_run_time_kwarg_raise(self, class_name):
+    def test_vendors_without_a_run_time_kwarg_get_none(self, class_name):
         # Guessing `response_format` here would be a TypeError from the provider
-        # client, or silently ignored - so say so instead.
+        # client; StructuredOutputHook checks the reply instead.
         generator = type(class_name, (), {})()
 
-        with pytest.raises(ValueError, match=f"{class_name} takes no structured-output kwarg"):
-            schema_kwargs(generator, Answer)
+        assert schema_kwargs(generator, Answer) == {}
+
+    async def test_a_vendor_without_a_run_time_kwarg_runs_on_the_hook_alone(self):
+        captured = {}
+
+        @component
+        class AnthropicChatGenerator:
+            @component.output_types(replies=list[HaystackChatMessage])
+            def run(self, messages, generation_kwargs=None):
+                captured["generation_kwargs"] = generation_kwargs
+                return {"replies": [HaystackChatMessage.from_assistant('{"text": "ok"}')]}
+
+        result = await Run(generator=AnthropicChatGenerator()).run([], response_format=Answer)
+
+        assert result == Answer(text="ok")
+        assert captured["generation_kwargs"] is None
 
 
 class TestReasoningStream:
