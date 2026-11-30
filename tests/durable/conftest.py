@@ -35,6 +35,10 @@ def dbos(tmp_path, settings):
     }
     settings.AI_SDK_WORKFLOWS = {"STEPS": STEPS}
     runtime.launch()
+    # The Postgres schema outlives a test, unlike the per-test SQLite file.
+    client = runtime.client()
+    for schedule in client.list_schedules():
+        client.delete_schedule(schedule["schedule_name"])
     yield runtime
     runtime.destroy()
 
