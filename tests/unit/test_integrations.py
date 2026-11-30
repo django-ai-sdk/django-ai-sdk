@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
-import httpx
+import httpx2
 import pytest
 from django_ai_sdk.integrations.api.base import APIIntegration
 from django_ai_sdk.integrations.base import (
@@ -37,32 +37,26 @@ def _clean_registry():
     reset_registry()
 
 
-try:  # the library Authlib's httpx client runs on
-    import httpx2 as _http
-except ImportError:
-    _http = httpx
-
-
 def _mock_transport(
     token_response: dict, status_code: int = 200
-) -> _http.MockTransport:
-    def handler(request: _http.Request) -> _http.Response:
-        return _http.Response(status_code, json=token_response)
+) -> httpx2.MockTransport:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status_code, json=token_response)
 
-    return _http.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
 def _recording_transport(
     token_response: dict, bodies: list[dict[str, list[str]]]
-) -> _http.MockTransport:
-    def handler(request: _http.Request) -> _http.Response:
+) -> httpx2.MockTransport:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         bodies.append(parse_qs(request.content.decode()))
-        return _http.Response(200, json=token_response)
+        return httpx2.Response(200, json=token_response)
 
-    return _http.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
-def _patch_oauth_transport(monkeypatch, transport: _http.MockTransport) -> None:
+def _patch_oauth_transport(monkeypatch, transport: httpx2.MockTransport) -> None:
     from django_ai_sdk.integrations.mcp import loader as loader_module
 
     original = loader_module.build_oauth_client
@@ -1036,7 +1030,7 @@ class TestOAuthTokenRefresh:
             )
 
         _patch_discovery(monkeypatch)
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         config = OAuthMCPIntegrationConfig(url="https://mcp.example.com", client_id="c")
         assert await refresh_oauth_token(token_obj, config) is None
@@ -1123,11 +1117,11 @@ class TestOAuthTokenRefresh:
 
         def handler(request):
             token_urls.append(str(request.url))
-            return _http.Response(
+            return httpx2.Response(
                 200, json={"access_token": "new-access", "expires_in": 3600}
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(handler))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(handler))
 
         config = OAuthMCPIntegrationConfig(
             url="https://mcp.example.com",
@@ -1585,7 +1579,7 @@ class TestOAuthRedirectFlow:
                 "must not reach the token endpoint on a state mismatch"
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         user = await UserFactory.acreate()
         request = self._request(
@@ -1616,7 +1610,7 @@ class TestOAuthRedirectFlow:
                 "must not reach the token endpoint after a provider error"
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         user = await UserFactory.acreate()
         request = self._request(

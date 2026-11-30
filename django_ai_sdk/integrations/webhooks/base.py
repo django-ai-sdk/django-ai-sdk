@@ -6,7 +6,7 @@ from abc import abstractmethod
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 from django.http import HttpResponse
 from pydantic import BaseModel
 
@@ -86,11 +86,11 @@ class WebhookIntegration(Integration):
 
     async def _post_reply(
         self, url: str, *, json: dict[str, Any], headers: dict[str, str] | None = None
-    ) -> httpx.Response | None:
+    ) -> httpx2.Response | None:
         try:
-            async with httpx.AsyncClient(timeout=REPLY_TIMEOUT_SECONDS) as client:
+            async with httpx2.AsyncClient(timeout=REPLY_TIMEOUT_SECONDS) as client:
                 return await client.post(url, json=json, headers=headers)
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             # Class only: the message may hold the URL, with Telegram's bot token.
             logger.error("%s could not be reached to reply: %s", self.label, type(exc).__name__)
             return None

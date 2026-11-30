@@ -119,7 +119,7 @@ class TestReply:
 
     async def test_it_answers_the_message_that_asked(self, telegram):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(self._event(), "ahoy")
         assert post.await_args.args[0].endswith("/bot12345:AAtest/sendMessage")
         assert post.await_args.kwargs["json"] == {
@@ -130,7 +130,7 @@ class TestReply:
 
     async def test_send_pushes_without_an_inbound_event(self, telegram):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             assert await telegram.send("848151", "reminder due") is True
         assert post.await_args.kwargs["json"] == {
             "chat_id": "848151",
@@ -141,13 +141,13 @@ class TestReply:
         event = self._event()
         event.thread_ref = ""
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(event, "ahoy")
         assert "reply_parameters" not in post.await_args.kwargs["json"]
 
     async def test_a_long_answer_is_truncated_to_what_telegram_accepts(self, telegram):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(self._event(), "x" * 5000)
         assert len(post.await_args.kwargs["json"]["text"]) == MAX_MESSAGE_LENGTH
 
@@ -155,30 +155,30 @@ class TestReply:
         # Telegram reports a blocked bot in the body, so the status code loses why.
         refusal = {"ok": False, "error_code": 403, "description": "Forbidden: bot was blocked"}
         post = AsyncMock(return_value=Mock(json=Mock(return_value=refusal)))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(self._event(), "ahoy")
         assert "bot was blocked" in caplog.text
 
     async def test_the_bot_token_is_never_logged(self, telegram, caplog):
         refusal = {"ok": False, "description": "Bad Request: chat not found"}
         post = AsyncMock(return_value=Mock(json=Mock(return_value=refusal)))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(self._event(), "ahoy")
         assert "12345:AAtest" not in caplog.text
 
     async def test_an_unreachable_api_keeps_the_token_out_of_the_log(self, telegram, caplog):
         # httpx puts the URL, and so the bot token, in its error text.
-        import httpx
+        import httpx2
 
-        error = httpx.ConnectError("https://api.telegram.org/bot12345:AAtest/sendMessage")
-        with patch("httpx.AsyncClient.post", AsyncMock(side_effect=error)):
+        error = httpx2.ConnectError("https://api.telegram.org/bot12345:AAtest/sendMessage")
+        with patch("httpx2.AsyncClient.post", AsyncMock(side_effect=error)):
             assert await telegram.send("42", "ahoy") is False
         assert "ConnectError" in caplog.text
         assert "12345:AAtest" not in caplog.text
 
     async def test_a_body_that_is_not_json_is_reported_by_status(self, telegram, caplog):
         response = Mock(status_code=502, json=Mock(side_effect=ValueError))
-        with patch("httpx.AsyncClient.post", AsyncMock(return_value=response)):
+        with patch("httpx2.AsyncClient.post", AsyncMock(return_value=response)):
             await telegram.reply(self._event(), "ahoy")
         assert "502" in caplog.text
 

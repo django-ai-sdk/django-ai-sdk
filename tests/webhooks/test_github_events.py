@@ -194,7 +194,7 @@ class TestReply:
 
     async def test_it_posts_a_comment(self, github):
         post = AsyncMock(return_value=Mock(is_success=True))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await github.reply(self._event(), "ahoy")
         assert post.await_args.args[0] == (
             "https://api.github.com/repos/acme/widgets/issues/43/comments"
@@ -204,26 +204,26 @@ class TestReply:
 
     async def test_a_long_answer_is_truncated_to_what_github_accepts(self, github):
         post = AsyncMock(return_value=Mock(is_success=True))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await github.reply(self._event(), "x" * 100_000)
         assert len(post.await_args.kwargs["json"]["body"]) == MAX_COMMENT_LENGTH
 
     async def test_a_refused_post_is_logged(self, github, caplog):
         response = Mock(is_success=False, status_code=403, text="403: Forbidden")
-        with patch("httpx.AsyncClient.post", AsyncMock(return_value=response)):
+        with patch("httpx2.AsyncClient.post", AsyncMock(return_value=response)):
             await github.reply(self._event(), "ahoy")
         assert "403" in caplog.text
 
     async def test_an_unreachable_api_is_logged_not_raised(self, github, caplog):
-        import httpx
+        import httpx2
 
-        with patch("httpx.AsyncClient.post", AsyncMock(side_effect=httpx.ConnectTimeout("t"))):
+        with patch("httpx2.AsyncClient.post", AsyncMock(side_effect=httpx2.ConnectTimeout("t"))):
             await github.reply(self._event(), "ahoy")
         assert "ConnectTimeout" in caplog.text
 
     async def test_the_token_is_never_logged(self, github, caplog):
         response = Mock(is_success=False, status_code=401, text="401: Bad credentials")
-        with patch("httpx.AsyncClient.post", AsyncMock(return_value=response)):
+        with patch("httpx2.AsyncClient.post", AsyncMock(return_value=response)):
             await github.reply(self._event(), "ahoy")
         assert "ghp_test" not in caplog.text
 

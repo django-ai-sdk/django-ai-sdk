@@ -887,6 +887,7 @@ dependencies = [
     { name = "django-tasks" },
     { name = "haystack-ai" },
     { name = "httpx" },
+    { name = "httpx2" },
     { name = "loguru" },
     { name = "openai" },
     { name = "puremagic" },
@@ -903,7 +904,6 @@ all = [
     { name = "fastembed-haystack" },
     { name = "firecrawl-anydoc" },
     { name = "haystack-ai" },
-    { name = "httpx2" },
     { name = "huggingface-api-haystack" },
     { name = "huggingface-hub" },
     { name = "mcp" },
@@ -964,7 +964,6 @@ local = [
 ]
 mcp = [
     { name = "authlib" },
-    { name = "httpx2" },
     { name = "mcp" },
     { name = "mcp-haystack" },
 ]
@@ -1048,7 +1047,7 @@ requires-dist = [
     { name = "haystack-ai", specifier = ">=3.5.0" },
     { name = "haystack-ai", marker = "extra == 'haystack'", specifier = ">=3.5.0" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "httpx2", marker = "extra == 'mcp'", specifier = ">=2.10.0" },
+    { name = "httpx2", specifier = ">=2.12.0" },
     { name = "huggingface-api-haystack", marker = "extra == 'huggingface'", specifier = ">=3.1.1" },
     { name = "huggingface-hub", marker = "extra == 'local'", specifier = ">=0.23" },
     { name = "loguru", specifier = ">=0.7.3" },

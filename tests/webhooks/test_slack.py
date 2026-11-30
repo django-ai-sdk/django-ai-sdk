@@ -147,7 +147,7 @@ class TestReply:
 
     async def test_it_posts_into_the_thread(self, slack):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await slack.reply(self._event(), "ahoy")
         assert post.await_args.kwargs["json"] == {
             "channel": "C024BE91L",
@@ -162,7 +162,7 @@ class TestReply:
         post = AsyncMock(
             return_value=Mock(json=Mock(return_value={"ok": False, "error": "invalid_auth"}))
         )
-        with patch("httpx.AsyncClient.post", post):
+        with patch("httpx2.AsyncClient.post", post):
             await slack.reply(self._event(), "ahoy")
         assert "invalid_auth" in caplog.text
 

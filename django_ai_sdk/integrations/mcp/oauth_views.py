@@ -8,11 +8,11 @@ from asgiref.sync import sync_to_async
 from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from django_ai_sdk.http_errors import HTTP_ERRORS
 from django_ai_sdk.integrations.mcp import services as mcp_service
 from django_ai_sdk.integrations.mcp.discovery import discover
 from django_ai_sdk.integrations.mcp.loader import (
     _K_FLOW,
-    HTTP_ERRORS,
     DynamicMCPIntegration,
     resolve_client_credentials,
 )
