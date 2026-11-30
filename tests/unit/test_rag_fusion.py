@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import threading
+
 from haystack.dataclasses import Document
 
-from django_ai_sdk.rags.components import MultiQueryDeduplicationMixin
+from django_ai_sdk.rags.components import BaseMultiQueryRetriever, MultiQueryDeduplicationMixin
 
 fuse = MultiQueryDeduplicationMixin.fuse_and_rank
 
@@ -87,3 +89,26 @@ def test_a_file_name_finds_that_file_though_its_text_does_not_contain_it():
     docs = fuse(results, ["q"], top_k=3, query="incident_2025-03_INC-2025-03-002.pdf")
 
     assert docs[0].id == "t"
+
+
+class RetrieverThatWaitsForEveryQuery(BaseMultiQueryRetriever):
+    """Each query blocks until all have started, so only concurrent runs finish."""
+
+    def __init__(self, hits: dict[str, list[Document]]) -> None:
+        super().__init__(document_store=None, top_k=3)
+        self.hits = hits
+        self.all_started = threading.Barrier(len(hits), timeout=5)
+
+    def retrieve(self, query: str, top_k: int) -> dict[str, list[Document]]:
+        self.all_started.wait()
+        return ranked(*self.hits[query])
+
+
+async def test_expanded_queries_run_concurrently_and_keep_the_fused_order() -> None:
+    hits = {"q1": [CVS[0], CVS[1]], "q2": [CVS[2], CVS[1]], "q3": [CVS[1], CVS[3]]}
+    queries = list(hits)
+    expected = fuse([ranked(*hits[q]) for q in queries], queries, top_k=3)
+
+    result = await RetrieverThatWaitsForEveryQuery(hits).run_async(queries=queries)
+
+    assert [d.id for d in result["documents"]] == [d.id for d in expected]
