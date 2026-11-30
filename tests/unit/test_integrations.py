@@ -1662,6 +1662,109 @@ class TestOAuthRedirectFlow:
         assert response["Location"].startswith("/?connected=notion")
 
 
+def _patch_mcp_auth_transport(monkeypatch, handler) -> None:
+    import functools
+
+    import httpx2
+
+    monkeypatch.setattr(
+        httpx2,
+        "AsyncClient",
+        functools.partial(httpx2.AsyncClient, transport=httpx2.MockTransport(handler)),
+    )
+
+
+class TestOAuthDiscoveryOverMcpHelpers:
+    async def test_discover_reads_resource_and_auth_server_metadata(self, monkeypatch):
+        import httpx2
+        from django_ai_sdk.integrations.mcp import discovery as discovery_module
+
+        prm_url = "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            url = str(request.url)
+            if request.method == "POST":
+                return httpx2.Response(
+                    401, headers={"WWW-Authenticate": f'Bearer resource_metadata="{prm_url}"'}
+                )
+            if url == prm_url:
+                return httpx2.Response(
+                    200,
+                    json={
+                        "resource": "https://mcp.example.com/mcp",
+                        "authorization_servers": ["https://auth.example.com"],
+                    },
+                )
+            if url == "https://auth.example.com/.well-known/oauth-authorization-server":
+                return httpx2.Response(
+                    200,
+                    json={
+                        "issuer": "https://auth.example.com",
+                        "authorization_endpoint": "https://auth.example.com/authorize",
+                        "token_endpoint": "https://auth.example.com/token",
+                        "registration_endpoint": "https://auth.example.com/register",
+                    },
+                )
+            return httpx2.Response(404)
+
+        async def always_safe(url: str) -> bool:
+            return True
+
+        monkeypatch.setattr(discovery_module, "_is_safe_url", always_safe)
+        _patch_mcp_auth_transport(monkeypatch, handler)
+
+        discovery = await discovery_module.discover(
+            "https://mcp.example.com/mcp", use_cache=False
+        )
+
+        assert discovery == discovery_module.OAuthDiscovery(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            resource="https://mcp.example.com/mcp",
+            registration_endpoint="https://auth.example.com/register",
+        )
+
+
+@pytest.mark.django_db
+class TestDynamicClientRegistration:
+    async def test_registers_a_web_client_and_stores_its_credentials(self, monkeypatch):
+        import json
+
+        import httpx2
+        from django_ai_sdk.integrations.mcp.discovery import OAuthDiscovery
+        from django_ai_sdk.integrations.mcp.services import get_or_register_client
+
+        register(
+            DynamicMCPIntegration(
+                "notion", OAuthMCPIntegrationConfig(url="https://mcp.example.com/mcp")
+            )
+        )
+        registration_bodies = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            registration_bodies.append(json.loads(request.content))
+            return httpx2.Response(
+                201, json={"client_id": "dyn-id", "client_secret": "dyn-secret"}
+            )
+
+        _patch_mcp_auth_transport(monkeypatch, handler)
+        redirect_uri = "https://app.example.com/api/integrations/oauth/notion/callback/"
+
+        credentials = await get_or_register_client(
+            "notion",
+            redirect_uri,
+            OAuthDiscovery(
+                authorization_endpoint="https://auth.example.com/authorize",
+                token_endpoint="https://auth.example.com/token",
+                registration_endpoint="https://auth.example.com/register",
+            ),
+        )
+
+        assert credentials == ("dyn-id", "dyn-secret")
+        assert registration_bodies[0]["application_type"] == "web"
+        assert registration_bodies[0]["redirect_uris"] == [redirect_uri]
+
+
 class TestNoStartUrl:
     def test_oauth_start_no_longer_resolves(self):
         from django.urls import NoReverseMatch, reverse

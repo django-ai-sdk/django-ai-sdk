@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from http import HTTPStatus
 
-import httpx
+import httpx2
 from asgiref.sync import sync_to_async
 from django.http import HttpRequest, HttpResponseRedirect, JsonResponse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -79,7 +79,7 @@ async def _resolve_token_endpoint(
         return config.token_endpoint
     try:
         discovery = await discover(config.oauth_discovery_url or config.url)
-    except (httpx.HTTPError, ValueError) as e:
+    except (httpx2.HTTPError, ValueError) as e:
         logger.exception("Token endpoint discovery failed for %r", config.url)
         raise OAuthCallbackError("Cannot determine token endpoint", http_status=500) from e
     return discovery.token_endpoint

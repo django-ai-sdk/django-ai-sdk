@@ -4,7 +4,7 @@ import logging
 import secrets
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 from asgiref.sync import async_to_sync
 from authlib.integrations.base_client.errors import OAuthError
 from authlib.oauth2.client import OAuth2Client
@@ -99,8 +99,9 @@ async def get_or_register_client(
         redirect_uris=[AnyUrl(redirect_uri)],
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],
+        application_type="web",
     )
-    async with httpx.AsyncClient(timeout=10) as http_client:
+    async with httpx2.AsyncClient(timeout=10) as http_client:
         reg_response = await http_client.post(
             discovery.registration_endpoint,
             json=client_metadata.model_dump(by_alias=True, mode="json", exclude_none=True),
