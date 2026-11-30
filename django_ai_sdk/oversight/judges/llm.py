@@ -7,6 +7,7 @@ import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.utils.module_loading import import_string
+from pydantic import ValidationError
 
 from django_ai_sdk.oversight.judges.base import (
     HISTORY_ITEM_CHARS,
@@ -102,14 +103,15 @@ def escape_attribute(text: str) -> str:
 
 
 def parse_json_reply(text: str) -> dict[str, Any] | None:
-    match = re.search(r"\{.*\}", text or "", re.DOTALL)
-    if not match:
-        return None
-    try:
-        parsed = json.loads(match.group())
-    except json.JSONDecodeError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    """The first JSON object in `text`; prose and later objects around it are ignored."""
+    decoder = json.JSONDecoder()
+    for brace in re.finditer(r"\{", text or ""):
+        try:
+            parsed, _ = decoder.raw_decode(text, brace.start())
+        except json.JSONDecodeError:
+            continue
+        return parsed
+    return None
 
 
 class LLMJudge(Judge):
@@ -229,11 +231,21 @@ class LLMJudge(Judge):
         model_name = str((reply.meta or {}).get("model") or self.model or "")
         if parsed is None:
             return Answer(error=NO_VERDICT, model=model_name)
+        try:
+            verdict = answer_model.model_validate(
+                {
+                    "value": parsed.get("value"),
+                    "confidence": unit(parsed.get("confidence"), UNSTATED_CONFIDENCE),
+                    "rationale": str(parsed.get("rationale") or "")[:RATIONALE_CHARS],
+                }
+            ).model_dump()
+        except ValidationError:
+            return Answer(error=NO_VERDICT, model=model_name)
         prompt_tokens, completion_tokens = token_counts((reply.meta or {}).get("usage"))
         return Answer(
-            value=parsed.get("value"),
-            confidence=unit(parsed.get("confidence"), UNSTATED_CONFIDENCE),
-            rationale=str(parsed.get("rationale") or "")[:RATIONALE_CHARS],
+            value=verdict["value"],
+            confidence=verdict["confidence"],
+            rationale=verdict["rationale"],
             model=model_name,
             tokens=(prompt_tokens or 0) + (completion_tokens or 0) or None,
             cost=cost_for(model_name, prompt_tokens, completion_tokens),

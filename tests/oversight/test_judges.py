@@ -543,6 +543,13 @@ class TestJudgePrompt:
         }
         assert parse_json_reply("no json") is None
 
+    def test_json_reply_takes_the_first_of_two_objects(self):
+        assert parse_json_reply('{"value": true} and later {"value": false}') == {"value": True}
+
+    def test_json_reply_skips_prose_with_braces(self):
+        reply = 'Per {the rules} I say: {"value": "a", "confidence": 1} (see {notes})'
+        assert parse_json_reply(reply) == {"value": "a", "confidence": 1}
+
     def test_answer_models_are_typed_by_lens(self):
         lens = Lens(answer=Choice(labels=["a", "b"]), name="c", question="?", judges=[])
         model = lens.answer_model()
@@ -901,6 +908,20 @@ class TestBuiltOnce:
         other = await asyncio.to_thread(asyncio.run, ask_judge(judge, lens, turn_context("x")))
         assert other.value is True
         assert (len(made), len(fake.calls)) == (2, 3)
+
+    async def test_an_llm_judge_reply_with_a_wrongly_typed_value_is_no_verdict(self):
+        from django_ai_sdk.testing import FakeLLM
+
+        judge = Judge.llm(llm=FakeLLM('{"value": "z", "confidence": 0.9}'))
+        lens = Lens(answer=Choice(labels=["a", "b"]), name="c", question="?")
+        assert (await judge.answer(lens, turn_context("x"))).error == NO_VERDICT
+
+    async def test_an_llm_judge_clamps_confidence(self):
+        from django_ai_sdk.testing import FakeLLM
+
+        judge = Judge.llm(llm=FakeLLM('{"value": true, "confidence": 1.2, "rationale": "r"}'))
+        answer = await judge.answer(Lens(name="f", question="?"), turn_context("x"))
+        assert (answer.value, answer.confidence, answer.rationale) == (True, 1.0, "r")
 
     async def test_a_changed_key_builds_a_new_generator(self, monkeypatch):
         judge = Judge.llm(model="m", llm=lambda **kwargs: object(), api_key_env="JUDGE_KEY")
