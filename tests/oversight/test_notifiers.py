@@ -16,6 +16,7 @@ from django_ai_sdk.oversight.notifiers import (
     configured_notifiers,
     send_to_notifiers,
 )
+from standardwebhooks.webhooks import Webhook
 from tenacity import wait_none
 
 EVENT = {"id": "evt_1", "type": "oversight.match", "rule": "r"}
@@ -54,6 +55,18 @@ class TestWebhookSigning:
         assert headers["webhook-id"] == "evt_1"
         assert "webhook-signature" not in headers
         assert "webhook-timestamp" not in headers
+
+
+class TestStandardWebhooksReceivers:
+    def test_a_whsec_secret_verifies(self):
+        secret = "whsec_" + base64.b64encode(b"a key of raw bytes \x00\xff").decode()
+        body, headers = WebhookNotifier(URL, secret=secret).build_request(EVENT)
+        assert Webhook(secret).verify(body, headers) == EVENT
+
+    def test_a_plain_secret_verifies_when_passed_encoded(self):
+        secret = "a plain secret"
+        body, headers = WebhookNotifier(URL, secret=secret).build_request(EVENT)
+        assert Webhook(secret.encode()).verify(body, headers) == EVENT
 
 
 class TestNotifierSettings:

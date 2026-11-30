@@ -435,7 +435,9 @@ A `WebhookNotifier` sends the event's `id` as `webhook-id`. With a `secret`, it 
 A `WebhookNotifier` tries again when the connection fails or the receiver answers 429 or 5xx, up to `attempts` sends in all (`{"class": "WebhookNotifier", "url": ..., "attempts": 1}` sends once). It waits a little longer before each retry and signs every attempt again: a new `webhook-timestamp`, the same `webhook-id`. Any other 4xx is not retried. A receiver may therefore see one event more than once; drop the repeats by `webhook-id`.
 
 :::details[Verify a signature]
-To verify, recompute the HMAC over the raw body with the same secret, base64-decoded when it starts with `whsec_`, and compare in constant time.
+The [standardwebhooks](https://pypi.org/project/standardwebhooks/) package verifies it: `Webhook(secret).verify(body, headers)`. Pass a `whsec_` secret as it is, and a plain secret encoded, `Webhook(secret.encode())`: given a plain string, it base64-decodes it into a different key and every check fails.
+
+Without it, recompute the HMAC over the raw body with the same secret, base64-decoded when it starts with `whsec_`, and compare in constant time.
 Refuse timestamps more than a few minutes old and ids you have seen, so nobody can replay a captured request:
 
 ```python
