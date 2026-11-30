@@ -428,9 +428,11 @@ python manage.py check --deploy --database default
 
 ## Notifiers
 
-`AI_SDK_OVERSIGHT["NOTIFIERS"]` lists notifiers: `LogNotifier` and `WebhookNotifier(url, *, secret="", timeout=5.0)` from `django_ai_sdk.oversight.notifiers`, or your own `Notifier` subclass that implements `async send(event)`. Give each as a dict, `{"class": ..., **kwargs}`, such as `{"class": "LogNotifier"}`, `{"class": "WebhookNotifier", "url": ...}` or `{"class": "myapp.notifiers.Pager"}`. Every notifier takes `name`, by default its class name without `Notifier` in lowercase (`log`, `webhook`). `Notify()` sends to every notifier, `Notify(to=[...])` to those names only, and `Notify(to=[])` to none. A `Notify` action sends `{"id", "type": "oversight.match", "turn_id", "rule", "stage", "severity", "outcome", "agent", "channel"}`, with no turn content. `id` is stable (`notifiers.event_id(turn_id, rule, stage)`), so a repeated delivery carries the same one.
+`AI_SDK_OVERSIGHT["NOTIFIERS"]` lists notifiers: `LogNotifier` and `WebhookNotifier(url, *, secret="", timeout=5.0, attempts=3)` from `django_ai_sdk.oversight.notifiers`, or your own `Notifier` subclass that implements `async send(event)`. Give each as a dict, `{"class": ..., **kwargs}`, such as `{"class": "LogNotifier"}`, `{"class": "WebhookNotifier", "url": ...}` or `{"class": "myapp.notifiers.Pager"}`. Every notifier takes `name`, by default its class name without `Notifier` in lowercase (`log`, `webhook`). `Notify()` sends to every notifier, `Notify(to=[...])` to those names only, and `Notify(to=[])` to none. A `Notify` action sends `{"id", "type": "oversight.match", "turn_id", "rule", "stage", "severity", "outcome", "agent", "channel"}`, with no turn content. `id` is stable (`notifiers.event_id(turn_id, rule, stage)`), so a repeated delivery carries the same one.
 
 A `WebhookNotifier` sends the event's `id` as `webhook-id`. With a `secret`, it signs like [Standard Webhooks](https://www.standardwebhooks.com/), with the headers `webhook-timestamp` and `webhook-signature`. The signature is `v1,` followed by the base64 HMAC-SHA256 of `{id}.{timestamp}.{body}`.
+
+A `WebhookNotifier` tries again when the connection fails or the receiver answers 429 or 5xx, up to `attempts` sends in all (`{"class": "WebhookNotifier", "url": ..., "attempts": 1}` sends once). It waits a little longer before each retry and signs every attempt again: a new `webhook-timestamp`, the same `webhook-id`. Any other 4xx is not retried. A receiver may therefore see one event more than once; drop the repeats by `webhook-id`.
 
 :::details[Verify a signature]
 To verify, recompute the HMAC over the raw body with the same secret, base64-decoded when it starts with `whsec_`, and compare in constant time.
@@ -449,7 +451,7 @@ def verified(headers, body: bytes, secret: bytes) -> bool:
 ```
 :::
 
-A notifier's `send(event)` may raise. The error is logged and the turn goes on.
+A notifier's `send(event)` may raise. The error is logged, the other notifiers still get the event, and the turn goes on.
 
 ## System checks
 

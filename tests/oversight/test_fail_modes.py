@@ -546,19 +546,23 @@ class TestBrokenDelivery:
         assert queued_tasks == ["reflect_turn", "send_notifications"]
 
     async def test_a_webhook_answering_5xx_leaves_the_turn_decided_and_recorded(self):
-        import httpx
+        import httpx2
+        from tenacity import wait_none
+
+        from django_ai_sdk.oversight.notifiers import WebhookNotifier
 
         url = "https://example.test/hook"
-        down = httpx.Response(503, request=httpx.Request("POST", url))
+        down = httpx2.Response(503, request=httpx2.Request("POST", url))
         name = notifying_policy("fx-webhook-5xx")
         with (
             override_settings(
                 AI_SDK_OVERSIGHT={"NOTIFIERS": [{"class": "WebhookNotifier", "url": url}]}
             ),
-            patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=down)) as post,
+            patch.object(WebhookNotifier, "retry_wait", wait_none()),
+            patch.object(httpx2.AsyncClient, "post", AsyncMock(return_value=down)) as post,
         ):
             await refused_turn(name)
-        post.assert_awaited_once()
+        assert post.await_count == 3
 
     async def test_both_record_writes_failing_still_return_the_decision(self):
         from django.db import DatabaseError

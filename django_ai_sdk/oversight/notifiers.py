@@ -9,6 +9,7 @@ import uuid
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from django.core.exceptions import ImproperlyConfigured
+from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait_exponential
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.conf import build_configured, setting
@@ -111,14 +112,27 @@ class LogNotifier(Notifier):
 class WebhookNotifier(Notifier):
     """POST events as JSON, signed per Standard Webhooks when `secret` is set.
 
-    A secret starting with "whsec_" is base64.
+    A secret starting with "whsec_" is base64. A dropped connection, 429 or 5xx is
+    tried again, up to `attempts` sends in all, each freshly signed under the same
+    webhook-id.
     """
 
-    def __init__(self, url: str, *, secret: str = "", timeout: float = 5.0, **kwargs: Any) -> None:
+    retry_wait = wait_exponential(multiplier=0.5, max=4)
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        secret: str = "",
+        timeout: float = 5.0,
+        attempts: int = 3,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
         self.url = url
         self.secret = secret
         self.timeout = timeout
+        self.attempts = attempts
 
     def build_request(self, event: dict[str, Any]) -> tuple[bytes, dict[str, str]]:
         body = json.dumps(event, default=str, sort_keys=True).encode()
@@ -140,10 +154,29 @@ class WebhookNotifier(Notifier):
     async def send(self, event: dict[str, Any]) -> None:
         import httpx2
 
-        body, headers = self.build_request(event)
         async with httpx2.AsyncClient(timeout=self.timeout) as client:
-            response = await client.post(self.url, content=body, headers=headers)
-            response.raise_for_status()
+            async for attempt in AsyncRetrying(
+                stop=stop_after_attempt(self.attempts),
+                wait=self.retry_wait,
+                retry=retry_if_exception(_is_worth_retrying),
+                reraise=True,
+            ):
+                with attempt:
+                    body, headers = self.build_request(event)
+                    response = await client.post(self.url, content=body, headers=headers)
+                    response.raise_for_status()
+
+
+def _is_worth_retrying(error: BaseException) -> bool:
+    """A transport failure, 429 or 5xx may pass; any other 4xx is the receiver refusing."""
+    import httpx2
+
+    if isinstance(error, httpx2.HTTPStatusError):
+        status = error.response.status_code
+        return (
+            status == httpx2.codes.TOO_MANY_REQUESTS or status >= httpx2.codes.INTERNAL_SERVER_ERROR
+        )
+    return isinstance(error, httpx2.TransportError)
 
 
 def is_notifier_config(spec: Any) -> bool:

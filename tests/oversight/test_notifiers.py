@@ -3,7 +3,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+from unittest.mock import AsyncMock, patch
 
+import httpx2
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
@@ -12,9 +14,16 @@ from django_ai_sdk.oversight.notifiers import (
     WebhookNotifier,
     build_notifier,
     configured_notifiers,
+    send_to_notifiers,
 )
+from tenacity import wait_none
 
 EVENT = {"id": "evt_1", "type": "oversight.match", "rule": "r"}
+URL = "https://example.test/hook"
+
+
+def answered(status: int) -> httpx2.Response:
+    return httpx2.Response(status, request=httpx2.Request("POST", URL))
 
 
 def expected_signature(key: bytes, headers: dict[str, str], body: bytes) -> str:
@@ -73,3 +82,64 @@ class TestNotifierSettings:
         notifiers = ["LogNotifier", {"class": "LogNotifier", "name": "kept"}]
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
             assert [n.name for n in configured_notifiers()] == ["kept"]
+
+
+@pytest.fixture
+def post():
+    with (
+        patch.object(WebhookNotifier, "retry_wait", wait_none()),
+        patch.object(httpx2.AsyncClient, "post", AsyncMock()) as post,
+    ):
+        yield post
+
+
+class TestWebhookRetries:
+    async def test_a_503_is_sent_again_until_it_succeeds(self, post):
+        post.side_effect = [answered(503), answered(200)]
+        await WebhookNotifier(URL).send(EVENT)
+        assert post.await_count == 2
+
+    async def test_a_429_is_sent_again(self, post):
+        post.side_effect = [answered(429), answered(204)]
+        await WebhookNotifier(URL).send(EVENT)
+        assert post.await_count == 2
+
+    async def test_a_transport_error_is_sent_again(self, post):
+        post.side_effect = [httpx2.ConnectError("down"), answered(200)]
+        await WebhookNotifier(URL).send(EVENT)
+        assert post.await_count == 2
+
+    async def test_another_4xx_is_not_sent_again(self, post):
+        post.side_effect = [answered(400), answered(200)]
+        with pytest.raises(httpx2.HTTPStatusError):
+            await WebhookNotifier(URL).send(EVENT)
+        assert post.await_count == 1
+
+    async def test_it_gives_up_after_its_attempts_and_raises(self, post):
+        post.return_value = answered(503)
+        with pytest.raises(httpx2.HTTPStatusError):
+            await WebhookNotifier(URL).send(EVENT)
+        assert post.await_count == 3
+        post.reset_mock()
+        with pytest.raises(httpx2.HTTPStatusError):
+            await build_notifier({"class": "WebhookNotifier", "url": URL, "attempts": 1}).send(EVENT)
+        assert post.await_count == 1
+
+    async def test_each_attempt_is_signed_again_under_the_same_webhook_id(self, post):
+        post.side_effect = [answered(503), answered(200)]
+        with patch("django_ai_sdk.oversight.notifiers.time.time", side_effect=[1000.0, 1007.0]):
+            await WebhookNotifier(URL, secret="s").send(EVENT)
+        first, again = (call.kwargs["headers"] for call in post.await_args_list)
+        assert first["webhook-id"] == again["webhook-id"] == "evt_1"
+        assert (first["webhook-timestamp"], again["webhook-timestamp"]) == ("1000", "1007")
+        assert first["webhook-signature"] != again["webhook-signature"]
+
+    async def test_one_failing_notifier_does_not_stop_the_others(self, post):
+        post.side_effect = [answered(400), answered(200)]
+        notifiers = [
+            {"class": "WebhookNotifier", "url": URL, "name": "broken"},
+            {"class": "WebhookNotifier", "url": URL, "name": "working"},
+        ]
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
+            await send_to_notifiers(EVENT)
+        assert post.await_count == 2
