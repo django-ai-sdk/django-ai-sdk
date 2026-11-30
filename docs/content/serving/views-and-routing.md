@@ -403,5 +403,5 @@ AI_SDK_WORKFLOWS = {
 ## CORS and streaming
 
 :::note
-`stream_response()` (used by `as_view()`) sets SSE headers, plus the `x-vercel-ai-ui-message-stream: v1` header when it streams the Vercel protocol. Configure CORS for the streaming endpoint with `django-cors-headers` (already a dependency) or `AI_SDK_STREAM_CORS_ORIGIN`.
+`stream_response()` (used by `as_view()`) sets SSE headers, plus the `x-vercel-ai-ui-message-stream: v1` header when it streams the Vercel protocol. CORS is the host project's choice: the SDK does not depend on a CORS package. Install one such as `django-cors-headers` to cover every endpoint, preflight `OPTIONS` requests and credentials, or set `AI_SDK_STREAM_CORS_ORIGIN` to allow a single origin on stream responses only.
 :::

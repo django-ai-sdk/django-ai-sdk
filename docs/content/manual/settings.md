@@ -122,7 +122,7 @@ These settings apply to an integration that a platform pushes events into. Per-p
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `AI_SDK_STREAM_CORS_ORIGIN` | `None` | Allowed origin for SSE stream responses (used alongside `django-cors-headers`). |
+| `AI_SDK_STREAM_CORS_ORIGIN` | `None` | Allowed origin for SSE stream responses only. For CORS on every endpoint, install a CORS package such as `django-cors-headers` in the host project. |
 | `AI_SDK_SUGGESTION_TIMEOUT` | `5.0` | Seconds before suggestion generation is abandoned. |
 | `AI_SDK_TITLE_SANITY_LIMIT` | `80` | Character ceiling for auto-generated thread titles. |
 | `AI_SDK_SUBAGENT_DIGEST_LIMIT` | `6000` | Character budget for the digest of a subagent's tool results, used when its run ended without a written report. Shared across all results; `0` or below disables truncation. See [Handoff output](agent.md#handoff-output). |
