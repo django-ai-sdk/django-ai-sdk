@@ -4,9 +4,15 @@ import copy
 import json
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args
 
-from pydantic import BaseModel
+from openai.types.chat.chat_completion_chunk import (
+    ChatCompletionChunk,
+    Choice,
+    ChoiceDelta,
+    ChoiceDeltaToolCall,
+    ChoiceDeltaToolCallFunction,
+)
 
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import get_error_spec
@@ -25,31 +31,17 @@ if TYPE_CHECKING:
         ToolInputCompleteEvent,
     )
 
-
-class OpenAIDelta(BaseModel):
-    """Delta object for streaming chunks."""
-
-    role: str | None = None
-    content: str | None = None
-    tool_calls: list[dict] | None = None
+FinishReason = Literal["stop", "length", "tool_calls", "content_filter", "function_call"]
 
 
-class OpenAIChoice(BaseModel):
-    """Choice object for streaming chunks."""
-
-    index: int = 0
-    delta: OpenAIDelta
-    finish_reason: str | None = None
-
-
-class OpenAIStreamChunk(BaseModel):
-    """OpenAI streaming chunk format."""
-
-    id: str
-    object: Literal["chat.completion.chunk"] = "chat.completion.chunk"
-    created: int
-    model: str
-    choices: list[OpenAIChoice]
+def to_openai_finish_reason(finish_reason: str | None) -> FinishReason:
+    # Events use "content-filter" (Vercel). OpenAI uses "content_filter".
+    # A reason OpenAI does not know becomes "stop" rather than failing the stream.
+    openai_reason = (finish_reason or "stop").replace("-", "_")
+    for known in get_args(FinishReason):
+        if openai_reason == known:
+            return known
+    return "stop"
 
 
 class OpenAIProtocolHandler(BaseProtocolHandler):
@@ -57,8 +49,8 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
         self.model = model
         self.id: str | None = None
         self.text_buffer: str = ""
-        self.tool_calls_buffer: list[dict] = []
-        self.current_tool_call: dict | None = None
+        self.tool_calls_buffer: list[ChoiceDeltaToolCall] = []
+        self.current_tool_call: ToolCallStartEvent | None = None
 
     def to_chat_messages(
         self,
@@ -78,17 +70,29 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
     def from_chat_messages(self, chat_messages: list[ChatMessage]) -> list[dict]:
         return [{"role": msg.role, "content": msg.content} for msg in chat_messages]
 
-    def _create_chunk(
+    def _chunk_frame(
         self,
-        delta: OpenAIDelta,
-        finish_reason: str | None = None,
-    ) -> OpenAIStreamChunk:
-        return OpenAIStreamChunk(
+        *,
+        role: Literal["assistant"] | None = None,
+        content: str | None = None,
+        tool_calls: list[ChoiceDeltaToolCall] | None = None,
+        finish_reason: FinishReason | None = None,
+    ) -> bytes:
+        chunk = ChatCompletionChunk(
             id=self.id or f"chatcmpl-{uuid.uuid4().hex[:24]}",
+            object="chat.completion.chunk",
             created=int(time.time()),
             model=self.model,
-            choices=[OpenAIChoice(delta=delta, finish_reason=finish_reason)],
+            choices=[
+                Choice(
+                    index=0,
+                    delta=ChoiceDelta(role=role, content=content, tool_calls=tool_calls),
+                    finish_reason=finish_reason,
+                )
+            ],
         )
+        # Unset optional fields stay off the wire, so the chunk keeps its pre-openai-types shape.
+        return format_sse(chunk.model_dump(exclude_unset=True))
 
     async def sse(
         self,
@@ -100,8 +104,7 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
         state.tool_calls_buffer = []
         state.current_tool_call = None
 
-        start_chunk = state._create_chunk(OpenAIDelta(role="assistant"))
-        yield format_sse(start_chunk.model_dump())
+        yield state._chunk_frame(role="assistant")
 
         events = adapter.stream(messages)
 
@@ -113,22 +116,14 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
 
                     case "text_chunk":
                         text_event = cast("TextChunkEvent", event)
-                        chunk = state._create_chunk(OpenAIDelta(content=text_event.content))
-                        yield format_sse(chunk.model_dump())
+                        yield state._chunk_frame(content=text_event.content)
 
                     case "reasoning_chunk":
                         pass
 
                     case "tool_call_start":
                         tool_start = cast("ToolCallStartEvent", event)
-                        state.current_tool_call = {
-                            "id": tool_start.tool_call_id,
-                            "type": "function",
-                            "function": {
-                                "name": tool_start.tool_name,
-                                "arguments": "",
-                            },
-                        }
+                        state.current_tool_call = tool_start
 
                     case "tool_input_complete":
                         tool_input = cast("ToolInputCompleteEvent", event)
@@ -138,13 +133,22 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
                             else str(tool_input.tool_input)
                         )
                         if state.current_tool_call:
-                            state.current_tool_call["function"]["arguments"] = args
-                            state.tool_calls_buffer.append(state.current_tool_call)
+                            state.tool_calls_buffer.append(
+                                ChoiceDeltaToolCall(
+                                    index=len(state.tool_calls_buffer),
+                                    id=state.current_tool_call.tool_call_id,
+                                    type="function",
+                                    function=ChoiceDeltaToolCallFunction(
+                                        name=state.current_tool_call.tool_name,
+                                        arguments=args,
+                                    ),
+                                )
+                            )
                             state.current_tool_call = None
                         else:
                             for call in state.tool_calls_buffer:
-                                if call["id"] == tool_input.tool_call_id:
-                                    call["function"]["arguments"] = args
+                                if call.id == tool_input.tool_call_id and call.function:
+                                    call.function.arguments = args
 
                     case "tool_output":
                         pass
@@ -154,17 +158,10 @@ class OpenAIProtocolHandler(BaseProtocolHandler):
 
                     case "message_end":
                         end_event = cast("MessageEndEvent", event)
-                        delta = OpenAIDelta()
-
-                        if state.tool_calls_buffer:
-                            delta.tool_calls = state.tool_calls_buffer
-
-                        final_chunk = state._create_chunk(
-                            delta=delta,
-                            # Events use "content-filter" (Vercel). OpenAI uses "content_filter".
-                            finish_reason=(end_event.finish_reason or "stop").replace("-", "_"),
+                        yield state._chunk_frame(
+                            tool_calls=state.tool_calls_buffer or None,
+                            finish_reason=to_openai_finish_reason(end_event.finish_reason),
                         )
-                        yield format_sse(final_chunk.model_dump())
 
                     case "error":
                         error_event = cast("ErrorEvent", event)
