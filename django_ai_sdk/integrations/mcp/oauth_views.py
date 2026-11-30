@@ -41,7 +41,7 @@ async def _get_oauth_integration(server_name: str) -> DynamicMCPIntegration | No
 
 async def _validate_callback_params(
     request: HttpRequest, server_name: str
-) -> tuple[str, str, str | None, DynamicMCPIntegration]:
+) -> tuple[str, str, str | None, str | None, DynamicMCPIntegration]:
     if error := request.GET.get("error"):
         desc = request.GET.get("error_description", "")
         logger.error("OAuth error for %r: %s — %s", server_name, error, desc)
@@ -61,12 +61,13 @@ async def _validate_callback_params(
         raise OAuthCallbackError("Missing code verifier")
 
     token_endpoint = flow.get("token_endpoint")
+    resource = flow.get("resource")
 
     integration = await _get_oauth_integration(server_name)
     if integration is None:
         raise OAuthCallbackError("Server not found or not OAuth type", http_status=404)
 
-    return code, verifier, token_endpoint, integration
+    return code, verifier, token_endpoint, resource, integration
 
 
 async def _resolve_token_endpoint(
@@ -93,7 +94,7 @@ async def oauth_callback(
         return JsonResponse({"error": "Not authenticated"}, status=HTTPStatus.UNAUTHORIZED)
 
     try:
-        code, verifier, raw_endpoint, integration = await _validate_callback_params(
+        code, verifier, raw_endpoint, resource, integration = await _validate_callback_params(
             request, server_name
         )
         config = integration.config
@@ -118,6 +119,7 @@ async def oauth_callback(
                 verifier=verifier,
                 client_id=client_id,
                 client_secret=client_secret,
+                resource=resource,
             )
             await mcp_service.store_token(
                 user=user, server_name=server_name, token_response=token_response

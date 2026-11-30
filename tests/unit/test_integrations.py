@@ -52,6 +52,16 @@ def _mock_transport(
     return _http.MockTransport(handler)
 
 
+def _recording_transport(
+    token_response: dict, bodies: list[dict[str, list[str]]]
+) -> _http.MockTransport:
+    def handler(request: _http.Request) -> _http.Response:
+        bodies.append(parse_qs(request.content.decode()))
+        return _http.Response(200, json=token_response)
+
+    return _http.MockTransport(handler)
+
+
 def _patch_oauth_transport(monkeypatch, transport: _http.MockTransport) -> None:
     from django_ai_sdk.integrations.mcp import loader as loader_module
 
@@ -1163,6 +1173,59 @@ class TestOAuthTokenRefresh:
         assert result is not None
         assert discovered_urls == ["https://meta.example.com/mcp"]
 
+    async def test_refresh_sends_the_server_url_as_resource_for_configured_endpoints(
+        self, monkeypatch
+    ):
+        from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate()
+        token_obj = await self._make_token(user)
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch,
+            _recording_transport({"access_token": "new-access", "expires_in": 3600}, bodies),
+        )
+
+        config = OAuthMCPIntegrationConfig(
+            url="https://MCP.example.com/mcp",
+            client_id="client-1",
+            authorization_endpoint="https://idp.example.com/authorize",
+            token_endpoint="https://idp.example.com/token",
+        )
+        assert await refresh_oauth_token(token_obj, config) is not None
+
+        assert bodies[0]["grant_type"] == ["refresh_token"]
+        assert bodies[0]["resource"] == ["https://mcp.example.com/mcp"]
+
+    async def test_refresh_sends_the_discovered_resource(self, monkeypatch):
+        import django_ai_sdk.integrations.mcp.discovery as discovery_module
+        from django_ai_sdk.integrations.mcp import services as services_module
+        from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate()
+        token_obj = await self._make_token(user)
+
+        async def fake_discover(*args, **kwargs):
+            return discovery_module.OAuthDiscovery(
+                authorization_endpoint="https://auth.example.com/authorize",
+                token_endpoint="https://auth.example.com/token",
+                resource="https://mcp.example.com/",
+            )
+
+        monkeypatch.setattr(services_module, "discover", fake_discover)
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch,
+            _recording_transport({"access_token": "new-access", "expires_in": 3600}, bodies),
+        )
+
+        config = OAuthMCPIntegrationConfig(url="https://mcp.example.com/mcp", client_id="c")
+        assert await refresh_oauth_token(token_obj, config) is not None
+
+        assert bodies[0]["resource"] == ["https://mcp.example.com/"]
+
 @pytest.mark.django_db
 class TestExchangeToken:
     async def test_exchange_returns_token_dict(self, monkeypatch):
@@ -1224,6 +1287,30 @@ class TestExchangeToken:
             )
 
 
+    async def test_exchange_sends_the_resource_only_when_given(self, monkeypatch):
+        from django_ai_sdk.integrations.mcp.services import exchange_token
+
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch, _recording_transport({"access_token": "new-access"}, bodies)
+        )
+        exchange_args = {
+            "code": "auth-code",
+            "redirect_uri": "https://app.example.com/callback",
+            "verifier": "verifier-value",
+            "client_id": "client-1",
+        }
+
+        await exchange_token(
+            "https://auth.example.com/token",
+            resource="https://mcp.example.com/mcp",
+            **exchange_args,
+        )
+        await exchange_token("https://auth.example.com/token", **exchange_args)
+
+        assert bodies[0]["resource"] == ["https://mcp.example.com/mcp"]
+        assert "resource" not in bodies[1]
+
 @pytest.mark.django_db
 class TestOAuthRedirectFlow:
     @staticmethod
@@ -1280,6 +1367,81 @@ class TestOAuthRedirectFlow:
         assert result["redirect_url"].startswith("https://auth.example.com/authorize?")
         state = parse_qs(urlparse(result["redirect_url"]).query)["state"][0]
         assert request.session[loader_module._K_FLOW.format("notion", state)]["verifier"]
+
+    async def test_connect_builds_a_pkce_authorize_url_bound_to_the_server(self):
+        import base64
+        import hashlib
+
+        from django_ai_sdk.integrations.mcp import loader as loader_module
+        from django_ai_sdk.integrations.services import IntegrationService
+        from tests.factories.db import UserFactory
+
+        register(
+            DynamicMCPIntegration(
+                "notion",
+                OAuthMCPIntegrationConfig(
+                    url="https://mcp.example.com/mcp",
+                    client_id="client-1",
+                    scope="read write",
+                    authorization_endpoint="https://idp.example.com/authorize?tenant=t1",
+                    token_endpoint="https://idp.example.com/token",
+                ),
+            )
+        )
+        user = await UserFactory.acreate()
+        request = self._request(user)
+        redirect_uri = "https://app.example.com/api/integrations/oauth/notion/callback/"
+
+        result = await IntegrationService.connect(
+            "notion", user, request=request, redirect_uri=redirect_uri
+        )
+
+        url = urlparse(result["redirect_url"])
+        assert f"{url.scheme}://{url.netloc}{url.path}" == "https://idp.example.com/authorize"
+        params = {key: values[0] for key, values in parse_qs(url.query).items()}
+        flow = request.session[loader_module._K_FLOW.format("notion", params["state"])]
+        digest = hashlib.sha256(flow["verifier"].encode()).digest()
+        assert params == {
+            "tenant": "t1",
+            "response_type": "code",
+            "client_id": "client-1",
+            "redirect_uri": redirect_uri,
+            "scope": "read write",
+            "state": params["state"],
+            "resource": "https://mcp.example.com/mcp",
+            "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+            "code_challenge_method": "S256",
+        }
+        assert flow["resource"] == "https://mcp.example.com/mcp"
+
+    async def test_callback_sends_the_resource_from_the_connect_flow(self, monkeypatch):
+        from django_ai_sdk.integrations.mcp import loader as loader_module
+        from django_ai_sdk.integrations.mcp import oauth_views
+        from tests.factories.db import UserFactory
+
+        register(self._oauth_integration())
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch, _recording_transport({"access_token": "fresh-access"}, bodies)
+        )
+
+        user = await UserFactory.acreate()
+        request = self._request(
+            user,
+            path="/api/integrations/oauth/notion/callback/",
+            code="auth-code",
+            state="the-state",
+        )
+        request.session[loader_module._K_FLOW.format("notion", "the-state")] = {
+            "verifier": "the-verifier",
+            "token_endpoint": "https://auth.example.com/token",
+            "resource": "https://mcp.example.com/mcp",
+        }
+
+        response = await oauth_views.oauth_callback(request, "notion")
+
+        assert response.status_code == 302
+        assert bodies[0]["resource"] == ["https://mcp.example.com/mcp"]
 
     async def test_connect_rejects_an_unknown_server(self):
         from django_ai_sdk.integrations.services import IntegrationService
@@ -1404,7 +1566,7 @@ class TestOAuthRedirectFlow:
         with patch.object(
             oauth_views, "_get_oauth_integration", AsyncMock(return_value=MagicMock())
         ):
-            _code, verifier, _endpoint, _ = await oauth_views._validate_callback_params(
+            _code, verifier, _endpoint, _resource, _ = await oauth_views._validate_callback_params(
                 request, "notion"
             )
 
