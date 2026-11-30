@@ -188,11 +188,12 @@ class DynamicMCPIntegration(Integration):
         client_id, _secret = await mcp_service.get_or_register_client(
             self.name, redirect_uri, discovery
         )
-        verifier, challenge, state = mcp_service.build_pkce_params()
+        verifier, state = mcp_service.build_pkce_params()
 
         request.session[_K_FLOW.format(self.name, state)] = {
             "verifier": verifier,
             "token_endpoint": discovery.token_endpoint,
+            "resource": discovery.resource,
         }
         await sync_to_async(request.session.save)()
 
@@ -201,7 +202,7 @@ class DynamicMCPIntegration(Integration):
             client_id=client_id,
             redirect_uri=redirect_uri,
             state=state,
-            challenge=challenge,
+            verifier=verifier,
             scope=self.config.scope,
         )
         return {"redirect_url": auth_url}
@@ -426,10 +427,10 @@ async def refresh_oauth_token(
 
     from authlib.integrations.base_client.errors import OAuthError
 
-    from django_ai_sdk.integrations.mcp.discovery import discover
+    from django_ai_sdk.integrations.mcp.services import discover_oauth_endpoints
 
     try:
-        discovery = await discover(config.url)
+        discovery = await discover_oauth_endpoints(config)
     except Exception as e:
         logger.error(
             "Cannot discover token endpoint for refresh of %r: %s", token_obj.server_name, e
@@ -460,7 +461,9 @@ async def refresh_oauth_token(
     client = build_oauth_client(client_id, client_secret, update_token=_persist)
     try:
         async with client:
-            await client.refresh_token(discovery.token_endpoint, refresh_token=refresh_token)
+            await client.refresh_token(
+                discovery.token_endpoint, refresh_token=refresh_token, resource=discovery.resource
+            )
     except (*HTTP_ERRORS, OAuthError) as e:
         current = await MCPOAuthToken.objects.filter(pk=token_obj.pk).afirst()
         if (

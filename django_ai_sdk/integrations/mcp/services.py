@@ -3,15 +3,16 @@ from __future__ import annotations
 import logging
 import secrets
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
 
 import httpx
 from asgiref.sync import async_to_sync
 from authlib.integrations.base_client.errors import OAuthError
+from authlib.oauth2.client import OAuth2Client
 from mcp.client.auth import OAuthRegistrationError
 from mcp.client.auth.oauth2 import PKCEParameters
 from mcp.client.auth.utils import handle_registration_response
 from mcp.shared.auth import OAuthClientMetadata
+from mcp.shared.auth_utils import resource_url_from_server_url
 from pydantic import AnyUrl
 
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
@@ -20,7 +21,10 @@ from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from django_ai_sdk.integrations.mcp.schemas import MCPIntegrationConfig
+    from django_ai_sdk.integrations.mcp.schemas import (
+        MCPIntegrationConfig,
+        OAuthMCPIntegrationConfig,
+    )
     from django_ai_sdk.types import UserType
 
 logger = logging.getLogger(__name__)
@@ -34,9 +38,8 @@ async def _mcp_config(server_name: str) -> MCPIntegrationConfig | None:
     return integration.config if isinstance(integration, DynamicMCPIntegration) else None
 
 
-def build_pkce_params() -> tuple[str, str, str]:
-    pkce = PKCEParameters.generate()
-    return pkce.code_verifier, pkce.code_challenge, secrets.token_urlsafe(32)
+def build_pkce_params() -> tuple[str, str]:
+    return PKCEParameters.generate().code_verifier, secrets.token_urlsafe(32)
 
 
 def build_auth_url(
@@ -44,21 +47,19 @@ def build_auth_url(
     client_id: str,
     redirect_uri: str,
     state: str,
-    challenge: str,
+    verifier: str,
     scope: str = "",
 ) -> str:
-    auth_params = {
-        "response_type": "code",
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "state": state,
-        "code_challenge": challenge,
-        "code_challenge_method": "S256",
-    }
-    if scope:
-        auth_params["scope"] = scope
-
-    return discovery.authorization_endpoint + "?" + urlencode(auth_params)
+    client = OAuth2Client(None, client_id=client_id, code_challenge_method="S256")
+    auth_url, _state = client.create_authorization_url(
+        discovery.authorization_endpoint,
+        state=state,
+        code_verifier=verifier,
+        redirect_uri=redirect_uri,
+        scope=scope,
+        resource=discovery.resource,
+    )
+    return auth_url
 
 
 async def get_or_register_client(
@@ -129,6 +130,7 @@ async def exchange_token(
     verifier: str,
     client_id: str,
     client_secret: str = "",
+    resource: str | None = None,
 ) -> dict:
     from django_ai_sdk.integrations.mcp.loader import build_oauth_client
 
@@ -141,6 +143,7 @@ async def exchange_token(
                 code=code,
                 redirect_uri=redirect_uri,
                 code_verifier=verifier,
+                resource=resource,
             )
     except (OAuthError, ValueError) as e:
         raise ValueError(str(e)) from e
@@ -186,14 +189,18 @@ async def get_oauth_discovery(server_name: str) -> OAuthDiscovery:
     server = await _mcp_config(server_name)
     if not server or server.type != "oauth":
         raise NotFound(f"Server {server_name!r} not found or not OAuth type")
+    return await discover_oauth_endpoints(server)
 
-    if server.authorization_endpoint and server.token_endpoint:
+
+async def discover_oauth_endpoints(config: OAuthMCPIntegrationConfig) -> OAuthDiscovery:
+    if config.authorization_endpoint and config.token_endpoint:
         return OAuthDiscovery(
-            authorization_endpoint=server.authorization_endpoint,
-            token_endpoint=server.token_endpoint,
+            authorization_endpoint=config.authorization_endpoint,
+            token_endpoint=config.token_endpoint,
+            resource=resource_url_from_server_url(config.url),
         )
 
-    return await discover(server.oauth_discovery_url or server.url)
+    return await discover(config.oauth_discovery_url or config.url)
 
 
 refresh_access_token_sync = async_to_sync(refresh_access_token)
