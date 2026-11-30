@@ -556,20 +556,22 @@ class MultiQueryQdrantHybridRetriever(MultiQueryDeduplicationMixin):
             await asyncio.to_thread(self.warm_up)
         if self._sparse_embedder is None or self._dense_embedder is None:
             raise ValueError("Embedders not initialized after warm_up()")
-        results: list[dict[str, list[HaystackDocument]]] = []
-        for q in queries:
-            sparse_result = await asyncio.to_thread(self._sparse_embedder.run, text=q)
-            dense_result = await asyncio.to_thread(self._dense_embedder.run, text=q)
+        sparse_embedder, dense_embedder = self._sparse_embedder, self._dense_embedder
+
+        async def search(q: str) -> dict[str, list[HaystackDocument]]:
+            sparse_result = await asyncio.to_thread(sparse_embedder.run, text=q)
+            dense_result = await asyncio.to_thread(dense_embedder.run, text=q)
             retriever = QdrantHybridRetriever(
                 document_store=self.document_store,
                 score_threshold=self.min_score,
             )
-            result = await asyncio.to_thread(
+            return await asyncio.to_thread(
                 retriever.run,
                 query_sparse_embedding=sparse_result["sparse_embedding"],
                 query_embedding=dense_result["embedding"],
                 top_k=k * CANDIDATES_PER_QUERY,
             )
-            results.append(result)
+
+        results = await asyncio.gather(*(search(q) for q in queries))
         docs = self.fuse_and_rank(results, queries, k, self.min_score, query=query)
         return {"documents": docs}

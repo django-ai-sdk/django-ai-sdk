@@ -497,3 +497,47 @@ class TestQdrantMissingEmbeddings:
                 self._embed_missing(new, [1.0, 0.0, 0.0, 0.0])
         finally:
             new.close()
+
+
+class TestMultiQueryQdrantHybridRetrieverRunAsync:
+    @pytest.mark.asyncio
+    async def test_expanded_queries_run_concurrently_and_keep_the_fused_order(self):
+        from haystack.dataclasses import Document
+
+        hits = {
+            "q1": ["a", "b"],
+            "q2": ["c", "b"],
+            "q3": ["b", "d"],
+        }
+        all_started = threading.Barrier(len(hits), timeout=5)
+
+        def ranked(query):
+            return {
+                "documents": [
+                    Document(id=doc_id, content=doc_id, score=1 / (rank + 1))
+                    for rank, doc_id in enumerate(hits[query])
+                ]
+            }
+
+        class FakeHybridRetriever:
+            def __init__(self, **kwargs):
+                pass
+
+            def run(self, query_sparse_embedding, query_embedding, top_k):
+                all_started.wait()
+                return ranked(query_embedding)
+
+        retriever = MultiQueryQdrantHybridRetriever(document_store=None)
+        retriever._sparse_embedder = MagicMock()
+        retriever._sparse_embedder.run.side_effect = lambda text: {"sparse_embedding": text}
+        retriever._dense_embedder = MagicMock()
+        retriever._dense_embedder.run.side_effect = lambda text: {"embedding": text}
+        queries = list(hits)
+
+        with patch("django_ai_sdk.rags.qdrant_hybrid.QdrantHybridRetriever", FakeHybridRetriever):
+            result = await retriever.run_async(queries=queries)
+
+        expected = MultiQueryQdrantHybridRetriever.fuse_and_rank(
+            [ranked(q) for q in queries], queries, top_k=3
+        )
+        assert [d.id for d in result["documents"]] == [d.id for d in expected]

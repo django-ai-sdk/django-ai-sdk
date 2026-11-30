@@ -153,9 +153,9 @@ class BaseMultiQueryRetriever(MultiQueryDeduplicationMixin):
         self, queries: list[str], top_k: int | None = None, query: str | None = None
     ) -> dict[str, list[HaystackDocument]]:
         k = top_k if top_k is not None else self.top_k
-        results: list[dict[str, list[HaystackDocument]]] = []
-        for q in queries:
-            results.append(await asyncio.to_thread(self.retrieve, q, k * CANDIDATES_PER_QUERY))
+        results = await asyncio.gather(
+            *(asyncio.to_thread(self.retrieve, q, k * CANDIDATES_PER_QUERY) for q in queries)
+        )
         docs = self.fuse_and_rank(results, queries, k, self.min_score, query=query)
         return {"documents": docs}
 
