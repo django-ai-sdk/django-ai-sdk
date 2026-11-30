@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
-import httpx
+import httpx2
 import pytest
 from django_ai_sdk.integrations.api.base import APIIntegration
 from django_ai_sdk.integrations.base import (
@@ -37,32 +37,26 @@ def _clean_registry():
     reset_registry()
 
 
-try:  # the library Authlib's httpx client runs on
-    import httpx2 as _http
-except ImportError:
-    _http = httpx
-
-
 def _mock_transport(
     token_response: dict, status_code: int = 200
-) -> _http.MockTransport:
-    def handler(request: _http.Request) -> _http.Response:
-        return _http.Response(status_code, json=token_response)
+) -> httpx2.MockTransport:
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(status_code, json=token_response)
 
-    return _http.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
 def _recording_transport(
     token_response: dict, bodies: list[dict[str, list[str]]]
-) -> _http.MockTransport:
-    def handler(request: _http.Request) -> _http.Response:
+) -> httpx2.MockTransport:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         bodies.append(parse_qs(request.content.decode()))
-        return _http.Response(200, json=token_response)
+        return httpx2.Response(200, json=token_response)
 
-    return _http.MockTransport(handler)
+    return httpx2.MockTransport(handler)
 
 
-def _patch_oauth_transport(monkeypatch, transport: _http.MockTransport) -> None:
+def _patch_oauth_transport(monkeypatch, transport: httpx2.MockTransport) -> None:
     from django_ai_sdk.integrations.mcp import loader as loader_module
 
     original = loader_module.build_oauth_client
@@ -1036,7 +1030,7 @@ class TestOAuthTokenRefresh:
             )
 
         _patch_discovery(monkeypatch)
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         config = OAuthMCPIntegrationConfig(url="https://mcp.example.com", client_id="c")
         assert await refresh_oauth_token(token_obj, config) is None
@@ -1123,11 +1117,11 @@ class TestOAuthTokenRefresh:
 
         def handler(request):
             token_urls.append(str(request.url))
-            return _http.Response(
+            return httpx2.Response(
                 200, json={"access_token": "new-access", "expires_in": 3600}
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(handler))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(handler))
 
         config = OAuthMCPIntegrationConfig(
             url="https://mcp.example.com",
@@ -1585,7 +1579,7 @@ class TestOAuthRedirectFlow:
                 "must not reach the token endpoint on a state mismatch"
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         user = await UserFactory.acreate()
         request = self._request(
@@ -1616,7 +1610,7 @@ class TestOAuthRedirectFlow:
                 "must not reach the token endpoint after a provider error"
             )
 
-        _patch_oauth_transport(monkeypatch, _http.MockTransport(explodes))
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
         user = await UserFactory.acreate()
         request = self._request(
@@ -1660,6 +1654,109 @@ class TestOAuthRedirectFlow:
 
         assert response.status_code == 302
         assert response["Location"].startswith("/?connected=notion")
+
+
+def _patch_mcp_auth_transport(monkeypatch, handler) -> None:
+    import functools
+
+    import httpx2
+
+    monkeypatch.setattr(
+        httpx2,
+        "AsyncClient",
+        functools.partial(httpx2.AsyncClient, transport=httpx2.MockTransport(handler)),
+    )
+
+
+class TestOAuthDiscoveryOverMcpHelpers:
+    async def test_discover_reads_resource_and_auth_server_metadata(self, monkeypatch):
+        import httpx2
+        from django_ai_sdk.integrations.mcp import discovery as discovery_module
+
+        prm_url = "https://mcp.example.com/.well-known/oauth-protected-resource/mcp"
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            url = str(request.url)
+            if request.method == "POST":
+                return httpx2.Response(
+                    401, headers={"WWW-Authenticate": f'Bearer resource_metadata="{prm_url}"'}
+                )
+            if url == prm_url:
+                return httpx2.Response(
+                    200,
+                    json={
+                        "resource": "https://mcp.example.com/mcp",
+                        "authorization_servers": ["https://auth.example.com"],
+                    },
+                )
+            if url == "https://auth.example.com/.well-known/oauth-authorization-server":
+                return httpx2.Response(
+                    200,
+                    json={
+                        "issuer": "https://auth.example.com",
+                        "authorization_endpoint": "https://auth.example.com/authorize",
+                        "token_endpoint": "https://auth.example.com/token",
+                        "registration_endpoint": "https://auth.example.com/register",
+                    },
+                )
+            return httpx2.Response(404)
+
+        async def always_safe(url: str) -> bool:
+            return True
+
+        monkeypatch.setattr(discovery_module, "_is_safe_url", always_safe)
+        _patch_mcp_auth_transport(monkeypatch, handler)
+
+        discovery = await discovery_module.discover(
+            "https://mcp.example.com/mcp", use_cache=False
+        )
+
+        assert discovery == discovery_module.OAuthDiscovery(
+            authorization_endpoint="https://auth.example.com/authorize",
+            token_endpoint="https://auth.example.com/token",
+            resource="https://mcp.example.com/mcp",
+            registration_endpoint="https://auth.example.com/register",
+        )
+
+
+@pytest.mark.django_db
+class TestDynamicClientRegistration:
+    async def test_registers_a_web_client_and_stores_its_credentials(self, monkeypatch):
+        import json
+
+        import httpx2
+        from django_ai_sdk.integrations.mcp.discovery import OAuthDiscovery
+        from django_ai_sdk.integrations.mcp.services import get_or_register_client
+
+        register(
+            DynamicMCPIntegration(
+                "notion", OAuthMCPIntegrationConfig(url="https://mcp.example.com/mcp")
+            )
+        )
+        registration_bodies = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            registration_bodies.append(json.loads(request.content))
+            return httpx2.Response(
+                201, json={"client_id": "dyn-id", "client_secret": "dyn-secret"}
+            )
+
+        _patch_mcp_auth_transport(monkeypatch, handler)
+        redirect_uri = "https://app.example.com/api/integrations/oauth/notion/callback/"
+
+        credentials = await get_or_register_client(
+            "notion",
+            redirect_uri,
+            OAuthDiscovery(
+                authorization_endpoint="https://auth.example.com/authorize",
+                token_endpoint="https://auth.example.com/token",
+                registration_endpoint="https://auth.example.com/register",
+            ),
+        )
+
+        assert credentials == ("dyn-id", "dyn-secret")
+        assert registration_bodies[0]["application_type"] == "web"
+        assert registration_bodies[0]["redirect_uris"] == [redirect_uri]
 
 
 class TestNoStartUrl:

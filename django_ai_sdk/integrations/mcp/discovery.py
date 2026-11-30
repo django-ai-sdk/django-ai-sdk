@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 from mcp.client.auth.utils import (
     build_oauth_authorization_server_metadata_discovery_urls,
     build_protected_resource_metadata_discovery_urls,
@@ -94,7 +94,7 @@ async def discover(
         raise ValueError(f"Unsafe MCP URL: {mcp_url}")
 
     logger.info("Discovering OAuth for MCP server: %s", mcp_url)
-    async with httpx.AsyncClient(timeout=_discovery_timeout(), follow_redirects=False) as client:
+    async with httpx2.AsyncClient(timeout=_discovery_timeout(), follow_redirects=False) as client:
         prm = await _fetch_protected_resource_metadata(client, mcp_url)
 
         resource = str(prm.resource)
@@ -123,13 +123,13 @@ async def discover(
     return result
 
 
-async def _probe_www_auth(client: httpx.AsyncClient, mcp_url: str) -> str | None:
+async def _probe_www_auth(client: httpx2.AsyncClient, mcp_url: str) -> str | None:
     try:
         response = await client.post(
             mcp_url,
             json={"jsonrpc": "2.0", "method": "initialize", "params": {}, "id": 1},
         )
-    except httpx.HTTPError as e:
+    except httpx2.HTTPError as e:
         logger.debug("Probe for resource metadata failed: %s", e)
         return None
     url = extract_resource_metadata_from_www_auth(response)
@@ -139,7 +139,7 @@ async def _probe_www_auth(client: httpx.AsyncClient, mcp_url: str) -> str | None
 
 
 async def _fetch_protected_resource_metadata(
-    client: httpx.AsyncClient, mcp_url: str
+    client: httpx2.AsyncClient, mcp_url: str
 ) -> ProtectedResourceMetadata:
     www_auth_url = await _probe_www_auth(client, mcp_url)
     for url in build_protected_resource_metadata_discovery_urls(www_auth_url, mcp_url):
@@ -147,7 +147,7 @@ async def _fetch_protected_resource_metadata(
             continue
         try:
             response = await client.get(url)
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             logger.debug("Protected-resource metadata fetch failed for %s: %s", url, e)
             continue
         prm = await handle_protected_resource_response(response)
@@ -157,7 +157,7 @@ async def _fetch_protected_resource_metadata(
 
 
 async def _fetch_authorization_server_metadata(
-    client: httpx.AsyncClient, auth_servers: list[str], mcp_url: str
+    client: httpx2.AsyncClient, auth_servers: list[str], mcp_url: str
 ) -> OAuthMetadata:
     failed_issuers: list[str] = []
     for server_url in auth_servers:
@@ -166,7 +166,7 @@ async def _fetch_authorization_server_metadata(
                 continue
             try:
                 response = await client.get(url)
-            except httpx.HTTPError as e:
+            except httpx2.HTTPError as e:
                 logger.debug("Auth-server metadata fetch failed for %s: %s", url, e)
                 continue
             keep_trying, asm = await handle_auth_metadata_response(response)

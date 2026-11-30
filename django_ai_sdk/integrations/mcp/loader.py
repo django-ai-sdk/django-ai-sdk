@@ -5,9 +5,9 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-import httpx
 from pydantic import SecretStr, ValidationError
 
+from django_ai_sdk.http_errors import HTTP_ERRORS
 from django_ai_sdk.integrations.base import (
     Integration,
     IntegrationNotConnectable,
@@ -31,14 +31,6 @@ if TYPE_CHECKING:
     from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
 
 logger = logging.getLogger(__name__)
-
-# Authlib uses httpx2 when installed, else httpx, so catch both.
-try:
-    import httpx2
-
-    HTTP_ERRORS: tuple[type[Exception], ...] = (httpx.HTTPError, httpx2.HTTPError)
-except ImportError:
-    HTTP_ERRORS = (httpx.HTTPError,)
 
 AUTH_KINDS = frozenset({"static", "token", "oauth"})
 

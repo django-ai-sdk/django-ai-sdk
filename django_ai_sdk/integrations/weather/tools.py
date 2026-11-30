@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import httpx
+import httpx2
 from haystack.tools import tool
 
 _GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -10,7 +10,7 @@ _HEALTH_CHECK_COORDS = {"latitude": 52.37, "longitude": 4.9, "current_weather": 
 
 
 def fetch_current_weather(location: str) -> dict:
-    with httpx.Client(timeout=5) as client:
+    with httpx2.Client(timeout=5) as client:
         geo = client.get(_GEOCODE_URL, params={"name": location, "count": 1}).json()
         results = geo.get("results") or []
         if not results:
@@ -37,7 +37,7 @@ def fetch_current_weather(location: str) -> dict:
 
 
 async def check_weather_api() -> None:
-    async with httpx.AsyncClient(timeout=5) as client:
+    async with httpx2.AsyncClient(timeout=5) as client:
         response = await client.get(_WEATHER_URL, params=_HEALTH_CHECK_COORDS)
         response.raise_for_status()
 

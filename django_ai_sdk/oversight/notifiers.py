@@ -134,10 +134,10 @@ class WebhookNotifier(Notifier):
         return body, headers
 
     async def send(self, event: dict[str, Any]) -> None:
-        import httpx
+        import httpx2
 
         body, headers = self.build_request(event)
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx2.AsyncClient(timeout=self.timeout) as client:
             response = await client.post(self.url, content=body, headers=headers)
             response.raise_for_status()
 
