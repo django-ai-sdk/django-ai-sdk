@@ -20,19 +20,16 @@ if TYPE_CHECKING:
     from django_ai_sdk.files.pipeline import FilePipeline
 
 
-def compute_file_hash(file: bytes | io.IOBase | DjangoFile) -> str:
+def compute_file_hash(file: bytes | io.BufferedIOBase | DjangoFile) -> str:
     """SHA-256 hex digest of file content.
 
     Resets the IO pointer to 0 after reading so the caller can reuse it.
     """
-    hasher = hashlib.sha256()
     if isinstance(file, bytes):
-        hasher.update(file)
-    else:
-        for chunk in iter(lambda: file.read(65536), b""):
-            hasher.update(chunk)
-        file.seek(0)
-    return hasher.hexdigest()
+        return hashlib.sha256(file).hexdigest()
+    digest = hashlib.file_digest(file, "sha256")
+    file.seek(0)
+    return digest.hexdigest()
 
 
 @dataclass
