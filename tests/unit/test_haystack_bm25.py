@@ -143,6 +143,24 @@ class TestHaystackBM25RemoveDocuments:
         assert rag._cached_document_store.count_documents() == 1
 
 
+    @pytest.mark.asyncio
+    async def test_remaining_documents_are_still_found(self):
+        docs = [
+            RagDocument(id="1", content="apples grow on trees"),
+            RagDocument(id="2", content="bananas are yellow"),
+            RagDocument(id="3", content="cherries are red"),
+            RagDocument(id="4", content="apples and cherries make a pie"),
+        ]
+        rag = BM25QueryExpanderRAG(documents=docs)
+        await rag.warmup()
+
+        await rag.remove_documents(["1", "3"])
+
+        store = rag._cached_document_store
+        assert sorted(d.id for d in store.filter_documents()) == ["2", "4"]
+        assert [d.id for d in store.bm25_retrieval(query="apples", top_k=5)] == ["4"]
+        assert [d.id for d in store.bm25_retrieval(query="bananas", top_k=1)] == ["2"]
+
 class TestHaystackBM25RefreshDocuments:
     @pytest.mark.asyncio
     async def test_refresh_documents(self):
