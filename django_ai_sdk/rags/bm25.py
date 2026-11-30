@@ -61,13 +61,7 @@ class BM25QueryExpanderRAG(RAGBase):
             logger.warning("No document store available, cannot remove documents")
             return
 
-        existing = self._cached_document_store.filter_documents()
-        remaining = [d for d in existing if d.id not in document_ids]
-
-        self._cached_document_store.delete_documents(document_ids=[d.id for d in existing])
-        if remaining:
-            self._write_documents(remaining, self._cached_document_store)
-
+        self._cached_document_store.delete_documents(document_ids=document_ids)
         logger.info(f"Removed {len(document_ids)} documents from BM25 index")
 
     def _write_documents(
