@@ -40,7 +40,7 @@ response = await run.run(
 ```
 
 - Without `response_format`, returns the reply text as a `str`.
-- With `response_format`, passes the Pydantic model's JSON schema as the generation's `response_format` and returns a validated instance.
+- With `response_format`, passes the Pydantic model to the generator where it takes one, validates the reply through Haystack's `StructuredOutputHook` (up to two correction turns) and returns an instance. When the last reply still does not fit, it raises pydantic's `ValidationError`. See [Structured output](generators.md#structured-output).
 
 ```python
 from pydantic import BaseModel

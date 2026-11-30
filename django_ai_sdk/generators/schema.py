@@ -18,10 +18,9 @@ DEFAULT_SCHEMA_KWARG = "response_format"
 
 
 def schema_kwargs(generator: Any, schema: type[BaseModel]) -> dict[str, Any]:
+    """Empty for a generator without a run-time schema kwarg."""
     for cls in type(generator).__mro__:
         if cls.__name__ in SCHEMA_KWARGS:
             kwarg = SCHEMA_KWARGS[cls.__name__]
-            if kwarg is None:
-                raise ValueError(f"{cls.__name__} takes no structured-output kwarg at run time.")
-            return {kwarg: schema}
+            return {kwarg: schema} if kwarg else {}
     return {DEFAULT_SCHEMA_KWARG: schema}

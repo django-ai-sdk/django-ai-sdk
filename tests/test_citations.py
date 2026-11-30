@@ -16,7 +16,14 @@ from django_ai_sdk.adapters.citations import (
     grounding,
     source_key,
 )
-from django_ai_sdk.adapters.citations.grounding import Grounder, ground, locate, parse_pairs
+from django_ai_sdk.adapters.citations.grounding import (
+    CitationReply,
+    Grounder,
+    cite,
+    ground,
+    locate,
+    quoted_support,
+)
 from django_ai_sdk.common import StreamWriter
 from haystack.dataclasses import Document
 from haystack.tools import Tool
@@ -39,7 +46,7 @@ class CitationAgent:
 
     async def run(self, messages, system_prompt=None, response_format=None, request=None):
         self.calls.append(messages[0].content)
-        return self.reply
+        return response_format.model_validate_json(self.reply) if response_format else self.reply
 
 
 def citations(*pairs: tuple[str, list[tuple[int, str]]]) -> str:
@@ -121,23 +128,43 @@ class TestLocate:
         assert locate(ANSWER, "The invoice date is mandatory for purchase invoices") is None
 
 
-class TestParsePairs:
+class TestQuotedSupport:
     def test_support_passages_per_source(self):
-        reply = '{"citations": [{"quote": "a", "support": [{"source": 1, "text": "x y"}, {"source": "?"}]}]}'
-        assert parse_pairs(reply) == [("a", [(1, "x y")])]
-
-    def test_a_json_wrapper_is_handled_and_a_reply_without_passages_gives_nothing(self):
-        reply = '```json\n{"citations": [{"quote": "a", "support": [{"source": 1, "text": "x"}]}, {"quote": "b", "sources": [1]}]}\n```'
-        assert parse_pairs(reply) == [("a", [(1, "x")])]
-
-    def test_text_around_the_json_is_ignored(self):
-        reply = 'Sure: {"citations": [{"quote": "b", "support": [{"source": 2, "text": "y"}]}]}.'
-        assert parse_pairs(reply) == [("b", [(2, "y")])]
-
-    def test_unusable_replies_give_nothing(self):
-        assert (
-            parse_pairs("no json") == parse_pairs('{"citations": "x"}') == parse_pairs("[1]") == []
+        reply = CitationReply.model_validate_json(
+            '{"citations": [{"quote": " a ", "support": [{"source": 1, "text": "x y"}, {"source": 2}]}]}'
         )
+        assert quoted_support(reply) == [("a", [(1, "x y"), (2, "")])]
+
+    def test_a_quote_without_passages_or_text_gives_nothing(self):
+        reply = CitationReply.model_validate_json(
+            '{"citations": [{"quote": "a"}, {"quote": " ", "support": [{"source": 1}]}]}'
+        )
+        assert quoted_support(reply) == []
+
+    def test_no_reply_gives_nothing(self):
+        assert quoted_support(None) == []
+
+
+@pytest.mark.asyncio
+class TestCitationReplyThroughTheHook:
+    async def test_a_fenced_reply_is_read_and_a_broken_one_is_corrected(self):
+        from django_ai_sdk.adapters.base import Run
+        from haystack.components.generators.chat import MockChatGenerator
+        from haystack.dataclasses import ChatMessage as HaystackChatMessage
+
+        good = citations(("It is not required", [(1, "POSTAL ADDRESS 0..*")]))
+        generator = MockChatGenerator(
+            responses=[
+                HaystackChatMessage.from_assistant('Sure: {"citations": "x"}'),
+                HaystackChatMessage.from_assistant(f"```json\n{good}\n```"),
+            ]
+        )
+        registry = SourceRegistry()
+        registry.add([from_document(CHUNK)])
+
+        (citation,) = await cite(ANSWER, registry, Run(generator=generator))
+
+        assert citation.quote == "It is not required"
 
 
 @pytest.mark.asyncio
@@ -638,7 +665,7 @@ async def test_citing_is_not_a_turn_of_its_own():
 
     registry = SourceRegistry()
     registry.add([from_document(CHUNK)])
-    agent = MagicMock(spec=Agent, run=AsyncMock(return_value="[]"))
+    agent = MagicMock(spec=Agent, run=AsyncMock(return_value=None))
 
     await cite(ANSWER, registry, agent)
 

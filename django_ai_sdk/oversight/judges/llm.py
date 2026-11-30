@@ -182,12 +182,9 @@ class LLMJudge(Judge):
             return Answer(error=TOO_LONG)
         generator = self.get_generator()
         answer_model = lens.answer_model()
-        try:
-            kwargs = {**self.generation_kwargs, **schema_kwargs(generator, answer_model)}
-            structured = True
-        except ValueError:
-            kwargs = dict(self.generation_kwargs)
-            structured = False
+        native_schema = schema_kwargs(generator, answer_model)
+        kwargs = {**self.generation_kwargs, **native_schema}
+        structured = bool(native_schema)
         prompt = f"{render_turn(lens, context)}\n\nQuestion: {lens.answer.value_description(lens)}"
         if lens.guidance:
             prompt += f"\n\nHow to judge:\n{lens.guidance}"

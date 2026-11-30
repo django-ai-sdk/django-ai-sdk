@@ -112,6 +112,18 @@ class TestRun:
         result = await agent.run([ChatMessage(role="user", content="Who?")])
         assert result == Contact(email="[EMAIL]")
 
+    async def test_finish_masks_only_the_corrected_structured_answer(self):
+        from haystack.components.generators.chat import MockChatGenerator
+
+        generator = MockChatGenerator(responses=["Mail jan@example.com", '{"email": "jan@example.com"}'])
+
+        async def get_run_adapter(self, thread_id=None, user=None):
+            return Run(generator=generator)
+
+        agent, _ = agent_with("", response_format=Contact, get_run_adapter=get_run_adapter)
+        result = await agent.run([ChatMessage(role="user", content="Who?")])
+        assert result == Contact(email="[EMAIL]")
+
     async def test_the_channel_is_recorded(self):
         agent, _ = agent_with("Fine.")
         await agent.run([ChatMessage(role="user", content="Hi")], channel="api")

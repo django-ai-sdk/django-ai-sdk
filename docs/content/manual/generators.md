@@ -117,27 +117,26 @@ table is keyed by generator class name, so resolving one vendor imports none of 
 | `OpenAIResponsesChatGenerator`, `AzureOpenAIResponsesChatGenerator` | `text_format` in `generation_kwargs`, a Pydantic model | yes |
 | `OpenAIChatGenerator`, `AzureOpenAIChatGenerator` | `response_format` in `generation_kwargs`, a Pydantic model | yes |
 | `MistralChatGenerator`, `OpenRouterChatGenerator` | inherited from `OpenAIChatGenerator` | yes |
-| `OllamaChatGenerator` | `response_format` **at construction**, a JSON schema | no, see below |
-| `AnthropicChatGenerator`, `HuggingFaceAPIChatGenerator`, `TransformersChatGenerator` | no schema parameter | no |
+| `OllamaChatGenerator` | `response_format` **at construction**, a JSON schema | yes, checked by the hook |
+| `AnthropicChatGenerator`, `HuggingFaceAPIChatGenerator`, `TransformersChatGenerator` | no schema parameter | yes, checked by the hook |
 
-A generator in the last two rows raises `ValueError` instead of sending a keyword its
-client would reject:
+Every generator also gets Haystack's `StructuredOutputHook`. It reads the final reply as
+JSON (a markdown code fence around it is fine), validates it against the schema, and,
+when it does not fit, asks the model to correct it up to two times. When the last reply
+still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
+count toward `max_agent_steps`. Oversight's finish step checks only the last reply.
 
-```
-ValueError: OllamaChatGenerator takes no structured-output kwarg at run time.
-```
-
-Ollama wants the schema when the generator is built, as a JSON schema. Pass it as an
-init kwarg through `get_llm()` and call `run()` without `response_format`:
+A generator in the last two rows gets no schema keyword, because its client would reject
+one, so the hook alone does the work. Say in the prompt that you want JSON. Ollama can
+also take the schema when the generator is built, which constrains the reply:
 
 ```python
 generator = self.get_llm(response_format=Answer.model_json_schema())
-reply = await Run(generator=generator).run(messages)
-answer = Answer.model_validate_json(reply)
+answer = await Run(generator=generator).run(messages, response_format=Answer)
 ```
 
-For Anthropic and Hugging Face, ask for JSON in the prompt and validate the reply
-yourself. You can also route that one call through an OpenAI-compatible generator.
+Citations keep the schema out of the generation kwargs, because some OpenAI-compatible
+providers reject it, and rely on the hook alone.
 
 `Run` treats an unlisted generator class as OpenAI-compatible and passes it `response_format`.
 
@@ -263,4 +262,4 @@ def vertex_chat(**kwargs):
 | Helper | Purpose |
 | --- | --- |
 | `merge_generation_kwargs(base, extra)` | Shallow merge where `extra` wins. |
-| `schema_kwargs(generator, schema)` | The structured-output generation kwargs for that generator, from the `SCHEMA_KWARGS` table in `generators/schema.py`. `Run` calls it for you. |
+| `schema_kwargs(generator, schema)` | The structured-output generation kwargs for that generator, from the `SCHEMA_KWARGS` table in `generators/schema.py`, or `{}` when it takes none at run time. `Run` calls it for you. |
