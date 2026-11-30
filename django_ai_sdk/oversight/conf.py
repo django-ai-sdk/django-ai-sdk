@@ -14,6 +14,7 @@ APP_LABEL = "django_ai_sdk_oversight"
 STREAM_MODES = ("auto", "live")
 FAIL_MODES = ("closed", "open")
 RETENTION_KINDS = ("content", "metadata")
+SCHEDULED_JOBS = ("prune", "sweep")
 
 DEFAULTS: dict[str, Any] = {
     "ENABLED": True,
@@ -30,6 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "NOTIFIERS": [],
     "RUNTIME_CACHE_SECONDS": 10,
     "UNGUARDED_MODEL_CALLS": "refuse",
+    "SCHEDULE": {},
 }
 
 UNGUARDED_MODES = ("refuse", "warn", "allow")
@@ -99,6 +101,34 @@ def validate_retention(value: Any) -> dict[str, int]:
             f"retention must map 'content' and/or 'metadata' to whole days of at least 1, not {value!r}"
         )
     return dict(value)
+
+
+def is_cron(value: Any) -> bool:
+    if not isinstance(value, str) or len(value.split()) != 5:
+        return False
+    try:
+        from croniter import croniter
+    except ImportError:  # croniter comes with the dbos extra, which runs the schedule
+        return True
+    return bool(croniter.is_valid(value))
+
+
+def is_schedule(value: Any) -> bool:
+    return isinstance(value, dict) and all(
+        job in SCHEDULED_JOBS and is_cron(cron) for job, cron in value.items()
+    )
+
+
+def is_durable_installed() -> bool:
+    return apps.is_installed("django_ai_sdk.durable")
+
+
+def dbos_schedule() -> dict[str, str]:
+    """The cron of each job DBOS runs; empty without `django_ai_sdk.durable` or a valid
+    SCHEDULE (an invalid one is ai_sdk.oversight.E012).
+    """
+    schedule = setting("SCHEDULE")
+    return dict(schedule) if is_durable_installed() and is_schedule(schedule) else {}
 
 
 def deadline_ms(stage: str) -> float | None:

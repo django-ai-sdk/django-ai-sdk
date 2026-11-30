@@ -5,10 +5,8 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from django.core.management.base import BaseCommand, CommandError
-from django.utils import timezone
 
-from django_ai_sdk.oversight import tasks
-from django_ai_sdk.oversight.reflection import REFLECT_ATTEMPTS, claimable_q, mark_reflect_failed
+from django_ai_sdk.oversight.sweep import SWEEP_LIMIT, sweep
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
@@ -47,7 +45,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--limit",
             type=int,
-            default=500,
+            default=SWEEP_LIMIT,
             help="The most turns to take in one run (default 500).",
         )
         parser.add_argument(
@@ -55,34 +53,17 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        from django_ai_sdk.oversight.models import Turn
-
         limit, dry_run = options["limit"], options["dry_run"]
         if limit < 1:
             raise CommandError("--limit must be at least 1")
-        now = timezone.now()
-
-        stale = Turn.objects.filter(
-            status=Turn.Status.OPEN, created_at__lt=now - options["stale_after"]
+        swept = sweep(
+            stale_after=options["stale_after"],
+            reflect_after=options["reflect_after"],
+            limit=limit,
+            dry_run=dry_run,
         )
-        keys = list(stale.order_by("created_at").values_list("pk", flat=True)[:limit])
-        count = len(keys) if dry_run else stale.filter(pk__in=keys).update(status="interrupted")
-        self._report(count, "swept", dry_run=dry_run)
-
-        lost = Turn.objects.filter(claimable_q(now, pending_before=now - options["reflect_after"]))
-        keys = list(lost.order_by("created_at").values_list("pk", flat=True)[:limit])
-        if dry_run:
-            count = len(keys)
-        else:
-            mark_reflect_failed(
-                Turn.objects.filter(
-                    reflect_state=Turn.ReflectState.RUNNING,
-                    reflect_lease_until__lt=now,
-                    reflect_attempts__gte=REFLECT_ATTEMPTS,
-                )
-            )
-            count = sum(tasks.enqueue_reflect(key) for key in keys)
-        self._report(count, "queued", dry_run=dry_run)
+        self._report(swept.interrupted, "swept", dry_run=dry_run)
+        self._report(swept.requeued, "queued", dry_run=dry_run)
 
     def _report(self, count: int, done: str, *, dry_run: bool) -> None:
         self.stdout.write(

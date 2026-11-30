@@ -20,7 +20,7 @@ from django_ai_sdk.oversight import (
 )
 from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.checks import check_oversight, check_oversight_deploy
-from django_ai_sdk.oversight.conf import DEFAULTS
+from django_ai_sdk.oversight.conf import DEFAULTS, dbos_schedule
 from django_ai_sdk.oversight.notifiers import LogNotifier
 from django_ai_sdk.oversight.types import Stage, Subject
 from django_ai_sdk.permissions import AllowAll
@@ -107,6 +107,44 @@ class TestSettingsSchema:
             ' such as {"judge": {"kind": "llm", "model": "gpt-4.1"}};'
             " register a Judge instance or a function with register_judge."
         )
+
+    @pytest.mark.parametrize(
+        "schedule",
+        [{}, {"prune": "0 3 * * *"}, {"prune": "0 3 * * *", "sweep": "*/10 * * * *"}],
+    )
+    def test_a_schedule_maps_jobs_to_crons(self, schedule):
+        assert not keys(SCHEDULE=schedule)
+
+    @pytest.mark.parametrize(
+        "schedule",
+        [
+            "0 3 * * *",
+            {"forget": "0 3 * * *"},
+            {"prune": "daily"},
+            {"prune": "0 3 * *"},
+            {"prune": "0 3 * * * *"},
+            {"sweep": "99 * * * *"},
+            {"sweep": None},
+        ],
+    )
+    def test_a_schedule_of_another_shape_is_refused(self, schedule):
+        assert keys(SCHEDULE=schedule).startswith(
+            "AI_SDK_OVERSIGHT['SCHEDULE'] must be a dict of 5-field cron expressions by job"
+        )
+        with override_settings(AI_SDK_OVERSIGHT={"SCHEDULE": schedule}):
+            assert dbos_schedule() == {}
+
+    def test_a_schedule_without_the_durable_app_warns(self, monkeypatch):
+        from django_ai_sdk.oversight import checks
+
+        assert "ai_sdk.oversight.W020" not in check_ids(
+            AI_SDK_OVERSIGHT={"SCHEDULE": {"prune": "0 3 * * *"}}
+        )
+        monkeypatch.setattr(checks, "is_durable_installed", lambda: False)
+        assert "ai_sdk.oversight.W020" in check_ids(
+            AI_SDK_OVERSIGHT={"SCHEDULE": {"prune": "0 3 * * *"}}
+        )
+        assert "ai_sdk.oversight.W020" not in check_ids(AI_SDK_OVERSIGHT={})
 
     def test_every_setting_has_a_rule(self):
         from django_ai_sdk.oversight.checks import ACCEPTS

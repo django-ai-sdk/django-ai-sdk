@@ -69,6 +69,7 @@ Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error
 | `NOTIFIERS` | `[]` | Where notifying matches are sent, as dicts only: `{"class": ..., **kwargs}`. A class name without a dot is one of `django_ai_sdk.oversight.notifiers` (`"LogNotifier"`); otherwise it is a dotted path. One that cannot be built is logged and left out. |
 | `RUNTIME_CACHE_SECONDS` | `10` | How long each process caches [authored policies](../oversight/oversight-authoring.md); `0` reads them every turn. |
 | `UNGUARDED_MODEL_CALLS` | `"refuse"` | A model called through the SDK's generators where a turn is required (every workflow step) but outside one: `refuse` raises `UnguardedModelCall` before the call, `warn` logs it once per place, `allow` lets it be. A step calls its model through `Agent.run()` or `self.turn()`, which calls `open_turn`. |
+| `SCHEDULE` | `{}` | With the `django_ai_sdk.durable` app, DBOS runs `oversight_prune` and `oversight_sweep` on these 5-field crons (UTC), such as `{"prune": "0 3 * * *", "sweep": "*/10 * * * *"}`. Empty: nothing is scheduled, and you run the commands from your own scheduler ([Scheduling on DBOS](#scheduling-on-dbos)). |
 
 Outside the dict:
 
@@ -389,7 +390,7 @@ Deleting a thread calls `forget_turns` on its turns. Deleting a user forgets eac
 
 ## Retention
 
-`prune()`, run by `manage.py oversight_prune`, deletes what expired. Core stamps every row with `expires_at`, and nothing is deleted until the command runs. Schedule it daily with cron or your scheduler:
+`prune()`, run by `manage.py oversight_prune`, deletes what expired. Core stamps every row with `expires_at`, and nothing is deleted until the command runs. Schedule it daily with cron or your scheduler, or let DBOS run it ([Scheduling on DBOS](#scheduling-on-dbos)):
 
 ```bash
 python manage.py oversight_prune --batch-size 500
@@ -418,13 +419,25 @@ python manage.py check --deploy --database default
 
 ## Commands
 
-`oversight_sweep [--stale-after 30m] [--reflect-after 10m] [--limit 500] [--dry-run]` marks turns still `open` after `--stale-after` as `interrupted`, and queues `reflect_turn` again for turns `pending` longer than `--reflect-after` (their task was never queued) and turns `running` under a lease that ran out (their worker died), at most `--limit` of each, oldest first. A turn whose last attempt died is marked `failed`. Ages are a whole number with `s`, `m`, `h` or `d`. Schedule the command, and each run takes the next batch.
+`oversight_sweep [--stale-after 30m] [--reflect-after 10m] [--limit 500] [--dry-run]` marks turns still `open` after `--stale-after` as `interrupted`, and queues `reflect_turn` again for turns `pending` longer than `--reflect-after` (their task was never queued) and turns `running` under a lease that ran out (their worker died), at most `--limit` of each, oldest first. A turn whose last attempt died is marked `failed`. Ages are a whole number with `s`, `m`, `h` or `d`. Schedule the command, or let DBOS run it ([Scheduling on DBOS](#scheduling-on-dbos)), and each run takes the next batch. `django_ai_sdk.oversight.sweep.sweep()` does the same from code.
 
 `oversight_forget_thread <thread id> [...]` forgets threads as their delete does, with `forget_turns`. Use it for threads deleted without signals, such as by a queryset `.update()`, raw SQL or another database. It is safe to run again.
 
 `oversight_forget_actor <user id> [...]` forgets users as their delete does. Use it for a delete whose forgetting failed and was logged. It is safe to run again.
 
 `oversight_prune [--batch-size 500]` deletes expired rows ([Retention](#retention)).
+
+### Scheduling on DBOS
+
+::badge[dbos extra]{variant="outline"} With the `django_ai_sdk.durable` app installed, DBOS can run `oversight_prune` and `oversight_sweep` for you. It is off by default. Name each job and its cron in `AI_SDK_OVERSIGHT["SCHEDULE"]`:
+
+```python
+AI_SDK_OVERSIGHT = {
+    "SCHEDULE": {"prune": "0 3 * * *", "sweep": "*/10 * * * *"},
+}
+```
+
+`manage.py ai_sdk_worker` applies the schedules when it starts, as DBOS schedules `ai_sdk.oversight_prune` and `ai_sdk.oversight_sweep`, and deletes the schedule of a job you took out. Each occurrence does what the command does with its defaults: `prune()`, and `sweep()` with `--stale-after 30m --reflect-after 10m --limit 500`. The commands keep working, for a run by hand or from your own scheduler. A `SCHEDULE` without the durable app schedules nothing (`ai_sdk.oversight.W020`).
 
 ## Notifiers
 
@@ -476,13 +489,14 @@ A notifier's `send(event)` may raise. The error is logged, the other notifiers s
 | `ai_sdk.oversight.E014` | A `Notify(to=[...])` names a notifier `NOTIFIERS` does not have (checked when `NOTIFIERS` is set). |
 | `ai_sdk.oversight.W001` | Deploy check: `CAPTURE` is `"full"`, so content is kept unmasked. |
 | `ai_sdk.oversight.W005` | A named judge cannot run here, such as `{"kind": "typesafe"}` without `TYPESAFE_API_KEY` or `typesafe-sdk`. |
-| `ai_sdk.oversight.W007` | Deploy check, against a database (`check --deploy --database default`): rows whose `expires_at` passed more than two days ago still exist, so `oversight_prune` does not run. |
+| `ai_sdk.oversight.W007` | Deploy check, against a database (`check --deploy --database default`): rows whose `expires_at` passed more than two days ago still exist, so `oversight_prune` does not run. With `SCHEDULE` naming `prune`, the hint says to keep `ai_sdk_worker` running instead. |
 | `ai_sdk.oversight.W011` | A policy in use masks or blocks the answer at finish but streams it live: the client has the text before finish judges it. Use `stream_mode = "auto"` or a client that applies the `replace` notice. |
 | `ai_sdk.oversight.W014` | Deploy check: the `TASKS` backend runs reflect and notifications inline in the request (`ImmediateBackend`), never runs them (`DummyBackend`), or does not load. |
 | `ai_sdk.oversight.W015` | A policy in use has an enforced `Notify` rule that sends (not `to=[]`), but `NOTIFIERS` is empty: nobody is told. |
-| `ai_sdk.oversight.W017` | Deploy check, against a database (`check --deploy --database default`): turns have been open for more than a day, so `oversight_sweep` does not run. |
+| `ai_sdk.oversight.W017` | Deploy check, against a database (`check --deploy --database default`): turns have been open for more than a day, so `oversight_sweep` does not run. With `SCHEDULE` naming `sweep`, the hint says to keep `ai_sdk_worker` running instead. |
 | `ai_sdk.oversight.W018` | An enforced rule that blocks or takes tools away reads a lens judged at the gate, tool stage or finish and one judged only at reflect. When the inline lens fails closed or leaves the rule undecided, the rule waits for reflect, where it can no longer block or take tools away. Judge those lenses inline too, or split the rule. |
 | `ai_sdk.oversight.W019` | An enforced rule masks the question with a gate lens, but also reads a lens judged after the gate. The rule waits for that lens, so the model reads the question unmasked. Split the rule: one that masks on the gate lenses, and one for the others. |
+| `ai_sdk.oversight.W020` | `SCHEDULE` names jobs, but the `django_ai_sdk.durable` app is not installed, so nothing runs them. |
 
 `W001`, `W007` and `W014` are checked only while oversight is enabled. `W001`, `W007`, `E013`, `W014`, `E016` and `E017` are checked only by `manage.py check --deploy`, and `W007` only with `--database`.
 

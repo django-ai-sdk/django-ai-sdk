@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 WORKFLOW_MODULES = (
     "django_ai_sdk.durable.tasks",
     "django_ai_sdk.workflows.durable",
+    "django_ai_sdk.oversight.durable",
 )
 
 _client: DBOSClient | None = None
