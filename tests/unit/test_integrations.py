@@ -1095,6 +1095,74 @@ class TestOAuthTokenRefresh:
         assert await refresh_oauth_token(token_obj, config) is None
 
 
+    async def test_refresh_uses_the_configured_token_endpoint_without_discovery(
+        self, monkeypatch
+    ):
+        from django_ai_sdk.integrations.mcp import services as services_module
+        from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate()
+        token_obj = await self._make_token(user)
+
+        async def discovery_unavailable(*args, **kwargs):
+            raise ValueError("no resource metadata")
+
+        monkeypatch.setattr(services_module, "discover", discovery_unavailable)
+        token_urls = []
+
+        def handler(request):
+            token_urls.append(str(request.url))
+            return _http.Response(
+                200, json={"access_token": "new-access", "expires_in": 3600}
+            )
+
+        _patch_oauth_transport(monkeypatch, _http.MockTransport(handler))
+
+        config = OAuthMCPIntegrationConfig(
+            url="https://mcp.example.com",
+            client_id="client-1",
+            authorization_endpoint="https://idp.example.com/authorize",
+            token_endpoint="https://idp.example.com/token",
+        )
+        result = await refresh_oauth_token(token_obj, config)
+
+        assert result is not None
+        assert result.get_access_token() == "new-access"
+        assert token_urls == ["https://idp.example.com/token"]
+
+    async def test_refresh_discovers_from_the_configured_discovery_url(self, monkeypatch):
+        import django_ai_sdk.integrations.mcp.discovery as discovery_module
+        from django_ai_sdk.integrations.mcp import services as services_module
+        from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate()
+        token_obj = await self._make_token(user)
+        discovered_urls = []
+
+        async def fake_discover(url, *args, **kwargs):
+            discovered_urls.append(url)
+            return discovery_module.OAuthDiscovery(
+                authorization_endpoint="https://auth.example.com/authorize",
+                token_endpoint="https://auth.example.com/token",
+            )
+
+        monkeypatch.setattr(services_module, "discover", fake_discover)
+        _patch_oauth_transport(
+            monkeypatch, _mock_transport({"access_token": "new-access", "expires_in": 3600})
+        )
+
+        config = OAuthMCPIntegrationConfig(
+            url="https://mcp.example.com",
+            client_id="client-1",
+            oauth_discovery_url="https://meta.example.com/mcp",
+        )
+        result = await refresh_oauth_token(token_obj, config)
+
+        assert result is not None
+        assert discovered_urls == ["https://meta.example.com/mcp"]
+
 @pytest.mark.django_db
 class TestExchangeToken:
     async def test_exchange_returns_token_dict(self, monkeypatch):

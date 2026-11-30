@@ -20,7 +20,10 @@ from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from django_ai_sdk.integrations.mcp.schemas import MCPIntegrationConfig
+    from django_ai_sdk.integrations.mcp.schemas import (
+        MCPIntegrationConfig,
+        OAuthMCPIntegrationConfig,
+    )
     from django_ai_sdk.types import UserType
 
 logger = logging.getLogger(__name__)
@@ -186,14 +189,17 @@ async def get_oauth_discovery(server_name: str) -> OAuthDiscovery:
     server = await _mcp_config(server_name)
     if not server or server.type != "oauth":
         raise NotFound(f"Server {server_name!r} not found or not OAuth type")
+    return await discover_oauth_endpoints(server)
 
-    if server.authorization_endpoint and server.token_endpoint:
+
+async def discover_oauth_endpoints(config: OAuthMCPIntegrationConfig) -> OAuthDiscovery:
+    if config.authorization_endpoint and config.token_endpoint:
         return OAuthDiscovery(
-            authorization_endpoint=server.authorization_endpoint,
-            token_endpoint=server.token_endpoint,
+            authorization_endpoint=config.authorization_endpoint,
+            token_endpoint=config.token_endpoint,
         )
 
-    return await discover(server.oauth_discovery_url or server.url)
+    return await discover(config.oauth_discovery_url or config.url)
 
 
 refresh_access_token_sync = async_to_sync(refresh_access_token)

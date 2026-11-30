@@ -426,10 +426,10 @@ async def refresh_oauth_token(
 
     from authlib.integrations.base_client.errors import OAuthError
 
-    from django_ai_sdk.integrations.mcp.discovery import discover
+    from django_ai_sdk.integrations.mcp.services import discover_oauth_endpoints
 
     try:
-        discovery = await discover(config.url)
+        discovery = await discover_oauth_endpoints(config)
     except Exception as e:
         logger.error(
             "Cannot discover token endpoint for refresh of %r: %s", token_obj.server_name, e
