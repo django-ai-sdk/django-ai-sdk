@@ -633,6 +633,31 @@ class TestComputeFileHash:
         assert stream.tell() == 0
         assert stream.read() == data
 
+    def test_uploaded_file_matches_bytes_hash_and_resets_pointer(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from django_ai_sdk.files.common import compute_file_hash
+
+        data = b"uploaded file content"
+        upload = SimpleUploadedFile("notes.txt", data)
+        assert compute_file_hash(upload) == compute_file_hash(data)
+        assert upload.tell() == 0
+        assert upload.read() == data
+
+    def test_temporary_uploaded_file_matches_bytes_hash(self):
+        from django.core.files.uploadedfile import TemporaryUploadedFile
+
+        from django_ai_sdk.files.common import compute_file_hash
+
+        data = b"x" * 200000
+        with TemporaryUploadedFile(
+            "big.bin", "application/octet-stream", len(data), None
+        ) as upload:
+            upload.write(data)
+            upload.seek(0)
+            assert compute_file_hash(upload) == hashlib.sha256(data).hexdigest()
+            assert upload.tell() == 0
+
     def test_empty_bytes(self):
         from django_ai_sdk.files.common import compute_file_hash
 
