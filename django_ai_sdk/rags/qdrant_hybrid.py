@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
+from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 from haystack import Pipeline, component
@@ -107,6 +109,10 @@ class QdrantBM25HybridRAGConfig(RAGConfig):
     chunk_overlap: int = Field(default=150, ge=0)
     meta_fields_to_embed: list[str] = Field(default=["title"])
     storage: QdrantStorageConfig = Field(default_factory=QdrantStorageConfig)
+
+
+# One index build at a time per collection in this process, across event loops.
+_index_build_locks: defaultdict[str, threading.Lock] = defaultdict(threading.Lock)
 
 
 class QdrantBM25HybridRAG(RAGBase[QdrantBM25HybridRAGConfig]):
@@ -295,11 +301,34 @@ class QdrantBM25HybridRAG(RAGBase[QdrantBM25HybridRAGConfig]):
         self._cached_document_store.delete_by_filter(filters=filter_obj)  # ty: ignore[invalid-argument-type]
         logger.info(f"Removed {len(document_ids)} documents from Qdrant index")
 
+    def _index_key(self) -> str:
+        storage = self.config.storage
+        if storage.is_server:
+            return f"{storage.location}/{storage.extra.get('index', 'default')}"
+        if storage.is_persistent and storage.persist_path:
+            return f"{storage.persist_path}/{storage.extra.get('index', 'documents')}"
+        return f"memory/{id(self)}"
+
     async def warmup(self, force_rebuild: bool = False) -> None:
         if self._is_warmed_up and not force_rebuild:
             logger.debug("QdrantBM25HybridRAG already warmed up, skipping")
             return
+        # Shielded: a cancelled request (a page refresh) must not stop a build halfway.
+        # ponytail: an in-process lock; a process killed mid-build can still leave a
+        # partial index, add a completion marker if that shows up.
+        await asyncio.shield(self._warmup_alone(force_rebuild))
 
+    async def _warmup_alone(self, force_rebuild: bool) -> None:
+        lock = _index_build_locks[self._index_key()]
+        await asyncio.to_thread(lock.acquire)
+        try:
+            if self._is_warmed_up and not force_rebuild:
+                return
+            await self._build_index(force_rebuild)
+        finally:
+            lock.release()
+
+    async def _build_index(self, force_rebuild: bool) -> None:
         if force_rebuild:
             logger.info("Force rebuild requested, resetting Qdrant index")
             self._is_warmed_up = False
@@ -352,7 +381,12 @@ class QdrantBM25HybridRAG(RAGBase[QdrantBM25HybridRAGConfig]):
         logger.debug(
             f"Writing {len(haystack_docs)} documents to Qdrant with chunking (size={self.config.chunk_size}, overlap={self.config.chunk_overlap})"
         )
-        await self._index_documents(haystack_docs, document_store)
+        try:
+            await self._index_documents(haystack_docs, document_store)
+        except Exception:
+            # A half-written collection would pass as an existing index next time.
+            await asyncio.to_thread(document_store.delete_all_documents)
+            raise
 
         indexed_count = document_store.count_documents()
         self._cached_document_store = document_store
@@ -373,11 +407,8 @@ class QdrantBM25HybridRAG(RAGBase[QdrantBM25HybridRAGConfig]):
                 await self.warmup()
                 document_store = self._cached_document_store
         else:
-            document_store = await asyncio.to_thread(self._create_document_store, recreate=False)
-
-            if not self._has_existing_index(document_store):
-                haystack_docs = self._convert_documents()
-                await self._index_documents(haystack_docs, document_store)
+            await self.warmup()
+            document_store = self._cached_document_store
 
         query_expander = self.get_query_expander()
 
