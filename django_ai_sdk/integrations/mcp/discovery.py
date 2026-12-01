@@ -108,6 +108,7 @@ async def discover(
         await _validate_issuers(auth_servers, allowed_issuer_domains)
 
         asm = await _fetch_authorization_server_metadata(client, auth_servers, mcp_url)
+        await _validate_endpoints(asm, allowed_issuer_domains)
 
     result = OAuthDiscovery(
         authorization_endpoint=str(asm.authorization_endpoint),
@@ -183,12 +184,31 @@ async def _fetch_authorization_server_metadata(
     )
 
 
+def _issuer_domains(allowed_issuer_domains: list[str] | None) -> list[str] | None:
+    return (
+        allowed_issuer_domains if allowed_issuer_domains is not None else _allowed_issuer_domains()
+    )
+
+
+async def _validate_endpoints(asm: OAuthMetadata, allowed_issuer_domains: list[str] | None) -> None:
+    """The token endpoint receives the client secret and the refresh token: every discovered
+    endpoint must be https on a public host, like the issuer it came from.
+    """
+    endpoints = (asm.authorization_endpoint, asm.token_endpoint, asm.registration_endpoint)
+    for endpoint in (str(e) for e in endpoints if e):
+        if urlparse(endpoint).scheme != "https" or not await _is_safe_url(endpoint):
+            raise ValueError(f"Unsafe OAuth endpoint: {endpoint}")
+    if _issuer_domains(allowed_issuer_domains) is not None:
+        token_host = urlparse(str(asm.token_endpoint)).netloc
+        issuer_host = urlparse(str(asm.issuer)).netloc
+        if token_host != issuer_host:
+            raise ValueError(f"Token endpoint host {token_host} is not the issuer's {issuer_host}")
+
+
 async def _validate_issuers(
     auth_servers: list[str], allowed_issuer_domains: list[str] | None
 ) -> None:
-    domains_to_check = (
-        allowed_issuer_domains if allowed_issuer_domains is not None else _allowed_issuer_domains()
-    )
+    domains_to_check = _issuer_domains(allowed_issuer_domains)
     for issuer in auth_servers:
         if not await _is_valid_issuer(issuer):
             raise ValueError(f"Invalid issuer format: {issuer}")
