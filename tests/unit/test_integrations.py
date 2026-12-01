@@ -37,9 +37,7 @@ def _clean_registry():
     reset_registry()
 
 
-def _mock_transport(
-    token_response: dict, status_code: int = 200
-) -> httpx2.MockTransport:
+def _mock_transport(token_response: dict, status_code: int = 200) -> httpx2.MockTransport:
     def handler(request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(status_code, json=token_response)
 
@@ -72,9 +70,7 @@ async def _coroutine(value):
     return value
 
 
-def _patch_discovery(
-    monkeypatch, token_endpoint: str = "https://auth.example.com/token"
-) -> None:
+def _patch_discovery(monkeypatch, token_endpoint: str = "https://auth.example.com/token") -> None:
     import django_ai_sdk.integrations.mcp.discovery as discovery_module
     from django_ai_sdk.integrations.mcp import oauth_views
     from django_ai_sdk.integrations.mcp import services as services_module
@@ -345,16 +341,12 @@ class TestIntegrationDisplayMetadata:
         token = DynamicMCPIntegration(
             "linear", TokenMCPIntegrationConfig(url="https://x", token="t")
         )
-        oauth = DynamicMCPIntegration(
-            "notion", OAuthMCPIntegrationConfig(url="https://x")
-        )
+        oauth = DynamicMCPIntegration("notion", OAuthMCPIntegrationConfig(url="https://x"))
 
         assert token.kind == "token"
         assert oauth.kind == "oauth"
 
-    async def test_mcp_integration_tool_names_reads_config_without_connecting(
-        self, monkeypatch
-    ):
+    async def test_mcp_integration_tool_names_reads_config_without_connecting(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
 
         async def explodes_if_called(*args, **kwargs):
@@ -364,9 +356,7 @@ class TestIntegrationDisplayMetadata:
 
         integration = DynamicMCPIntegration(
             "linear",
-            TokenMCPIntegrationConfig(
-                url="https://x", token="t", tools=["list_issues"]
-            ),
+            TokenMCPIntegrationConfig(url="https://x", token="t", tools=["list_issues"]),
         )
 
         assert await integration.get_tool_names() == ["list_issues"]
@@ -434,21 +424,15 @@ class TestIntegrationDisplayMetadata:
             tools = [
                 lambda user: _fake_tool("only_user"),
                 lambda user, thread_id: _fake_tool("user_thread"),
-                lambda **kw: _fake_tool(
-                    "kwargs_all" if "agent" in kw else "kwargs_bad"
-                ),
+                lambda **kw: _fake_tool("kwargs_all" if "agent" in kw else "kwargs_bad"),
             ]
 
-        names = [
-            t.name for t in await DummyIntegration().get_tools(user="u", thread_id="t")
-        ]
+        names = [t.name for t in await DummyIntegration().get_tools(user="u", thread_id="t")]
         assert names == ["only_user", "user_thread", "kwargs_all"]
 
 
 class TestMCPIntegrationGetStatus:
-    async def test_wrong_static_token_reports_degraded_on_first_check(
-        self, monkeypatch
-    ):
+    async def test_wrong_static_token_reports_degraded_on_first_check(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
 
         async def fails(*args, **kwargs):
@@ -463,9 +447,7 @@ class TestMCPIntegrationGetStatus:
 
         assert await integration.get_status() == IntegrationStatus.DEGRADED
 
-    async def test_correct_static_token_reports_active_on_first_check(
-        self, monkeypatch
-    ):
+    async def test_correct_static_token_reports_active_on_first_check(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
 
         async def succeeds(*args, **kwargs):
@@ -844,20 +826,12 @@ class TestIntegrationToolNamespacing:
         class FirstIntegration(APIIntegration):
             permissions = [AllowAll]
             name = "first"
-            tools = [
-                lambda **kwargs: TestIntegrationToolNamespacing.FakeTool(
-                    name="list_issues"
-                )
-            ]
+            tools = [lambda **kwargs: TestIntegrationToolNamespacing.FakeTool(name="list_issues")]
 
         class SecondIntegration(APIIntegration):
             permissions = [AllowAll]
             name = "second"
-            tools = [
-                lambda **kwargs: TestIntegrationToolNamespacing.FakeTool(
-                    name="list_issues"
-                )
-            ]
+            tools = [lambda **kwargs: TestIntegrationToolNamespacing.FakeTool(name="list_issues")]
 
         class FakeAgent(Agent):
             name = "Fake"
@@ -909,9 +883,7 @@ class TestIntegrationHint:
         tools = await FakeAgent()._get_integration_tools()
 
         assert len(tools) == 1
-        assert tools[0].description == (
-            "Search pages\n\nContains our company wiki and HR docs"
-        )
+        assert tools[0].description == ("Search pages\n\nContains our company wiki and HR docs")
 
     async def test_no_hint_leaves_the_description_untouched(self):
         from django_ai_sdk.agents.base import Agent
@@ -943,9 +915,7 @@ class TestIntegrationHint:
 
 @pytest.mark.django_db
 class TestOAuthTokenRefresh:
-    async def _make_token(
-        self, user, server_name="notion", refresh_token="old-refresh"
-    ):
+    async def _make_token(self, user, server_name="notion", refresh_token="old-refresh"):
         from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
 
         token_obj = MCPOAuthToken(user=user, server_name=server_name)
@@ -1025,9 +995,7 @@ class TestOAuthTokenRefresh:
         token_obj = await self._make_token(user, refresh_token="")
 
         def explodes(request):
-            raise AssertionError(
-                "must not call the token endpoint without a refresh token"
-            )
+            raise AssertionError("must not call the token endpoint without a refresh token")
 
         _patch_discovery(monkeypatch)
         _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
@@ -1035,9 +1003,7 @@ class TestOAuthTokenRefresh:
         config = OAuthMCPIntegrationConfig(url="https://mcp.example.com", client_id="c")
         assert await refresh_oauth_token(token_obj, config) is None
 
-    async def test_refresh_loses_race_reloads_winner_instead_of_clobbering_it(
-        self, monkeypatch
-    ):
+    async def test_refresh_loses_race_reloads_winner_instead_of_clobbering_it(self, monkeypatch):
         from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
         from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
         from tests.factories.db import UserFactory
@@ -1098,10 +1064,7 @@ class TestOAuthTokenRefresh:
         config = OAuthMCPIntegrationConfig(url="https://mcp.example.com", client_id="c")
         assert await refresh_oauth_token(token_obj, config) is None
 
-
-    async def test_refresh_uses_the_configured_token_endpoint_without_discovery(
-        self, monkeypatch
-    ):
+    async def test_refresh_uses_the_configured_token_endpoint_without_discovery(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import services as services_module
         from django_ai_sdk.integrations.mcp.loader import refresh_oauth_token
         from tests.factories.db import UserFactory
@@ -1117,9 +1080,7 @@ class TestOAuthTokenRefresh:
 
         def handler(request):
             token_urls.append(str(request.url))
-            return httpx2.Response(
-                200, json={"access_token": "new-access", "expires_in": 3600}
-            )
+            return httpx2.Response(200, json={"access_token": "new-access", "expires_in": 3600})
 
         _patch_oauth_transport(monkeypatch, httpx2.MockTransport(handler))
 
@@ -1220,6 +1181,7 @@ class TestOAuthTokenRefresh:
 
         assert bodies[0]["resource"] == ["https://mcp.example.com/"]
 
+
 @pytest.mark.django_db
 class TestExchangeToken:
     async def test_exchange_returns_token_dict(self, monkeypatch):
@@ -1280,7 +1242,6 @@ class TestExchangeToken:
                 client_secret="secret-1",
             )
 
-
     async def test_exchange_sends_the_resource_only_when_given(self, monkeypatch):
         from django_ai_sdk.integrations.mcp.services import exchange_token
 
@@ -1304,6 +1265,7 @@ class TestExchangeToken:
 
         assert bodies[0]["resource"] == ["https://mcp.example.com/mcp"]
         assert "resource" not in bodies[1]
+
 
 @pytest.mark.django_db
 class TestOAuthRedirectFlow:
@@ -1331,9 +1293,7 @@ class TestOAuthRedirectFlow:
             ),
         )
 
-    async def test_connect_redirects_to_the_provider_and_stores_pkce_state(
-        self, monkeypatch
-    ):
+    async def test_connect_redirects_to_the_provider_and_stores_pkce_state(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
         from django_ai_sdk.integrations.services import IntegrationService
         from tests.factories.db import UserFactory
@@ -1452,9 +1412,7 @@ class TestOAuthRedirectFlow:
 
         assert result is None
 
-    async def test_callback_exchanges_the_code_and_persists_the_token(
-        self, settings, monkeypatch
-    ):
+    async def test_callback_exchanges_the_code_and_persists_the_token(self, settings, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
         from django_ai_sdk.integrations.mcp import oauth_views
         from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
@@ -1507,9 +1465,7 @@ class TestOAuthRedirectFlow:
         settings.AI_SDK_MCP_OAUTH_SUCCESS_URL = "/settings/integrations"
         _patch_oauth_transport(
             monkeypatch,
-            _mock_transport(
-                {"access_token": "fresh-access", "refresh_token": "fresh-refresh"}
-            ),
+            _mock_transport({"access_token": "fresh-access", "refresh_token": "fresh-refresh"}),
         )
 
         user = await UserFactory.acreate()
@@ -1575,9 +1531,7 @@ class TestOAuthRedirectFlow:
         register(self._oauth_integration())
 
         def explodes(request):
-            raise AssertionError(
-                "must not reach the token endpoint on a state mismatch"
-            )
+            raise AssertionError("must not reach the token endpoint on a state mismatch")
 
         _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
@@ -1597,18 +1551,14 @@ class TestOAuthRedirectFlow:
         assert response.status_code == 400
         assert not await MCPOAuthToken.objects.filter(user=user).aexists()
 
-    async def test_callback_reports_a_provider_error_without_exchanging(
-        self, monkeypatch
-    ):
+    async def test_callback_reports_a_provider_error_without_exchanging(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import oauth_views
         from tests.factories.db import UserFactory
 
         register(self._oauth_integration())
 
         def explodes(request):
-            raise AssertionError(
-                "must not reach the token endpoint after a provider error"
-            )
+            raise AssertionError("must not reach the token endpoint after a provider error")
 
         _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
 
@@ -1624,9 +1574,7 @@ class TestOAuthRedirectFlow:
 
         assert response.status_code == 400
 
-    async def test_callback_refuses_an_off_site_success_redirect(
-        self, settings, monkeypatch
-    ):
+    async def test_callback_refuses_an_off_site_success_redirect(self, settings, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
         from django_ai_sdk.integrations.mcp import oauth_views
         from tests.factories.db import UserFactory
@@ -1707,9 +1655,7 @@ class TestOAuthDiscoveryOverMcpHelpers:
         monkeypatch.setattr(discovery_module, "_is_safe_url", always_safe)
         _patch_mcp_auth_transport(monkeypatch, handler)
 
-        discovery = await discovery_module.discover(
-            "https://mcp.example.com/mcp", use_cache=False
-        )
+        discovery = await discovery_module.discover("https://mcp.example.com/mcp", use_cache=False)
 
         assert discovery == discovery_module.OAuthDiscovery(
             authorization_endpoint="https://auth.example.com/authorize",
@@ -1737,9 +1683,7 @@ class TestDynamicClientRegistration:
 
         def handler(request: httpx2.Request) -> httpx2.Response:
             registration_bodies.append(json.loads(request.content))
-            return httpx2.Response(
-                201, json={"client_id": "dyn-id", "client_secret": "dyn-secret"}
-            )
+            return httpx2.Response(201, json={"client_id": "dyn-id", "client_secret": "dyn-secret"})
 
         _patch_mcp_auth_transport(monkeypatch, handler)
         redirect_uri = "https://app.example.com/api/integrations/oauth/notion/callback/"
@@ -1769,9 +1713,7 @@ class TestNoStartUrl:
     def test_oauth_callback_still_resolves(self):
         from django.urls import reverse
 
-        assert reverse(
-            "integrations_mcp:oauth-callback", kwargs={"server_name": "notion"}
-        )
+        assert reverse("integrations_mcp:oauth-callback", kwargs={"server_name": "notion"})
 
 
 @pytest.mark.django_db
@@ -1923,3 +1865,53 @@ def test_a_token_about_to_expire_counts_as_expired():
 
     assert MCPOAuthToken(expires_at=timezone.now() + timedelta(seconds=30)).is_expired()
     assert not MCPOAuthToken(expires_at=timezone.now() + timedelta(minutes=5)).is_expired()
+
+
+class TestDiscoveredOAuthEndpoints:
+    @staticmethod
+    def metadata(**endpoints):
+        from mcp.shared.auth import OAuthMetadata
+
+        return OAuthMetadata(
+            issuer="https://auth.example.com",
+            authorization_endpoint=endpoints.get("authorize", "https://auth.example.com/authorize"),
+            token_endpoint=endpoints.get("token", "https://auth.example.com/token"),
+            registration_endpoint=endpoints.get("register"),
+        )
+
+    @pytest.fixture(autouse=True)
+    def internal_is_unsafe(self, monkeypatch):
+        import django_ai_sdk.integrations.mcp.discovery as discovery_module
+
+        async def safe(url: str) -> bool:
+            return "internal" not in url
+
+        monkeypatch.setattr(discovery_module, "_is_safe_url", safe)
+
+    async def validate(self, asm, allowed=None):
+        from django_ai_sdk.integrations.mcp.discovery import _validate_endpoints
+
+        await _validate_endpoints(asm, allowed)
+
+    @pytest.mark.parametrize(
+        "endpoints",
+        [
+            {"token": "https://internal.corp/token"},
+            {"register": "https://internal.corp/register"},
+            {"token": "http://auth.example.com/token"},
+        ],
+        ids=["private-token", "private-registration", "plain-http"],
+    )
+    async def test_an_unsafe_endpoint_is_refused(self, endpoints):
+        with pytest.raises(ValueError, match="Unsafe OAuth endpoint"):
+            await self.validate(self.metadata(**endpoints))
+
+    async def test_another_token_host_passes_without_an_allow_list(self):
+        await self.validate(self.metadata(token="https://tokens.example.net/token"))
+
+    async def test_with_an_allow_list_the_token_host_must_be_the_issuers(self):
+        with pytest.raises(ValueError, match="not the issuer"):
+            await self.validate(
+                self.metadata(token="https://tokens.example.net/token"), ["auth.example.com"]
+            )
+        await self.validate(self.metadata(), ["auth.example.com"])
