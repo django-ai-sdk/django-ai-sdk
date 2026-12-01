@@ -35,7 +35,7 @@ def enqueue_reflect(turn_id: Any) -> bool:
         reflect_turn.enqueue(str(turn_id))
     except Exception:
         logger.exception(
-            "Could not queue reflection for turn {}; is a task backend configured?", turn_id
+            "Could not queue reflection for turn %s; is a task backend configured?", turn_id
         )
         return False
     return True

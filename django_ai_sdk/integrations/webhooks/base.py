@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 from abc import abstractmethod
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
@@ -11,6 +10,7 @@ from django.http import HttpResponse
 from pydantic import BaseModel
 
 from django_ai_sdk.integrations.base import Integration, IntegrationStatus
+from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.agents.base import Agent
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 REPLY_TIMEOUT_SECONDS = 10
 

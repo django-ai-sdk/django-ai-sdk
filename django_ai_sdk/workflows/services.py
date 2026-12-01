@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import contextlib
-import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -14,6 +13,7 @@ from pydantic import ValidationError
 
 from django_ai_sdk.durable import runtime
 from django_ai_sdk.errors import ErrorCode, UserError
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
     Operation,
     PermissionDenied,
@@ -42,7 +42,7 @@ from django_ai_sdk.workflows.triggers import (
     start_cron,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 RUN_BLOBS = ("workflow_definition", "inputs")
 

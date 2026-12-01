@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from http import HTTPStatus
 
 import httpx2
@@ -17,9 +16,10 @@ from django_ai_sdk.integrations.mcp.loader import (
     resolve_client_credentials,
 )
 from django_ai_sdk.integrations.mcp.schemas import OAuthMCPIntegrationConfig
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class OAuthCallbackError(Exception):

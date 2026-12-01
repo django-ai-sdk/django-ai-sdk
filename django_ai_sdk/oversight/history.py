@@ -54,7 +54,7 @@ async def thread_storage(agent: Any, thread_id: str | None) -> BaseStorageAdapte
         if storage is not None and await type(storage).get_thread(thread_id):
             return storage
     except Exception:
-        logger.opt(exception=True).debug("No stored thread {}", thread_id)
+        logger.debug("No stored thread %s", thread_id, exc_info=True)
     return None
 
 

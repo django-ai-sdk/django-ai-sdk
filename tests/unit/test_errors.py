@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 
 import anthropic
 import httpx
@@ -137,16 +138,12 @@ class TestErrorResponse:
 
         assert error_response(RequestDataTooBig("too big"))[0] == 400
 
-    def test_an_unexpected_error_is_logged_with_its_traceback(self):
-        records = []
-        sink = errors.logger.add(records.append, level="ERROR")
-        try:
+    def test_an_unexpected_error_is_logged_with_its_traceback(self, caplog):
+        with caplog.at_level(logging.ERROR, logger=errors.logger.name):
             error_response(json.JSONDecodeError("Expecting value", "", 0))
-        finally:
-            errors.logger.remove(sink)
 
-        [record] = records
-        assert record.record["exception"] is not None
+        [record] = caplog.records
+        assert record.exc_info is not None
 
     def test_invalid_input_returns_its_field_errors(self):
         class Payload(BaseModel):

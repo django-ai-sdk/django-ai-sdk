@@ -168,7 +168,7 @@ class QdrantBM25HybridRAG(RAGBase[QdrantBM25HybridRAGConfig]):
                 ),
                 reraise=True,
                 before_sleep=lambda rs: logger.warning(
-                    "Qdrant store at {} locked by another process, retrying in {:.1f}s",
+                    "Qdrant store at %s locked by another process, retrying in %.1fs",
                     storage.persist_path,
                     rs.next_action.sleep if rs.next_action else 0,
                 ),

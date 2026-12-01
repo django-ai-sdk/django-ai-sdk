@@ -191,7 +191,7 @@ class Run:
         text = replies[-1].text if replies else None
         if not text:
             logger.warning(
-                "No {} in the reply (finish_reason={})",
+                "No %s in the reply (finish_reason=%s)",
                 response_format.__name__,
                 replies[-1].meta.get("finish_reason") if replies else None,
             )

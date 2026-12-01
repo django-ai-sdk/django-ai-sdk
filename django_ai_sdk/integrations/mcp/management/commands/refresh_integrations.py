@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING
 
 from django.core.management.base import BaseCommand, CommandError
 
 from django_ai_sdk.integrations.registry import get_all_integrations
+from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class Command(BaseCommand):

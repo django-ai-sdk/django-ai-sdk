@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import signal
 import threading
 import time
@@ -8,11 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS, DatabaseError, close_old_connections, connections
+from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
     from django.db.backends.base.base import BaseDatabaseWrapper
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 STANDBY_SECONDS = 2.0
 LOCK_CHECK_SECONDS = 5.0

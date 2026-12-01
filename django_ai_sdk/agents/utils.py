@@ -50,5 +50,5 @@ async def extract_artifact(
             response_format=output_model,
         )
     except Exception as e:
-        logger.warning("Artifact extraction failed for {}: {}", output_model.__name__, e)
+        logger.warning("Artifact extraction failed for %s: %s", output_model.__name__, e)
         return None

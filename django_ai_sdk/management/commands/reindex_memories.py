@@ -133,7 +133,7 @@ class Command(BaseCommand):
                 note = await step(memory, rag, force=options["force"])
             except Exception as e:
                 failed += 1
-                logger.exception("Reindexing memory {} failed", memory.id)
+                logger.exception("Reindexing memory %s failed", memory.id)
                 self.stdout.write(self.style.ERROR(f"{label}: {e}"))
                 continue
             self.stdout.write(f"{label}: {note}")

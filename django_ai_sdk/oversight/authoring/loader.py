@@ -60,7 +60,7 @@ def _register(seen: LoadedPolicies, row: AuthoredPolicy) -> None:
         cls, _ = check_definition(name, definition)
     except DefinitionError as exc:
         seen.broken[name] = str(exc)
-        logger.error("Authored policy {!r} does not load: {}", name, exc)
+        logger.error("Authored policy %r does not load: %s", name, exc)
         _unregister(seen, name, keep_broken=True)
         return
     if is_authored(find_policy_class(name)):

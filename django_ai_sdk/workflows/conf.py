@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-import logging
 from typing import Any
 
 from django.utils.module_loading import import_string
 
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.conf import setting_from
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "STEPS": {},

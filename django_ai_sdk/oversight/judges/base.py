@@ -226,23 +226,21 @@ async def ask_judge(
         task = asyncio.current_task()
         if task is not None and task.cancelling():
             raise
-        logger.warning("Judge {} cancelled itself on lens {}", judge.display_name, lens.name)
+        logger.warning("Judge %s cancelled itself on lens %s", judge.display_name, lens.name)
         return failed("CancelledError")
     except Exception as exc:
         if judge.external:
             logger.warning(
-                "Judge {} failed on lens {}: {}", judge.display_name, lens.name, type(exc).__name__
+                "Judge %s failed on lens %s: %s", judge.display_name, lens.name, type(exc).__name__
             )
             return failed(unavailable(exc))
-        logger.opt(exception=exc).warning(
-            "Judge {} failed on lens {}", judge.display_name, lens.name
-        )
+        logger.warning("Judge %s failed on lens %s", judge.display_name, lens.name, exc_info=exc)
         return failed(type(exc).__name__)
     if answer is None:
         return None
     if not isinstance(answer, Answer):
         logger.warning(
-            "Judge {} answered lens {} with a {}, not an Answer",
+            "Judge %s answered lens %s with a %s, not an Answer",
             judge.display_name,
             lens.name,
             type(answer).__name__,
@@ -264,7 +262,7 @@ async def ask_judge(
 
 
 def _unbuilt(label: str, lens: Lens, exc: Exception) -> Answer:
-    logger.warning("Judge {} for lens {} does not build: {}", label, lens.name, exc)
+    logger.warning("Judge %s for lens %s does not build: %s", label, lens.name, exc)
     return Answer(answerer=label, error=type(exc).__name__)
 
 

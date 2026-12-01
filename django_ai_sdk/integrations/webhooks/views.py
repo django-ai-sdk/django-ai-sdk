@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import time
 from typing import TYPE_CHECKING
 
@@ -11,6 +10,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.integrations.webhooks.base import WebhookIntegration
 from django_ai_sdk.integrations.webhooks.tasks import handle_inbound
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.integrations.webhooks.base import InboundEvent
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _warned_unconfigured: set[str] = set()
 

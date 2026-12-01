@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import logging
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
@@ -15,6 +14,7 @@ from django.core.files.base import File
 from django.utils.module_loading import import_string
 
 from django_ai_sdk.common import prompt
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 type FileSource = str | Path | File | IO[bytes]
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 @lru_cache

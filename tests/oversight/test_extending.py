@@ -320,7 +320,7 @@ class TestLocalClassifierLoading:
             await loaded()
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: does not load: OSError"
-            assert log.opt.return_value.warning.called
+            assert log.warning.called
             local._load_errors[key] = ("OSError", 0.0)
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: loading"

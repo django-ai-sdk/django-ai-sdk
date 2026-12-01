@@ -7,6 +7,8 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Literal
 
+from django_ai_sdk.logger import get_logger
+
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable
 
@@ -15,7 +17,6 @@ from django.utils.module_loading import import_string
 from pydantic import BaseModel
 
 from django_ai_sdk.common import prompt
-from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -226,7 +227,7 @@ class Grounder:
             )
             if not done:
                 logger.warning(
-                    "Citations took longer than {}s; {} blocks have none",
+                    "Citations took longer than %ss; %s blocks have none",
                     timeout,
                     len(pending),
                 )
@@ -279,7 +280,7 @@ async def cite(answer: str, registry: SourceRegistry, agent: Agent | Run) -> lis
     from django_ai_sdk.common import ChatMessage  # noqa: PLC0415
 
     sources = pick(answer, registry)
-    logger.info("Citing a block with {} of {} sources", len(sources), len(registry))
+    logger.info("Citing a block with %s of %s sources", len(sources), len(registry))
     if not sources:
         return []
     from django_ai_sdk.adapters.run import withhold_native_schema  # noqa: PLC0415
@@ -299,7 +300,7 @@ async def cite(answer: str, registry: SourceRegistry, agent: Agent | Run) -> lis
         span = locate(answer, quote, cursor)
         if not evidence or span is None:
             outcomes["rejected"] += 1
-            logger.debug("Citation rejected: {!r} → {}", quote[:80], [n for n, _ in support])
+            logger.debug("Citation rejected: %r → %s", quote[:80], [n for n, _ in support])
             continue
         citations.append(
             Citation(
@@ -310,7 +311,7 @@ async def cite(answer: str, registry: SourceRegistry, agent: Agent | Run) -> lis
             )
         )
         cursor = span[1]
-    logger.info("Citations placed: {}, passages {}", len(citations), dict(outcomes))
+    logger.info("Citations placed: %s, passages %s", len(citations), dict(outcomes))
     return citations
 
 

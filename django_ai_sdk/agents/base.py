@@ -100,7 +100,7 @@ def _namespaced(integration_name: str, tool: Any, hint: str = "") -> Any:
         return dataclasses.replace(tool, **updates)
     except (TypeError, AttributeError):
         logger.warning(
-            "Could not namespace tool {!r} from integration {!r} — left as-is, may "
+            "Could not namespace tool %r from integration %r — left as-is, may "
             "collide with another integration's tool.",
             getattr(tool, "name", tool),
             integration_name,
@@ -525,7 +525,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             )
             if tool is None:
                 logger.warning(
-                    "Memory '{}' has 0 documents — no RAG tool created",
+                    "Memory '%s' has 0 documents — no RAG tool created",
                     memory.name,
                 )
                 continue
@@ -656,7 +656,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             try:
                 tools = await integration.get_tools(user, agent=self, thread_id=thread_id)
             except Exception:
-                logger.exception("Failed to load tools for integration {!r}", integration.name)
+                logger.exception("Failed to load tools for integration %r", integration.name)
                 return []
             return [_namespaced(integration.name, tool, integration.hint) for tool in tools]
 
@@ -683,7 +683,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             try:
                 status = await integration.get_status(user, agent=self)
             except Exception:
-                logger.exception("Failed to check integration {!r}", integration.name)
+                logger.exception("Failed to check integration %r", integration.name)
                 return integration, _unavailable_part("integrations", integration.label)
             if status == IntegrationStatus.DEGRADED:
                 return integration, _unavailable_part("integrations", integration.label)

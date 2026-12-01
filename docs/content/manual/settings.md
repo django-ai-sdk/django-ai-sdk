@@ -152,9 +152,23 @@ HAYSTACK_CONTENT_TRACING_ENABLED=false  # When true, prompts, documents and repl
 
 ## Logging
 
-| Setting | Default | Purpose |
-| --- | --- | --- |
-| `AI_SDK_ENABLE_LOGS` | `False` | When `True`, adds a DEBUG-level loguru handler to stderr. File logging to `logs/django_ai_sdk.log` runs regardless. Neither writes local variables into a traceback (`diagnose` is off). |
+The SDK logs through Python's standard `logging` and adds no handlers. Each module logs
+under its own name, so every logger sits below `django_ai_sdk` (for example
+`django_ai_sdk.oversight.guard` or `django_ai_sdk.rags.qdrant_hybrid`). Route them with
+Django's `LOGGING` setting:
+
+```python
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django_ai_sdk": {"handlers": ["console"], "level": "INFO"},
+    },
+}
+```
+
+Set a child logger, such as `django_ai_sdk.oversight`, to change the level for one part.
 
 ## Background tasks
 

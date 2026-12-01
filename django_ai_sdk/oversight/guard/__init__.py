@@ -310,7 +310,7 @@ class TurnGuard:
 
     def record_stage_error(self, error: str, *, block_turn: bool) -> bool:
         """True when failing closed; `block_turn` then blocks the turn."""
-        logger.exception("Oversight: {} in turn {}", error, self.id)
+        logger.exception("Oversight: %s in turn %s", error, self.id)
         self.note_error(error)
         if self.fails_closed and block_turn:
             self.blocked = True
@@ -362,7 +362,7 @@ class TurnGuard:
         try:
             await sync_to_async(record_turn)(self, closing=False)
         except Exception:
-            logger.exception("Oversight could not write turn {} ahead; close writes it", self.id)
+            logger.exception("Oversight could not write turn %s ahead; close writes it", self.id)
 
     @classmethod
     async def _start(
@@ -441,7 +441,7 @@ class TurnGuard:
     ) -> TurnGuard:
         if default_fail_mode() == "open":
             logger.error(
-                "Oversight runs a turn of {!r} unguarded: its {} (FAIL_MODE is open)",
+                "Oversight runs a turn of %r unguarded: its %s (FAIL_MODE is open)",
                 agent_key(turn.agent),
                 error,
             )
@@ -455,7 +455,7 @@ class TurnGuard:
         guard.blocked = True
         guard.note_error(error)
         logger.error(
-            "Oversight blocks a turn of {!r}: its {}",
+            "Oversight blocks a turn of %r: its %s",
             agent_key(turn.agent),
             error,
         )
@@ -540,7 +540,7 @@ class TurnGuard:
             turn_id = await sync_to_async(record_turn)(self)
         except Exception:
             logger.exception(
-                "Oversight could not record turn {}: outcome {}, acted {}, errors {}",
+                "Oversight could not record turn %s: outcome %s, acted %s, errors %s",
                 self.id,
                 self.outcome,
                 sorted({m.rule.name for m in self.matched if m.acted}),

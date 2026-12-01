@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +11,7 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from django_ai_sdk.errors import UserError, public_detail
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import user_pk
 from django_ai_sdk.utils import serialize
 from django_ai_sdk.workflows.definitions import compile_inputs, compile_listeners, compile_steps
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.workflows.runner import Perform, Wait
     from django_ai_sdk.workflows.steps import Step, WorkflowContext
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 async def open_run(

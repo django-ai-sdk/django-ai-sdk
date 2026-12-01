@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import threading
 from contextlib import asynccontextmanager
 from importlib import import_module
@@ -16,7 +15,6 @@ if TYPE_CHECKING:
 
     from dbos import DBOSClient, DBOSConfig, EnqueueOptions
 
-logger = logging.getLogger(__name__)
 
 # Imported before launch: an unregistered workflow's unfinished runs are not recovered.
 WORKFLOW_MODULES = (

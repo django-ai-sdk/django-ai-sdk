@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
-import logging
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -18,12 +17,13 @@ from mcp.client.auth.utils import (
 )
 from mcp.shared.auth_utils import check_resource_allowed
 
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
     from mcp.shared.auth import OAuthMetadata, ProtectedResourceMetadata
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _cache: dict[str, tuple[float, OAuthDiscovery]] = {}
 

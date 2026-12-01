@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
 
 from django_ai_sdk.errors import public_detail
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.calls import requires_turn
 from django_ai_sdk.oversight.guard import watching_turns
 from django_ai_sdk.workflows.steps import (
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.workflows.listeners import RunListener
     from django_ai_sdk.workflows.steps import Step
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 Perform = Callable[[str, Callable[[], Awaitable[Any]]], Awaitable[Any]]

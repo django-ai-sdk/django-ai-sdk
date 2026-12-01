@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import async_to_sync
@@ -9,6 +8,7 @@ from asgiref.sync import async_to_sync
 from django_ai_sdk.integrations.base import IntegrationNotConnectable, IntegrationStatus
 from django_ai_sdk.integrations.registry import get_all_integrations, get_integrations
 from django_ai_sdk.integrations.schemas import IntegrationOut
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied
 
 if TYPE_CHECKING:
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.integrations.base import Integration
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 async def _safe_status_and_tools(

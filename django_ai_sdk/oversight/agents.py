@@ -64,14 +64,14 @@ async def choose_policy(
             chosen = await declared_oversight(agent, channel=channel, user=user)
         name = registered_policy_name(chosen)
     except Exception:
-        logger.exception("Oversight could not choose a policy for {!r}", agent_key(agent))
+        logger.exception("Oversight could not choose a policy for %r", agent_key(agent))
         return ChosenPolicy(error="policy could not be chosen")
     if not name:
         return ChosenPolicy()
     try:
         resolved = await get_resolved_policy(name)
     except Exception:
-        logger.exception("Oversight policy {!r} could not be loaded", name)
+        logger.exception("Oversight policy %r could not be loaded", name)
         resolved = None
     if resolved is None:
         return ChosenPolicy(name=name, error="policy could not be loaded")

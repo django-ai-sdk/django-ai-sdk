@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from abc import ABC, abstractmethod
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -9,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from cashews import Cache, CircuitBreakerOpen
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDomain
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.permissions import BasePermission
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class IntegrationNotConnectable(UserError):

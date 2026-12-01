@@ -240,7 +240,7 @@ class FinalResponseHook:
             replies = self.generator.run(messages=[*messages, ChatMessage.from_user(FINAL_PROMPT)])
             self._accept(state, messages, replies.get("replies") or [])
         except Exception as exc:
-            logger.warning("Subagent could not synthesize a final response: {}", exc)
+            logger.warning("Subagent could not synthesize a final response: %s", exc)
 
     async def run_async(self, state: State) -> None:
         if (messages := self._pending(state)) is None:
@@ -251,7 +251,7 @@ class FinalResponseHook:
             )
             self._accept(state, messages, replies.get("replies") or [])
         except Exception as exc:
-            logger.warning("Subagent could not reach a final response: {}", exc)
+            logger.warning("Subagent could not reach a final response: %s", exc)
 
 
 def _with_final_response(hooks: dict[str, list[Any]], generator: Any) -> dict[str, list[Any]]:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 from datetime import datetime  # noqa: TC003
 from typing import TYPE_CHECKING, Any
 
@@ -9,10 +8,12 @@ from django_tasks import default_task_backend
 from django_tasks.base import TaskResultStatus
 from pydantic import BaseModel, Field
 
+from django_ai_sdk.logger import get_logger
+
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class TaskError(BaseModel):

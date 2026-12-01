@@ -4,10 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
-
-logger = get_logger(__name__)
 
 DEFAULT_EMBEDDING_DIM = 384
 

@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING, cast
 
 from django.core.management.base import BaseCommand, CommandError
 
+from django_ai_sdk.logger import get_logger
+
 if TYPE_CHECKING:
     from argparse import ArgumentParser
-
-from django_ai_sdk.logger import get_logger
 
 logger = get_logger(__name__)
 
@@ -92,6 +92,6 @@ class Command(BaseCommand):
                     self.stdout.write(f"  [{name}] Warmed memory {mid[:8]}")
                 except Exception as e:
                     self.stdout.write(self.style.ERROR(f"  [{name}] memory {mid[:8]} FAILED: {e}"))
-                    logger.exception("Warmup failed for {} memory {}", name, mid)
+                    logger.exception("Warmup failed for %s memory %s", name, mid)
 
         self.stdout.write(self.style.SUCCESS("Warmup complete."))

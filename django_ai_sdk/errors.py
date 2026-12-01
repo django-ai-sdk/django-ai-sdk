@@ -263,7 +263,7 @@ def _classify_with_hooks(exc: BaseException) -> str | None:
         try:
             code = classifier(exc)
         except Exception:
-            logger.opt(exception=True).error("Error classifier {} failed", classifier)
+            logger.error("Error classifier %s failed", classifier, exc_info=True)
             continue
         if code is not None:
             return code
@@ -346,9 +346,9 @@ def error_response(exc: BaseException) -> tuple[int, dict[str, Any]]:
 
     status = info.spec.status
     if status >= 500:
-        logger.opt(exception=exc).error("Request failed [{}] {}: {}", info.ref, info.code, exc)
+        logger.error("Request failed [%s] %s: %s", info.ref, info.code, exc, exc_info=exc)
     else:
-        logger.info("Request rejected [{}] {}: {}", info.ref, info.code, exc)
+        logger.info("Request rejected [%s] %s: %s", info.ref, info.code, exc)
 
     body = info.as_dict()
     if isinstance(exc, UserError) and str(exc):

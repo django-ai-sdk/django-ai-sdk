@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -16,6 +15,7 @@ from django_ai_sdk.integrations.webhooks.base import (
     current_event,
 )
 from django_ai_sdk.integrations.webhooks.signals import event_received
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories.services import MemoryService
 from django_ai_sdk.storage.services import thread_metadata
 from django_ai_sdk.utils import resolve_setting
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.storage.base import BaseStorageAdapter
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 TIMEOUT_MESSAGE = "Sorry, that took too long. Try asking something smaller."
 ERROR_MESSAGE = "Sorry, something went wrong answering that."
