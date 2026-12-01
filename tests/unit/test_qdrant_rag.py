@@ -334,6 +334,70 @@ class TestQdrantFileLockRetry:
         assert rag._cached_document_store is None
 
 
+class TestQdrantWarmupOnce:
+    @staticmethod
+    def server_rag():
+        storage = QdrantStorageConfig(backend="server", location="http://qdrant:6333")
+        return QdrantBM25HybridRAG(
+            documents=[RagDocument(id="1", content="test")],
+            config=QdrantBM25HybridRAGConfig(storage=storage),
+        )
+
+    @pytest.mark.asyncio
+    async def test_two_warmups_of_one_collection_build_one_at_a_time(self):
+        building, overlaps = 0, []
+
+        async def build(rag, force_rebuild):
+            nonlocal building
+            building += 1
+            overlaps.append(building)
+            await asyncio.sleep(0.05)
+            building -= 1
+            rag._is_warmed_up = True
+
+        with patch.object(QdrantBM25HybridRAG, "_build_index", build):
+            await asyncio.gather(self.server_rag().warmup(), self.server_rag().warmup())
+
+        assert overlaps == [1, 1]
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_caller_does_not_stop_the_build(self):
+        rag, finished = self.server_rag(), asyncio.Event()
+
+        async def build(rag, force_rebuild):
+            await asyncio.sleep(0.05)
+            rag._is_warmed_up = True
+            finished.set()
+
+        with patch.object(QdrantBM25HybridRAG, "_build_index", build):
+            caller = asyncio.create_task(rag.warmup())
+            await asyncio.sleep(0.01)
+            caller.cancel()
+            await asyncio.wait_for(finished.wait(), 1)
+
+        assert rag._is_warmed_up
+
+    @pytest.mark.asyncio
+    async def test_a_failed_build_leaves_no_index_behind(self):
+        rag = QdrantBM25HybridRAG(
+            documents=[RagDocument(id="1", content="test")], config=QdrantBM25HybridRAGConfig()
+        )
+        written = {}
+
+        async def half_write(documents, document_store):
+            from haystack.dataclasses import Document
+
+            document_store.write_documents([Document(content="half", embedding=[0.1] * 384)])
+            written["store"] = document_store
+            raise RuntimeError("embedder went away")
+
+        with patch.object(rag, "_index_documents", half_write), pytest.raises(RuntimeError):
+            await rag.warmup()
+
+        assert written["store"].count_documents() == 0
+        assert not rag._is_warmed_up
+
+
 class TestQdrantServerCollectionRace:
     @pytest.mark.asyncio
     async def test_a_collection_another_worker_just_created_is_used(self):
