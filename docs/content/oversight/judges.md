@@ -83,12 +83,14 @@ Every constructor takes `name=`, the name its answers are recorded under, and `t
 | --- | --- |
 | `Judge.pattern(patterns=(), keywords=(), kinds=(), verify=None, not_after=None, flags=re.IGNORECASE, miss_confidence=0.5)` | Regexes, keywords and registered personal data `kinds`. A hit is sure. A miss is `miss_confidence` sure, by default below `min_confidence`, so the next judge is asked. A miss at or above it ends the lens. Recorded as `patterns`. |
 | `Judge.local(model=None, file=None, positive="", text_chars=None)` | An ONNX model from the Hugging Face Hub, run by onnxruntime in this process (the `local` extra, no torch). [Below](#a-classifier-in-your-own-process). Recorded as `local`. |
-| `Judge.llm(model=None, llm=None, base_url="", api_key_env="", generation_kwargs=None, text_chars=None)` | Any chat model. Without `base_url`, the default gateway (OpenAI Responses, `OPENAI_API_URL`). `llm` is an SDK generator factory or its dotted path, for another provider, such as `"django_ai_sdk.generators.anthropic_chat"`. Structured output where the generator supports it, parsed JSON where not. 45 s timeout. Recorded as `judge:<model>`. |
-| `Judge.typesafe(model=None, text_chars=None)` | TypeSafe, a hosted classification service ([below](#a-classifier-service-typesafe)). 20 s timeout. Recorded as `typesafe`. |
+| `Judge.llm(model=None, llm=None, base_url="", api_key_env="", generation_kwargs=None, text_chars=None, mask_personal=True)` | Any chat model. Without `base_url`, the default gateway (OpenAI Responses, `OPENAI_API_URL`). `llm` is an SDK generator factory or its dotted path, for another provider, such as `"django_ai_sdk.generators.anthropic_chat"`. Structured output where the generator supports it, parsed JSON where not. 45 s timeout. Recorded as `judge:<model>`. |
+| `Judge.typesafe(model=None, text_chars=None, mask_personal=True)` | TypeSafe, a hosted classification service ([below](#a-classifier-service-typesafe)). 20 s timeout. Recorded as `typesafe`. |
 | `Judge.maybe(name)` | The judge named `name`, asked only when it is defined. Skipped otherwise. |
 | `Judge.all_checks(checks)` | Every function in `checks`: yes if any says yes. Recorded as `check`. |
 
 `text_chars` sets how much text a model or classifier reads at most. Leave it out to keep the judge's own limit.
+
+A judge outside your process (a model gateway or TypeSafe) sees personal data masked: emails, IBANs, card and phone numbers and IP addresses arrive as `[EMAIL]`, `[IBAN]` and so on. Secrets are always masked. `mask_personal=False` sends personal data as typed. An `Entities` lens is never masked, because it needs the raw text to locate each name.
 
 ## Named judges and `JUDGES`
 
@@ -137,7 +139,7 @@ AI_SDK_OVERSIGHT = {
 }
 ```
 
-`api_key_env` names the environment variable holding the key, so the key never sits in settings. A judge whose variable is unset abstains (`ai_sdk.oversight.W005` says why).
+`api_key_env` names the environment variable holding the key, so the key never sits in settings. A judge whose variable is unset answers the error `not set up`, so `FAIL_MODE` decides (`ai_sdk.oversight.W005` says why at startup).
 
 A small local model at the gate is slower than a hosted classifier. Measure it, then set `DEADLINE_MS["gate"]` to match, or keep it for reflect.
 
@@ -168,7 +170,7 @@ Until its model is loaded (downloaded once, then about a second), it answers `un
 
 :badge[Optional]{variant="secondary"} :badge[typesafe extra]{variant="outline"} :badge[Commercial service]{variant="outline"}
 
-`Judge.typesafe()` asks TypeSafe, a hosted, commercial classification service. It is optional. It needs the `typesafe` extra (`pip install "django-ai-sdk[typesafe]"`) and the `TYPESAFE_API_KEY` Django setting, and without either it abstains (`ai_sdk.oversight.W005`). Nothing in the SDK uses it unless a deployment names it:
+`Judge.typesafe()` asks TypeSafe, a hosted, commercial classification service. It is optional. It needs the `typesafe` extra (`pip install "django-ai-sdk[typesafe]"`) and the `TYPESAFE_API_KEY` Django setting, and without either it answers `not set up`, so `FAIL_MODE` decides (`ai_sdk.oversight.W005`). Nothing in the SDK uses it unless a deployment names it:
 
 ```python
 "JUDGES": {"classifier": {"kind": "typesafe"}}
@@ -185,7 +187,7 @@ A function covers most logic of your own. Subclass `Judge` only for a new engine
 | `external` | Who receives turn content when it runs ("My service"). Empty: it runs in this process. An external judge's failure is `unavailable`, which reflect asks again. |
 | `timeout` | Seconds before its answer is abandoned. |
 
-`missing()` returns why it cannot run on this deployment (a package or key absent), so the judge abstains and `ai_sdk.oversight.W005` says why. An answer with neither a value nor an `error` is `no verdict`, and `FAIL_MODE` applies. Override `answers(lens)` to say which lenses your judge cannot answer at all. A lens none of whose judges can run or answer it answers the error `no judge can run here`, so `FAIL_MODE` decides for it rather than skipping it. For the shape of an answer, use what the lens reads: a yes/no is a bool (or a probability of yes, 0.5 and up is yes), a label one of the lens's labels, a score 0 to 1, found things a list of labels with their `spans`. `confidence` is how sure, from 0 to 1, on your judge's own scale. Set `TEXT_CHARS` to the most text it reads.
+`missing()` returns why it cannot run on this deployment (a package or key absent). The judge is then not asked: it answers the error `not set up: <why>`, so `FAIL_MODE` decides, and `ai_sdk.oversight.W005` says why at startup. An answer with neither a value nor an `error` is `no verdict`, and `FAIL_MODE` applies. Override `answers(lens)` to say which lenses your judge cannot answer at all. A lens none of whose judges can run or answer it answers the error `no judge can run here`, so `FAIL_MODE` decides for it rather than skipping it. For the shape of an answer, use what the lens reads: a yes/no is a bool (or a probability of yes, 0.5 and up is yes), a label one of the lens's labels, a score 0 to 1, found things a list of labels with their `spans`. `confidence` is how sure, from 0 to 1, on your judge's own scale. Set `TEXT_CHARS` to the most text it reads.
 
 For a model that answers typed questions, hosted or local, subclass `Classifier`. Implement `question(lens)` (your API's form of a yes/no, label or score question; `None` for a lens you cannot answer) and `async classify(state, questions, *, timeout=None) -> {name: Answer}`. The base decides what the model reads per lens subject, masks secrets first, refuses a text it would have to cut, sends one stage's questions about the same turn as one call, and rates each source for a "taken from" lens. The TypeSafe judge is built this way.
 

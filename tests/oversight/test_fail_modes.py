@@ -93,6 +93,31 @@ class TestClosedByDefault:
         )
         assert (await gate(name)).blocked
 
+    @pytest.mark.parametrize(("fail_mode", "blocked"), [("closed", True), ("open", False)])
+    async def test_an_unsure_miss_then_a_judge_without_its_key_fails(self, fail_mode, blocked):
+        class UnsureNo(Judge):
+            name = "unsure"
+
+            async def answer(self, lens, context):
+                return Answer(value=False, confidence=0.5)
+
+        class Unkeyed(Judge):
+            name = "unkeyed"
+
+            def missing(self) -> str:
+                return "no API key"
+
+            async def answer(self, lens, context):
+                pytest.fail("a missing judge is never asked")
+
+        name = policy(
+            f"fc-unkeyed-{fail_mode}",
+            [Lens(name="j", stages=[Stage.GATE], judges=[UnsureNo(), Unkeyed()])],
+            [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
+            fail_mode=fail_mode,
+        )
+        assert (await gate(name)).blocked is blocked
+
     async def test_a_rule_that_only_alerts_is_not_raised_by_a_failure(self):
         name = policy(
             "fc-alert",
