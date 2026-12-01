@@ -10,8 +10,6 @@
 
 This is a **beta**. Here's what that means for you:
 
-- **The API may still change** as we find better patterns.
-- **Not for production yet.** Use it for experiments, prototypes and side projects. Keep critical workloads elsewhere until the API is stable.
 - **Watch the repo.** Releases come often. Star and watch it to see them.
 - **Your feedback shapes the SDK.** Break things, open issues and tell us what hurts.
 
