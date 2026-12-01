@@ -145,6 +145,15 @@ jobs:
       - name: Migrations match the models
         run: just check-migrations
 
+      # The ignored chromadb advisories are for Chroma's own server, which the SDK
+      # does not run; no fixed release exists yet.
+      - name: Audit dependencies
+        run: |
+          uv export --all-extras --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt" \
+            --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+
   studio:
     name: Studio against this SDK
     runs-on: ubuntu-latest
