@@ -43,6 +43,14 @@ class OversightConfig(AppConfig):
         setting_changed.connect(
             drop_cached_policies, dispatch_uid="django_ai_sdk.oversight.settings_changed"
         )
+        from django_ai_sdk.oversight.conf import is_durable_installed
+
+        if is_durable_installed():
+            from django_ai_sdk.durable.signals import worker_launched
+
+            worker_launched.connect(
+                apply_dbos_schedule, dispatch_uid="django_ai_sdk.oversight.apply_dbos_schedule"
+            )
 
         from django_ai_sdk.oversight.checks import (
             check_oversight,
@@ -83,6 +91,13 @@ def forget_deleted_user(sender: Any, instance: Any, **kwargs: Any) -> None:
             actor_id,
             actor_id,
         )
+
+
+def apply_dbos_schedule(sender: Any, **kwargs: Any) -> None:
+    from django_ai_sdk.oversight.durable import sync_schedules
+
+    if applied := sync_schedules():
+        logger.info("DBOS runs oversight jobs {}", applied)
 
 
 def drop_cached_policies(setting: str, **kwargs: Any) -> None:

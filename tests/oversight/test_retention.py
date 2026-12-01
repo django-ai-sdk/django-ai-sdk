@@ -126,6 +126,26 @@ class TestNothingPrunes:
         await Turn.objects.filter(id=turn_id).aupdate(status="interrupted")
         assert await sync_to_async(self.ids)() == []
 
+    async def test_a_dbos_schedule_points_at_the_worker_not_at_cron(self, settings):
+        turn_id = await a_turn()
+        await Turn.objects.filter(id=turn_id).aupdate(
+            status="open",
+            created_at=timezone.now() - timedelta(days=2),
+            expires_at=timezone.now() - timedelta(days=3),
+        )
+
+        def hints() -> dict[str, str]:
+            return {m.id: m.hint for m in check_oversight_retention(databases=["default"])}
+
+        unscheduled = await sync_to_async(hints)()
+        assert unscheduled["ai_sdk.oversight.W007"].startswith("Schedule `manage.py oversight_prune`")
+        assert unscheduled["ai_sdk.oversight.W017"].startswith("Schedule `manage.py oversight_sweep`")
+
+        settings.AI_SDK_OVERSIGHT = {"SCHEDULE": {"prune": "0 3 * * *"}}
+        scheduled = await sync_to_async(hints)()
+        assert "runs oversight_prune on DBOS" in scheduled["ai_sdk.oversight.W007"]
+        assert scheduled["ai_sdk.oversight.W017"].startswith("Schedule `manage.py oversight_sweep`")
+
     def test_it_reads_no_database_unless_given_one(self):
         assert check_oversight_retention() == []
 

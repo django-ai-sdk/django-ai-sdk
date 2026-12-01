@@ -10,12 +10,16 @@ from django.utils import timezone
 from django_ai_sdk.checks import dict_setting_errors
 from django_ai_sdk.oversight.conf import (
     FAIL_MODES,
+    SCHEDULED_JOBS,
     STREAM_MODES,
     UNGUARDED_MODES,
     configured,
+    dbos_schedule,
     deadline_ms,
+    is_durable_installed,
     is_enabled,
     is_retention,
+    is_schedule,
     setting,
 )
 from django_ai_sdk.oversight.judges.base import (
@@ -60,6 +64,7 @@ def check_oversight(app_configs: Any = None, **kwargs: Any) -> list[Any]:
         *judge_checks(),
         *default_policy_checks(),
         *found,
+        *schedule_checks(),
         *agent_checks(),
     ]
 
@@ -151,11 +156,39 @@ ACCEPTS: dict[str, tuple[Callable[[Any], bool], str]] = {
         lambda value: value in UNGUARDED_MODES,
         f"one of {_listed(UNGUARDED_MODES)}",
     ),
+    "SCHEDULE": (
+        is_schedule,
+        f"a dict of 5-field cron expressions by job ({_listed(SCHEDULED_JOBS)}),"
+        ' such as {"prune": "0 3 * * *", "sweep": "*/10 * * * *"}; {} schedules nothing',
+    ),
 }
 
 
 def settings_checks() -> list[Error]:
     return dict_setting_errors("AI_SDK_OVERSIGHT", ACCEPTS, PREFIX)
+
+
+def schedule_checks() -> list[Warning]:
+    if not setting("SCHEDULE") or is_durable_installed():
+        return []
+    return [
+        Warning(
+            'AI_SDK_OVERSIGHT["SCHEDULE"] is set, but nothing runs it: '
+            "django_ai_sdk.durable is not installed.",
+            hint="Add 'django_ai_sdk.durable' and run `manage.py ai_sdk_worker`, or remove "
+            "SCHEDULE and run oversight_prune and oversight_sweep from your own scheduler.",
+            id=f"{PREFIX}.W020",
+        )
+    ]
+
+
+def run_hint(job: str, own_schedule: str) -> str:
+    if job in dbos_schedule():
+        return (
+            f'AI_SDK_OVERSIGHT["SCHEDULE"] runs oversight_{job} on DBOS; keep '
+            "`manage.py ai_sdk_worker` running."
+        )
+    return own_schedule
 
 
 def policies_in_use() -> set[str]:
@@ -603,8 +636,11 @@ def retention_checks(databases: Any) -> list[Any]:
         Warning(
             f"Expired oversight rows in database {alias!r} are not deleted: "
             "oversight_prune does not run.",
-            hint="Schedule `manage.py oversight_prune` daily; RETENTION only stamps "
-            "expires_at on each row.",
+            hint=run_hint(
+                "prune",
+                "Schedule `manage.py oversight_prune` daily; RETENTION only stamps "
+                "expires_at on each row.",
+            ),
             id=f"{PREFIX}.W007",
         )
         for alias, late in _per_database(databases, overdue)
@@ -624,8 +660,11 @@ def sweep_checks(databases: Any) -> list[Any]:
         Warning(
             f"Oversight turns in database {alias!r} stay open for more than a day: "
             "oversight_sweep does not run.",
-            hint="Schedule `manage.py oversight_sweep`, for example every 10 minutes. A turn "
-            "whose run crashed or whose process died stays open until it is swept.",
+            hint=run_hint(
+                "sweep",
+                "Schedule `manage.py oversight_sweep`, for example every 10 minutes. A turn "
+                "whose run crashed or whose process died stays open until it is swept.",
+            ),
             id=f"{PREFIX}.W017",
         )
         for alias, late in _per_database(databases, stale)
