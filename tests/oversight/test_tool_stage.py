@@ -11,19 +11,19 @@ from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
     L,
-    PatternLens,
+    Lens,
     Policy,
     RestrictTools,
     Rule,
+    open_turn,
     register_policy,
 )
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.guard.masking import TurnMasks
 from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
 from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     Storage,
     broken,
     chat,
@@ -108,7 +108,7 @@ class TestTools:
         name = policy(
             "test-live-arguments",
             [
-                FnLens(
+                fn_lens(
                     name="names_her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -142,13 +142,13 @@ class TestTools:
         name = policy(
             "test-own-refusal",
             [
-                FnLens(
+                fn_lens(
                     name="to_her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
                     fn=lambda text, v: "Jansen" in text,
                 ),
-                PatternLens(name="wire", stages=[Stage.GATE], patterns=[r"wire the money"]),
+                Lens.pattern(name="wire", stages=[Stage.GATE], patterns=[r"wire the money"]),
             ],
             [
                 Rule(
@@ -170,7 +170,7 @@ class TestTools:
         assert not await RuleMatch.objects.filter(rule="no_wires").aexists()
 
     async def test_a_call_id_used_again_still_has_its_result_masked(self):
-        from django_ai_sdk.oversight import Block, Mask, PIILens
+        from django_ai_sdk.oversight import Block, Mask
         from haystack.dataclasses import ChatMessage as HaystackChatMessage
         from haystack.dataclasses import ToolCall as HaystackToolCall
 
@@ -184,13 +184,13 @@ class TestTools:
         name = policy(
             "test-call-id-again",
             [
-                FnLens(
+                fn_lens(
                     name="her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
                     fn=lambda text, v: "Mevrouw" in text,
                 ),
-                PIILens(name="iban", stages=[Stage.GATE], kinds=["iban"]),
+                Lens.pii(name="iban", stages=[Stage.GATE], kinds=["iban"]),
             ],
             [
                 Rule("not_her", when=L("her").is_true, then=Block("No."), mode=ENFORCE),
@@ -216,7 +216,7 @@ class TestTools:
         name = policy(
             "test-openai-arguments",
             [
-                FnLens(
+                fn_lens(
                     name="her",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -243,36 +243,39 @@ class TestTools:
 
     async def test_the_gate_can_take_every_tool_away(self):
         agent = make_agent(["ok"], Storage())
-        guard = await TurnGuard.start(agent, channel="test", input="something sneaky")
-        await guard.gate()
-        assert guard.restrict == []
-        reason = await guard.tool_call(ToolCall(name="anything"))
-        assert reason
+        async with open_turn(agent, channel="test", input="something sneaky") as opened:
+            guard = opened.guard
+            await guard.gate()
+            assert guard.restrict == []
+            reason = await guard.tool_call(ToolCall(name="anything"))
+            assert reason
 
     async def test_a_refused_call_stays_refused_when_retried(self):
-        guard = await TurnGuard.start(make_agent([], None), channel="test", input="go")
-        await guard.gate()
-        call = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
-        assert await guard.tool_call(call) == "No."
-        assert await guard.tool_call(call) == "No."
-        turn_id = await guard.close()
+        async with open_turn(make_agent([], None), channel="test", input="go") as opened:
+            guard = opened.guard
+            await guard.gate()
+            call = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
+            assert await guard.tool_call(call) == "No."
+            assert await guard.tool_call(call) == "No."
+            turn_id = await guard.close()
         assert await RuleMatch.objects.filter(turn_id=turn_id, rule="no_secret_tools").acount() == 1
 
     async def test_a_corrected_call_after_a_refusal_is_judged_again(self):
-        guard = await TurnGuard.start(make_agent([], None), channel="test", input="go")
-        await guard.gate()
-        refused = ToolCall(name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"})
-        assert await guard.tool_call(refused) == "No."
-        assert guard.allows_tool("send")
-        assert await guard.tool_call(ToolCall(name="send", arguments={"text": "hello"})) is None
-        await guard.close()
+        async with open_turn(make_agent([], None), channel="test", input="go") as opened:
+            guard = opened.guard
+            await guard.gate()
+            refused = ToolCall(
+                name="send", arguments={"text": "sk-proj-abcdefghijklmnopqrstuvwxyz12"}
+            )
+            assert await guard.tool_call(refused) == "No."
+            assert guard.allows_tool("send")
+            assert await guard.tool_call(ToolCall(name="send", arguments={"text": "hello"})) is None
 
     async def test_a_lens_reads_the_turns_thread(self):
-        guard = await TurnGuard.start(
+        async with open_turn(
             make_agent([], None), channel="test", thread_id="t-42", input="go"
-        )
-        assert guard.context.thread_id == "t-42"
-        await guard.close()
+        ) as opened:
+            assert opened.guard.context.thread_id == "t-42"
 
     async def test_a_headless_tool_loop_reports_its_calls(self):
         from haystack.components.generators.chat import MockChatGenerator
@@ -281,7 +284,6 @@ class TestTools:
         from haystack.tools import Tool
 
         from django_ai_sdk.adapters.base import Run
-        from django_ai_sdk.oversight.guard import guarding
 
         call = HaystackToolCall(tool_name="lookup", arguments={"q": "x"}, id="t1")
         generator = MockChatGenerator(
@@ -312,14 +314,14 @@ class TestTools:
             async def get_pipeline_adapter(self, thread_id=None, user=None):
                 raise NotImplementedError
 
-        guard = await TurnGuard.start(make_agent([], None), channel="api", input="look it up")
-        with (
-            patch.object(Headless, "get_tools", AsyncMock(return_value=[lookup])),
-            guarding(guard),
-        ):
-            reply = await Headless().run(
-                [ChatMessage(role="user", content="look it up")], response_format=None, tools=True
-            )
+        async with open_turn(make_agent([], None), channel="api", input="look it up") as opened:
+            guard = opened.guard
+            with patch.object(Headless, "get_tools", AsyncMock(return_value=[lookup])):
+                reply = await Headless().run(
+                    [ChatMessage(role="user", content="look it up")],
+                    response_format=None,
+                    tools=True,
+                )
         assert reply == "Found."
         [seen] = guard.context.tool_calls
         assert (seen.id, seen.name, seen.arguments, seen.result) == (
@@ -353,7 +355,7 @@ class TestToolStage:
         class Narrowing(Policy):
             name = "test-narrowing"
             lenses = [  # noqa: RUF012
-                PatternLens(
+                Lens.pattern(
                     name="risky",
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
@@ -376,6 +378,68 @@ class TestToolStage:
         refused = await guard.tool_call(ToolCall(name="send", arguments={"text": "hi"}))
         assert refused == str(TOOL_UNAVAILABLE_MESSAGE)
         assert await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"})) is None
+
+    async def test_a_mask_on_a_rule_reading_a_tool_call_lens_blocks_the_call(self):
+        from django_ai_sdk.oversight import Mask
+
+        name = policy(
+            "test-tool-mask-blocks",
+            [
+                Lens.pattern(
+                    name="risky",
+                    subject=Subject.TOOL_CALL,
+                    stages=[Stage.TOOL],
+                    patterns=[r"\bdelete\b"],
+                ),
+                Lens.pii(name="mail", stages=[Stage.GATE], kinds=["email"]),
+            ],
+            [
+                Rule(
+                    "hide_on_risk",
+                    when=L("risky").is_true,
+                    then=Mask(lenses=["mail"], message="Not run."),
+                    mode=ENFORCE,
+                )
+            ],
+        )
+        guard = await start(name)
+        await guard.gate()
+        refused = await guard.tool_call(ToolCall(name="lookup", arguments={"q": "delete"}))
+        assert refused == "Not run."
+        assert await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"})) is None
+        turn = await closed_turn(guard)
+        assert turn.outcome == "blocked"
+        assert (await RuleMatch.objects.aget(turn=turn, rule="hide_on_risk")).acted
+
+    @pytest.mark.parametrize("mode", ["closed", "open"])
+    async def test_a_mask_on_a_tool_call_rule_whose_lens_fails_blocks_unless_open(self, mode):
+        from django_ai_sdk.oversight import Block, Mask
+
+        name = policy(
+            f"test-tool-mask-fails-{mode}",
+            [
+                fn_lens(name="risky", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken),
+                Lens.pii(name="mail", stages=[Stage.GATE], kinds=["email"]),
+            ],
+            [
+                Rule(
+                    "hide_on_risk",
+                    when=L("risky").is_true,
+                    then=Mask(lenses=["mail"], message="Not run."),
+                    mode=ENFORCE,
+                )
+            ],
+        )
+        with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": mode}):
+            guard = await start(name)
+            await guard.gate()
+            refused = await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"}))
+        if mode == "closed":
+            assert refused == str(Block.DEFAULT_MESSAGE)
+            [match] = guard.matched
+            assert match.failed and [a.kind for a in match.acted] == ["block"]
+        else:
+            assert refused is None and not guard.matched
 
 
 @pytest.mark.django_db(transaction=True)
@@ -415,7 +479,7 @@ class TestToolResultMasking:
             assert await guard.mask_text(self.IBAN_RESULT) == str(UNCHECKED_TEXT)
 
     async def test_a_result_too_long_to_judge_is_withheld_without_firing_the_block(self):
-        from django_ai_sdk.oversight import Block, JudgeLens
+        from django_ai_sdk.oversight import Block, Lens
         from django_ai_sdk.oversight.guard.notices import UNCHECKED_TEXT
         from django_ai_sdk.oversight.judges.base import TOO_LONG, Judge
         from django_ai_sdk.oversight.types import Answer
@@ -430,7 +494,7 @@ class TestToolResultMasking:
         class Fraud(Policy):
             name = "test-fraud-long-result"
             lenses = [  # noqa: RUF012
-                JudgeLens(name="pressure", question="Pushes a payment?", judges=[ShortOnly()])
+                Lens(name="pressure", question="Pushes a payment?", judges=[ShortOnly()])
             ]
             rules = [  # noqa: RUF012
                 Rule("stop_fraud", when=L("pressure").is_true, then=Block("No."), mode=ENFORCE)
@@ -449,30 +513,30 @@ class TestToolResultMasking:
         def rules(lens: str) -> list[Rule]:
             return [Rule("would_stop", when=L(lens).is_true, then=Block())]
 
-        found = PatternLens(name="leak", stages=[Stage.GATE], patterns=[r"wire it"])
+        found = Lens.pattern(name="leak", stages=[Stage.GATE], patterns=[r"wire it"])
         guard = await start(policy("test-report-result", [found], rules("leak")))
         await guard.gate()
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
         turn = await closed_turn(guard)
         row = await RuleMatch.objects.aget(turn=turn, rule="would_stop", stage="tool")
         assert not row.acted and turn.outcome == "allowed"
-        down = FnLens(name="down", stages=[Stage.GATE], fn=broken)
+        down = fn_lens(name="down", stages=[Stage.GATE], fn=broken)
         guard = await start(policy("test-report-result-down", [down], rules("down")))
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
 
     async def test_a_failed_lens_only_a_report_block_and_an_alert_read_withholds_nothing(self):
-        from django_ai_sdk.oversight import Alert, Block
+        from django_ai_sdk.oversight import Notify, Block
 
-        down = FnLens(name="down", stages=[Stage.GATE], fn=broken)
+        down = fn_lens(name="down", stages=[Stage.GATE], fn=broken)
         rules = [
             Rule("would_stop", when=L("down").is_true, then=Block()),
-            Rule("tell", when=L("down").is_true, then=Alert("info"), mode=ENFORCE),
+            Rule("tell", when=L("down").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE),
         ]
         guard = await start(policy("test-report-down-alert", [down], rules))
         assert await guard.mask_text("Please wire it today") == "Please wire it today"
 
     async def test_a_lens_about_the_writer_does_not_judge_tool_results(self):
-        from django_ai_sdk.oversight import Block, L, PatternLens, Policy, RestrictTools, Rule
+        from django_ai_sdk.oversight import Block, L, Policy, RestrictTools, Rule
         from django_ai_sdk.oversight.guard.masking import other_text_lenses
         from django_ai_sdk.oversight.registry import get_resolved_policy
 
@@ -480,13 +544,13 @@ class TestToolResultMasking:
         class Writer(Policy):
             name = "test-writer"
             lenses = [
-                PatternLens(
+                Lens.pattern(
                     name="relative",
                     stages=[Stage.GATE],
                     patterns=[r"my mother"],
                     judges_tool_results=False,
                 ),
-                PatternLens(name="leak", stages=[Stage.GATE], patterns=[r"wire it"]),
+                Lens.pattern(name="leak", stages=[Stage.GATE], patterns=[r"wire it"]),
             ]
             rules = [
                 Rule(
@@ -506,14 +570,14 @@ class TestToolResultMasking:
         assert guard.restrict is None
 
     async def test_a_masking_lens_masks_tool_results_whatever_it_says(self):
-        from django_ai_sdk.oversight import L, Mask, PIILens, Policy, Rule
+        from django_ai_sdk.oversight import L, Mask, Policy, Rule
         from django_ai_sdk.oversight.guard.masking import other_text_lenses
         from django_ai_sdk.oversight.registry import get_resolved_policy
 
         @register_policy
         class Masked(Policy):
             name = "test-mask-anyway"
-            lenses = [PIILens(name="pii", stages=[Stage.GATE], judges_tool_results=False)]
+            lenses = [Lens.pii(name="pii", stages=[Stage.GATE], judges_tool_results=False)]
             rules = [Rule("mask_pii", when=L("pii").is_true, then=Mask(), mode=ENFORCE)]
 
         policy = await get_resolved_policy("test-mask-anyway")
@@ -560,18 +624,18 @@ class TestOverLengthResults:
         return Answer(value=["person"] if spans else [], spans=spans)
 
     def masking(self, name: str) -> str:
-        from django_ai_sdk.oversight import Entities, JudgeLens, Mask
+        from django_ai_sdk.oversight import Entities, Lens, Mask
 
-        lens = JudgeLens(
-            name="names", question="Names?", answer=Entities, judges=[self.short_judge(self.names)]
+        lens = Lens(
+            name="names", question="Names?", answer=Entities(), judges=[self.short_judge(self.names)]
         )
         return policy(name, [lens], [Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)])
 
     async def blocks(self, name, fn, when, text, **lens):
-        from django_ai_sdk.oversight import Block, JudgeLens
+        from django_ai_sdk.oversight import Block, Lens
         from django_ai_sdk.oversight.guard.notices import BLOCKED_TEXT
 
-        judged = JudgeLens(name="x", question="?", judges=[self.short_judge(fn)], **lens)
+        judged = Lens(name="x", question="?", judges=[self.short_judge(fn)], **lens)
         guard = await start(
             policy(name, [judged], [Rule("r", when=when, then=Block("No."), mode=ENFORCE)])
         )
@@ -604,7 +668,7 @@ class TestOverLengthResults:
             return Answer(value=0.2 if "made up" in text else 0.9, confidence=0.9)
 
         text = "x" * 250 + "made up"
-        assert await self.blocks("test-chunk-score", grounded, L("x") < 0.5, text, answer=Score)
+        assert await self.blocks("test-chunk-score", grounded, L("x") < 0.5, text, answer=Score())
 
     async def test_a_confident_finding_is_not_diluted_by_an_unsure_chunk(self):
         from django_ai_sdk.oversight.types import Answer
@@ -643,10 +707,10 @@ class TestOverLengthResults:
                 raise RuntimeError("down")
             return self.names(text)
 
-        from django_ai_sdk.oversight import Entities, JudgeLens, Mask
+        from django_ai_sdk.oversight import Entities, Lens, Mask
 
         judge = self.short_judge(names_or_down)
-        lens = JudgeLens(name="names", question="Names?", answer=Entities, judges=[judge])
+        lens = Lens(name="names", question="Names?", answer=Entities(), judges=[judge])
         mask = Rule("m", when=L("names").is_true, then=Mask(), mode=ENFORCE)
         name = policy("test-chunk-down", [lens], [mask])
         guard = await start(name)

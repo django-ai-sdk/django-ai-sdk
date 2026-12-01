@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterator, Mapping, Set
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -221,6 +222,19 @@ class Action:
         return f"<{type(self).__name__} {self.params()}>"
 
 
+DEFAULT_MESSAGE: Promise = _("This request can't be answered here.")
+TOOL_UNAVAILABLE_MESSAGE: Promise = _("This tool is not available for this request.")
+
+
+def with_default_text[T: Action](action: T) -> T:
+    """A copy that shows its default text, as a failed match does."""
+    if not isinstance(action, Block | RestrictTools | Mask) or not action.message:
+        return action
+    plain = copy.copy(action)
+    plain.message = Block.DEFAULT_MESSAGE if isinstance(plain, Block) else ""
+    return plain
+
+
 def _severity(value: str) -> str:
     try:
         return str(Severity(value))
@@ -230,16 +244,6 @@ def _severity(value: str) -> str:
         ) from None
 
 
-class Alert(Action):
-    kind = "alert"
-
-    def __init__(self, severity: str = "warning") -> None:
-        self.severity = _severity(severity)
-
-    def params(self) -> dict[str, Any]:
-        return {"severity": self.severity}
-
-
 class Mask(Action):
     """Mask the spans `lenses` found (default: every lens the rule reads)."""
 
@@ -247,16 +251,32 @@ class Mask(Action):
     outcome = Outcome.MASKED
     effective = (Stage.GATE, Stage.FINISH, Stage.REFLECT)
 
-    def __init__(self, lenses: list[str] | None = None, template: str = "[{label}]") -> None:
+    def __init__(
+        self,
+        lenses: list[str] | None = None,
+        template: str = "[{label}]",
+        *,
+        message: str | Promise = "",
+    ) -> None:
         try:
             template.format(label="X")
         except (KeyError, IndexError, ValueError) as exc:
             raise ValueError(f"Mask template {template!r} must only use {{label}}: {exc}") from exc
         self.lenses = list(lenses or [])
         self.template = template
+        self.message = message
+
+    @property
+    def shown(self) -> str:
+        """The text shown when the mask cannot say where and the rule blocks instead."""
+        return str(self.message or DEFAULT_MESSAGE)
 
     def params(self) -> dict[str, Any]:
-        return {"lenses": self.lenses, "template": self.template}
+        return {
+            "lenses": self.lenses,
+            "template": self.template,
+            **({"message": str(self.message)} if self.message else {}),
+        }
 
 
 class RestrictTools(Action):
@@ -266,11 +286,16 @@ class RestrictTools(Action):
     outcome = Outcome.RESTRICTED
     effective = (Stage.GATE, Stage.TOOL)
 
-    def __init__(self, names: list[str] | None = None) -> None:
+    def __init__(self, names: list[str] | None = None, *, message: str | Promise = "") -> None:
         self.names = list(names or [])
+        self.message = message
+
+    @property
+    def shown(self) -> str:
+        return str(self.message or TOOL_UNAVAILABLE_MESSAGE)
 
     def params(self) -> dict[str, Any]:
-        return {"names": self.names}
+        return {"names": self.names, **({"message": str(self.message)} if self.message else {})}
 
 
 class Block(Action):
@@ -278,10 +303,14 @@ class Block(Action):
     outcome = Outcome.BLOCKED
     effective = (Stage.GATE, Stage.TOOL, Stage.FINISH)
 
-    DEFAULT_MESSAGE: ClassVar[Promise] = _("This request can't be answered here.")
+    DEFAULT_MESSAGE: ClassVar[Promise] = DEFAULT_MESSAGE
 
     def __init__(self, message: str | Promise = "") -> None:
         self.message = message or self.DEFAULT_MESSAGE
+
+    @property
+    def shown(self) -> str:
+        return str(self.message)
 
     def params(self) -> dict[str, Any]:
         return {"message": str(self.message)}
@@ -298,60 +327,64 @@ class Queue(Action):
 
 
 class Notify(Action):
-    """Send the match to notifiers `to` (default all of NOTIFIERS); also alerts at `severity`."""
+    """Mark the turn at `severity` and send the match to notifiers `to`.
+
+    No `to` sends to every notifier in NOTIFIERS; `to=[]` only marks the turn.
+    """
 
     kind = "notify"
 
-    def __init__(self, to: list[str] | None = None, severity: str = "warning") -> None:
-        self.to = list(to or [])
+    def __init__(self, *, to: list[str] | None = None, severity: str = "warning") -> None:
+        if isinstance(to, str):
+            raise TypeError(f"Notify(to=...) takes a list of notifier names, not {to!r}")
+        self.to = None if to is None else list(to)
         self.severity = _severity(severity)
+
+    @property
+    def marks_only(self) -> bool:
+        return self.to == []
 
     def params(self) -> dict[str, Any]:
         return {"to": self.to, "severity": self.severity}
 
 
 ACTION_KINDS: dict[str, type[Action]] = {
-    cls.kind: cls for cls in (Alert, Mask, RestrictTools, Block, Queue, Notify)
+    cls.kind: cls for cls in (Mask, RestrictTools, Block, Queue, Notify)
 }
 
-ACTION_ORDER = ("block", "restrict_tools", "mask", "queue", "notify", "alert")
-USER_FACING = frozenset({"block", "restrict_tools", "mask"})
-
-
-def build_from_kind[T](
-    registry: Mapping[str, T], node: Mapping[str, Any], what: str
-) -> tuple[T, dict[str, Any]]:
-    rest = dict(node)
-    kind = rest.pop("kind", "")
-    if kind not in registry:
-        raise ImproperlyConfigured(f"Unknown {what} {kind!r}; one of {sorted(registry)}")
-    return registry[kind], rest
+ACTION_ORDER = tuple(cls.kind for cls in (Block, RestrictTools, Mask, Queue, Notify))
+USER_FACING = frozenset({Block.kind, RestrictTools.kind, Mask.kind})
+# The actions a rule keeps when a lens it reads failed and the stage fails closed.
+FAIL_CLOSED_ACTIONS: tuple[type[Action], ...] = (Block, Mask, RestrictTools)
 
 
 def action_from_dict(node: Mapping[str, Any]) -> Action:
-    cls, params = build_from_kind(ACTION_KINDS, node, "action")
-    return cls(**params)
+    params = dict(node)
+    kind = params.pop("kind", "")
+    if kind not in ACTION_KINDS:
+        raise ImproperlyConfigured(f"Unknown action {kind!r}; one of {sorted(ACTION_KINDS)}")
+    return ACTION_KINDS[kind](**params)
 
 
 class Rule:
-    """Reports only until its mode is raised."""
+    """No `mode` takes the declaring policy's `rule_mode`, else the nearest child's, else report."""
 
     def __init__(
         self,
         name: str,
         *,
-        when: Condition | dict[str, Any],
+        when: Condition,
         then: Action | list[Action],
-        mode: Mode | str = Mode.REPORT,
-        message: str = "",
+        mode: Mode | str | None = None,
         notice: str = "",
         description: str = "",
     ) -> None:
+        if not isinstance(when, Condition):
+            raise TypeError(f"Rule {name!r}: `when` is a Condition built with L(...), not {when!r}")
         self.name = name
-        self.when = when if isinstance(when, Condition) else Condition(when)
+        self.when = when
         self.then = [then] if isinstance(then, Action) else list(then)
-        self.mode = Mode(mode)
-        self.message = message
+        self.mode = None if mode is None else Mode(mode)
         self.notice = notice
         self.description = description
 
@@ -366,8 +399,7 @@ class Rule:
             "name": self.name,
             "when": self.when.to_dict(),
             "then": [action.to_dict() for action in self.then],
-            "mode": str(self.mode),
-            "message": self.message,
+            "mode": None if self.mode is None else str(self.mode),
             "notice": self.notice,
             "description": self.description,
         }
@@ -376,10 +408,9 @@ class Rule:
     def from_dict(cls, node: dict[str, Any]) -> Rule:
         return cls(
             node["name"],
-            when=node["when"],
+            when=Condition(node["when"]),
             then=[action_from_dict(a) for a in node.get("then") or []],
-            mode=node.get("mode", Mode.REPORT),
-            message=node.get("message", ""),
+            mode=node.get("mode"),
             notice=node.get("notice", ""),
             description=node.get("description", ""),
         )

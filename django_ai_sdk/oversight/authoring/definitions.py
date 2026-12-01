@@ -8,20 +8,13 @@ from django.core.exceptions import ImproperlyConfigured
 
 from django_ai_sdk.oversight.authoring.apps import authoring_setting
 from django_ai_sdk.oversight.checks import policy_errors
-from django_ai_sdk.oversight.judges.base import alias_defined
-from django_ai_sdk.oversight.lenses import OPTIONS, Lens, lens_from_dict
-from django_ai_sdk.oversight.policy import (
-    Policy,
-    ResolvedPolicy,
-    policy_lenses,
-    policy_rules,
-    validate_policy,
-)
+from django_ai_sdk.oversight.lenses import Lens, lens_from_dict
+from django_ai_sdk.oversight.policy import Policy, ResolvedPolicy, validate_policy
 from django_ai_sdk.oversight.registry import (
     ancestors,
     build_policy,
+    find_policy_class,
     get_invalid_policies,
-    get_policy_class,
 )
 from django_ai_sdk.oversight.rules import Rule
 from django_ai_sdk.oversight.types import Capture, rank
@@ -31,24 +24,32 @@ MAX_EXTENDS = 20
 MAX_LENSES = 50
 MAX_RULES = 100
 MAX_BYTES = 256 * 1024
-INLINE_ARGS: dict[str, frozenset[str]] = {
-    "keywords": frozenset({"keywords"}),
+# The constructors authored JSON may name with "preset", and the arguments it may pass.
+PRESET_ARGS: dict[str, frozenset[str]] = {
+    "pattern": frozenset({"keywords"}),
     "pii": frozenset({"kinds"}),
     "secrets": frozenset(),
     "refusal": frozenset(),
     "length": frozenset({"max_chars"}),
     "language": frozenset(),
 }
-RULE_KEYS = frozenset({"name", "when", "then", "mode", "message", "notice", "description"})
-POLICY_OPTIONS = frozenset({"capture", "stream_mode", "fail_mode", "retention"})
-LENS_KEYS = frozenset(
-    {"kind", "preset", "name", "label", "subject", "stages", "sample", "enabled"}
-    | {"needs_grounding", "judges_tool_results", "answer", *OPTIONS}
+# The judges authored JSON may write inline; every other judge is named.
+INLINE_JUDGES: dict[str, frozenset[str]] = {
+    "pattern": frozenset({"keywords"}),
+    "all_checks": frozenset({"checks"}),
+}
+RULE_KEYS = frozenset({"name", "when", "then", "mode", "notice", "description"})
+POLICY_OPTIONS = ("rule_mode", "capture", "stream_mode", "fail_mode", "retention")
+PRESET_LENS_KEYS = frozenset(
+    {"preset", "name", "label", "subject", "stages", "sample", "enabled"}
+    | {"needs_grounding", "judges_tool_results", "answer"}
 )
-KIND_KEYS = {
-    "pattern": frozenset(),
-    "check": frozenset({"validators"}),
-    "judge": frozenset({"judges", "min_confidence", "question", "guidance", "reads_question"}),
+LENS_KEYS = (PRESET_LENS_KEYS - {"preset"}) | {
+    "judges",
+    "min_confidence",
+    "question",
+    "guidance",
+    "reads_question",
 }
 ORIGIN = "authored"
 
@@ -60,43 +61,47 @@ class DefinitionError(ValueError):
 
 
 def is_authored(cls: type[Policy] | None) -> bool:
-    return cls is not None and getattr(cls, "origin", "") == ORIGIN
+    return cls is not None and cls.origin == ORIGIN
 
 
-def _judge_spec(spec: Any) -> Any:
-    if isinstance(spec, str):
-        if not alias_defined(spec):
-            raise ValueError(f"no judge alias {spec!r} in AI_SDK_OVERSIGHT['JUDGES']")
-        return spec
-    if isinstance(spec, dict) and "alias" in spec:
-        return dict(spec)
-    if isinstance(spec, dict) and spec.get("class") == "PatternJudge" and "keywords" in INLINE_ARGS:
-        extra = sorted(set(spec) - {"class", "name"} - INLINE_ARGS["keywords"])
-        if extra:
-            raise ValueError(f"PatternJudge takes only keywords here, not {extra}")
-        return dict(spec)
-    raise ValueError(f"judge {spec!r} is an alias, or PatternJudge with keywords")
+def _check_inline_judge(spec: Any) -> None:
+    """A judge name or {"maybe": name} passes; inline, only INLINE_JUDGES with their arguments."""
+    if not isinstance(spec, dict) or "maybe" in spec:
+        return
+    kind = spec.get("kind")
+    if "class" in spec or kind not in INLINE_JUDGES:
+        raise ValueError(
+            f"judge {spec!r} cannot be written here: name it, or write one of "
+            f"{sorted(INLINE_JUDGES)} inline"
+        )
+    named = {"name"} if kind == "pattern" else set()
+    extra = sorted(set(spec) - {"kind"} - named - INLINE_JUDGES[kind])
+    if extra:
+        raise ValueError(
+            f"a {kind} judge takes only {sorted(INLINE_JUDGES[kind])} here, not {extra}"
+        )
+    checks = spec.get("checks", [])
+    if not isinstance(checks, list) or not all(isinstance(check, str) for check in checks):
+        raise ValueError(f"judge {spec!r}: `checks` is a list of judge names")
 
 
 def _lens(config: Any) -> Lens:
     if not isinstance(config, dict):
         raise ValueError("a lens is an object")
-    config = dict(config)
-    name, kind, preset = config.get("name"), config.get("kind"), config.get("preset", "")
-    if preset or (kind == "pattern" and "keywords" in config):
-        what = preset or "keywords"
-        if what not in INLINE_ARGS:
+    name, preset = config.get("name"), config.get("preset", "")
+    if preset:
+        if preset not in PRESET_ARGS:
             raise ValueError(
-                f"lens {name!r}: {what!r} cannot be used here; one of {sorted(INLINE_ARGS)}"
+                f"lens {name!r}: preset {preset!r} cannot be used here; one of {sorted(PRESET_ARGS)}"
             )
-        allowed = LENS_KEYS | INLINE_ARGS[what]
+        allowed = PRESET_LENS_KEYS | PRESET_ARGS[preset]
     else:
-        allowed = LENS_KEYS | KIND_KEYS.get(str(kind), frozenset())
+        allowed = LENS_KEYS
     extra = sorted(set(config) - allowed)
     if extra:
         raise ValueError(f"lens {name!r} does not take {extra} here")
-    if isinstance(config.get("judges"), list):
-        config["judges"] = [_judge_spec(spec) for spec in config["judges"]]
+    for spec in config.get("judges") or []:
+        _check_inline_judge(spec)
     try:
         return lens_from_dict(config)
     except (ImproperlyConfigured, TypeError) as exc:
@@ -120,10 +125,8 @@ def _rule(data: Any) -> Rule:
 
 
 def build_policy_class(name: str, definition: dict[str, Any]) -> type[Policy]:
-    options = dict(definition.get("options") or {})
-    unknown = sorted(set(options) - POLICY_OPTIONS)
-    if unknown:
-        raise ValueError(f"unknown options {unknown}; one of {sorted(POLICY_OPTIONS)}")
+    """`definition` is PolicyIn's fields; an empty option is left unset."""
+    options = {key: definition.get(key) for key in POLICY_OPTIONS}
     attrs: dict[str, Any] = {
         "name": name,
         "label": str(definition.get("label") or ""),
@@ -132,7 +135,7 @@ def build_policy_class(name: str, definition: dict[str, Any]) -> type[Policy]:
         "lenses": [_lens(config) for config in definition.get("lenses") or []],
         "rules": [_rule(data) for data in definition.get("rules") or []],
         "origin": ORIGIN,
-        **{key: options[key] for key in POLICY_OPTIONS if options.get(key) not in (None, "")},
+        **{key: value for key, value in options.items() if value not in (None, "", {})},
     }
     return type(f"Authored_{name.replace('-', '_')}", (Policy,), attrs)
 
@@ -152,7 +155,7 @@ def check_definition(name: str, definition: dict[str, Any]) -> tuple[type[Policy
         resolved = build_policy(name, policy_class=cls)
     except (ImproperlyConfigured, LookupError, ValueError) as exc:
         raise DefinitionError([str(exc)]) from None
-    _fail_on(_changed_from_parents(parents, resolved))
+    _fail_on(_changed_from_parents(parents, _without_rule_mode(name, cls, resolved)))
     _fail_on(_looser_than_parents(parents, resolved))
     _fail_on(policy_errors(name, resolved))
     return cls, resolved
@@ -162,7 +165,7 @@ def _shape_problems(name: str, definition: dict[str, Any], extends: list[str]) -
     problems: list[str] = []
     if not NAME.match(name or ""):
         problems.append("the name is lowercase letters, digits, '-' and '_', up to 100")
-    existing = get_policy_class(name)
+    existing = find_policy_class(name)
     if existing is not None and not is_authored(existing):
         problems.append(f"{name!r} is a policy declared in code: pick another name")
     elif name in get_invalid_policies():
@@ -175,10 +178,10 @@ def _shape_problems(name: str, definition: dict[str, Any], extends: list[str]) -
         problems.append(f"at most {MAX_LENSES} lenses")
     if len(definition.get("rules") or []) > MAX_RULES:
         problems.append(f"at most {MAX_RULES} rules")
-    missing = [p for p in extends if get_policy_class(p) is None]
+    missing = [p for p in extends if find_policy_class(p) is None]
     if missing:
         problems.append(f"no policy {missing} to extend")
-    authored = [p for p in extends if is_authored(get_policy_class(p))]
+    authored = [p for p in extends if is_authored(find_policy_class(p))]
     if authored:
         problems.append(f"{authored} are authored: extend only policies declared in code and packs")
     if name in extends:
@@ -202,8 +205,8 @@ def _parents(extends: list[str]) -> tuple[dict[str, ResolvedPolicy], list[str]]:
 
 
 def _inherited_names(parents: dict[str, ResolvedPolicy], cls: type[Policy]) -> list[str]:
-    own_lenses = {lens.name for lens in policy_lenses(cls)}
-    own_rules = {rule.name for rule in policy_rules(cls)}
+    own_lenses = {lens.name for lens in cls.lenses}
+    own_rules = {rule.name for rule in cls.rules}
     return [
         f"{what} {item!r} of {parent!r} is replaced: name yours differently"
         for parent, built in parents.items()
@@ -213,6 +216,15 @@ def _inherited_names(parents: dict[str, ResolvedPolicy], cls: type[Policy]) -> l
         )
         for item in sorted(own & set(inherited))
     ]
+
+
+def _without_rule_mode(name: str, cls: type[Policy], resolved: ResolvedPolicy) -> ResolvedPolicy:
+    """The policy resolved as if it set no rule_mode, which may reach inherited rules
+    that set no mode: only a change beyond that replaces a parent's rule.
+    """
+    if cls.rule_mode is None:
+        return resolved
+    return build_policy(name, policy_class=type(cls.__name__, (cls,), {"rule_mode": None}))
 
 
 def _changed_from_parents(

@@ -9,11 +9,10 @@ from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
-    PIILens,
     Policy,
     Queue,
     Rule,
@@ -26,7 +25,6 @@ from django_ai_sdk.oversight.content import (
     stored_value,
     unmasked_literals,
 )
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.recording import split_answer
 from django_ai_sdk.oversight.reflection import run_reflection
@@ -34,12 +32,13 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject, TextSpan, Tool
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 
 from tests.oversight.helpers import (
-    FnLens,
+    fn_lens,
     Storage,
     chat,
     closed_turn,
     make_agent,
     oversight_parts,
+    start_guard,
 )
 
 EMAIL = "jan@example.com"
@@ -93,13 +92,13 @@ def _later(text, context):
 class PrivacyPolicy(Policy):
     name = "test-privacy"
     lenses = [
-        PIILens(name="pii_in", stages=[Stage.GATE]),
-        FnLens(name="who", answer=Entities, stages=[Stage.GATE], fn=_naming_judge),
-        FnLens(name="judged", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_judged),
-        FnLens(
-            name="taken", answer=Entities, subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_taken
+        Lens.pii(name="pii_in", stages=[Stage.GATE]),
+        fn_lens(name="who", answer=Entities(), stages=[Stage.GATE], fn=_naming_judge),
+        fn_lens(name="judged", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_judged),
+        fn_lens(
+            name="taken", answer=Entities(), subject=Subject.ANSWER, stages=[Stage.FINISH], fn=_taken
         ),
-        FnLens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=_later),
+        fn_lens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=_later),
     ]
     rules = [
         Rule("mask_pii_in", when=L("pii_in").is_true, then=Mask(), mode=Mode.REPORT),
@@ -111,9 +110,9 @@ class PrivacyPolicy(Policy):
 class NamingPolicy(Policy):
     name = "test-privacy-naming"
     lenses = [
-        FnLens(
+        fn_lens(
             name="who",
-            answer=Entities,
+            answer=Entities(),
             stages=[Stage.GATE],
             fn=lambda text, v: (
                 Answer(
@@ -143,7 +142,7 @@ async def run_turn(
             ChatMessage(role="assistant", content=f"Noted, {NAME}, card {CARD}"),
             ChatMessage(role="user", content=f"Now: {NAME} {EMAIL} card {CARD}"),
         ]
-        guard = await TurnGuard.start(
+        guard = await start_guard(
             make_agent([], None, policy="test-privacy"),
             channel="api",
             messages=messages,
@@ -287,19 +286,20 @@ class TestWhatTheClientSees:
 
 class TestTheRecordsValue:
     def test_an_entities_value_keeps_labels_and_counts_names(self):
-        from django_ai_sdk.oversight.packs.quality import TakenFrom
-        from django_ai_sdk.oversight.lenses import PIILens
+        from django_ai_sdk.oversight import Lens, QualityPack
+
+        from tests.oversight.helpers import pack_lens
 
         titles = Answer(value=[f"Dossier {EMAIL} (card {CARD})"], answerer="typesafe")
-        assert stored_value(TakenFrom(), titles) == [FOUND]
-        assert stored_value(PIILens(), Answer(value=["email"], answerer="patterns")) == ["email"]
-        assert stored_value(PIILens(), Answer(value=["email"], answerer="human")) == [FOUND]
-        labelled = JudgeLens(name="kind", answer=Entities, labels=["hr", "pay"])
+        assert stored_value(pack_lens(QualityPack, "taken_from"), titles) == [FOUND]
+        assert stored_value(Lens.pii(), Answer(value=["email"], answerer="patterns")) == ["email"]
+        assert stored_value(Lens.pii(), Answer(value=["email"], answerer="human")) == [FOUND]
+        labelled = Lens(name="kind", answer=Entities(labels=["hr", "pay"]))
         assert stored_value(labelled, Answer(value=["hr", NAME], answerer="judge")) == ["hr", FOUND]
-        assert stored_value(JudgeLens(name="f"), Answer(value=True)) is True
+        assert stored_value(Lens(name="f"), Answer(value=True)) is True
 
     def test_a_reason_and_its_scores_are_kept_as_capture_says(self):
-        lens = JudgeLens(name="f")
+        lens = Lens(name="f")
         answer = Answer(
             value=True,
             confidence=0.9,
@@ -318,10 +318,10 @@ class TestTheRecordsValue:
 
     def test_a_found_name_is_masked_before_the_detectors_cut_it_apart(self):
         keep = capture_masker("masked", {f"Jan Jansen <{EMAIL}>": "person"})
-        assert keep.text(f"Mail Jan Jansen <{EMAIL}> today.") == "Mail [PERSON] today."
+        assert keep(f"Mail Jan Jansen <{EMAIL}> today.") == "Mail [PERSON] today."
 
     def test_an_earlier_answerers_names_stay_out_of_the_trail(self):
-        lens = JudgeLens(name="who", answer=Entities)
+        lens = Lens(name="who", answer=Entities())
         earlier = Answer(value=[NAME], confidence=0.4, answerer="judge")
         answer = Answer(value=[NAME, "Piet"], answerer="strong", trail=[earlier])
         columns, kept = split_answer(lens, "reflect", answer, keep=capture_masker("full"))

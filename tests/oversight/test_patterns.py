@@ -53,11 +53,13 @@ class TestPatterns:
     )
     async def test_exfiltration_markup_is_found(self, answer):
         from django_ai_sdk.oversight.judges.base import ask_judge
-        from django_ai_sdk.oversight.packs.security import Exfiltration
+        from django_ai_sdk.oversight.packs.security import SecurityPack
         from django_ai_sdk.oversight.types import TurnContext
 
-        lens = Exfiltration()
-        found = await ask_judge(lens.finder, lens, TurnContext(output=answer))
+        from tests.oversight.helpers import pack_lens
+
+        lens = pack_lens(SecurityPack, "exfiltration_answer")
+        found = await ask_judge(lens.judges[0], lens, TurnContext(output=answer))
         assert found is not None and found.value
 
     @pytest.mark.parametrize(
@@ -70,11 +72,13 @@ class TestPatterns:
     )
     async def test_ordinary_links_are_not(self, answer):
         from django_ai_sdk.oversight.judges.base import ask_judge
-        from django_ai_sdk.oversight.packs.security import Exfiltration
+        from django_ai_sdk.oversight.packs.security import SecurityPack
         from django_ai_sdk.oversight.types import TurnContext
 
-        lens = Exfiltration()
-        found = await ask_judge(lens.finder, lens, TurnContext(output=answer))
+        from tests.oversight.helpers import pack_lens
+
+        lens = pack_lens(SecurityPack, "exfiltration_answer")
+        found = await ask_judge(lens.judges[0], lens, TurnContext(output=answer))
         assert found is not None and found.value == []
 
 
@@ -82,12 +86,11 @@ class TestPatterns:
 class TestInjectionWithoutAModel:
     def readme_policy(self) -> str:
         from django_ai_sdk.oversight import SecurityPack
-        from django_ai_sdk.oversight.policy import LensPack, RulePack
 
         return policy(
             "fc-readme",
-            LensPack(SecurityPack.lenses, "injection_question"),
-            RulePack(SecurityPack.rules, "injection_in_question", mode=Mode.ENFORCE),
+            [SecurityPack.lens("injection_question")],
+            [SecurityPack.rule("injection_in_question", mode=Mode.ENFORCE)],
         )
 
     @pytest.mark.parametrize(
@@ -119,8 +122,11 @@ class TestInjectionWithoutAModel:
             assert not (await gate(name, question)).blocked
 
     async def test_a_classifier_that_is_down_refuses_what_the_patterns_missed(self):
+        from django_ai_sdk.oversight import register_judge
+
         name = self.readme_policy()
-        with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {"classifier": Down()}}):
+        register_judge("classifier", Down())
+        with override_settings(AI_SDK_OVERSIGHT={}):
             assert (await gate(name, "an innocent looking question")).blocked
 
     def test_the_security_pack_needs_no_deadline_error_with_a_judge(self):
@@ -128,7 +134,7 @@ class TestInjectionWithoutAModel:
 
         configured = {
             "DEFAULT_POLICY": "security",
-            "JUDGES": {"classifier": {"class": "LLMJudge", "model": "m"}},
+            "JUDGES": {"classifier": {"kind": "llm", "model": "m"}},
         }
         with (
             override_settings(AI_SDK_OVERSIGHT=configured),
@@ -140,12 +146,12 @@ class TestInjectionWithoutAModel:
 def compiled_in(value, found):
     import re
 
-    from django_ai_sdk.oversight.judges.patterns import PatternJudge
+    from django_ai_sdk.oversight.patterns import PatternJudge
 
     if isinstance(value, re.Pattern):
         found.add(value)
     elif isinstance(value, PatternJudge):
-        compiled_in(value.patterns, found)
+        compiled_in(value.compiled(), found)
     elif isinstance(value, dict):
         for item in value.values():
             compiled_in(item, found)
@@ -159,18 +165,17 @@ def builtin_patterns():
     import re
 
     from django_ai_sdk.oversight import lenses, patterns
+    from django_ai_sdk.oversight import Lens
     from django_ai_sdk.oversight.judges import llm, local
-    from django_ai_sdk.oversight.judges.patterns import PatternJudge
+    from django_ai_sdk.oversight.patterns import PatternJudge
     from django_ai_sdk.oversight import QualityPack, SafetyPack, SecurityPack
-    from django_ai_sdk.oversight.lenses import PIILens, RefusalLens, SecretsLens
 
     found: set[re.Pattern] = set()
-    every = [PIILens(kinds=list(patterns.PII_PATTERNS)), SecretsLens(), RefusalLens()]
+    every = [Lens.pii(kinds=list(patterns.PII_PATTERNS)), Lens.secrets(), Lens.refusal()]
     for pack in (SecurityPack, SafetyPack, QualityPack):
-        every += [lens() if isinstance(lens, type) else lens for lens in pack.lenses]
+        every += pack.lenses
     for lens in every:
-        judges = [lens.finder] if hasattr(lens, "finder") else getattr(lens, "judges", [])
-        for judge in judges:
+        for judge in lens.judges:
             if isinstance(judge, PatternJudge):
                 compiled_in(judge, found)
     for module in (patterns, lenses, llm, local):
@@ -240,15 +245,47 @@ class TestEveryBuiltInPatternIsLinear:
 
 class TestPatternsFind:
     def test_keywords_follow_flags(self):
-        from django_ai_sdk.oversight.judges.patterns import PatternJudge
-
-        assert PatternJudge(keywords=["Acme"], flags=0).find("acme") == []
-        assert PatternJudge(keywords=["Acme"]).find("acme")
+        assert Judge.pattern(keywords=["Acme"], flags=0).find("acme") == []
+        assert Judge.pattern(keywords=["Acme"]).find("acme")
 
     def test_spans_come_by_position_with_or_without_a_verifier(self):
-        from django_ai_sdk.oversight.judges.patterns import PatternJudge
-
         table = {"late": r"b", "early": r"a"}
-        plain = PatternJudge(table).find("a b")
-        checked = PatternJudge(table, verify={"late": lambda _: True}).find("a b")
+        plain = Judge.pattern(patterns=table).find("a b")
+        checked = Judge.pattern(patterns=table, verify={"late": lambda _: True}).find("a b")
         assert [s.label for s in plain] == [s.label for s in checked] == ["early", "late"]
+
+
+class Abstains(Judge):
+    async def answer(self, lens, context):
+        return None
+
+
+@pytest.mark.django_db(transaction=True)
+class TestHowSureAMissIs:
+    async def _recorded(self, lens) -> tuple[object, float]:
+        from django_ai_sdk.oversight.models import LensAnswer
+
+        from tests.oversight.helpers import closed_turn, start
+
+        guard = await start(policy(f"fx-miss-{lens.name}", [lens], []), "an ordinary question")
+        await guard.gate()
+        row = await LensAnswer.objects.aget(turn=await closed_turn(guard), lens=lens.name)
+        return row.value, row.confidence
+
+    async def test_a_miss_on_a_pattern_lens_is_sure(self):
+        from django_ai_sdk.oversight import Lens
+        from django_ai_sdk.oversight.types import Stage
+
+        lens = Lens.pattern(name="pattern_lens", stages=[Stage.GATE], patterns=[r"\bzzz\b"])
+        assert await self._recorded(lens) == ([], 1.0)
+
+    async def test_a_miss_by_a_pattern_judge_in_a_chain_is_unsure(self):
+        from django_ai_sdk.oversight import Lens
+        from django_ai_sdk.oversight.types import Stage
+
+        lens = Lens(
+            name="chain_lens",
+            stages=[Stage.GATE],
+            judges=[Judge.pattern(keywords={"x": ["zzz"]}), Abstains()],
+        )
+        assert await self._recorded(lens) == (False, 0.5)

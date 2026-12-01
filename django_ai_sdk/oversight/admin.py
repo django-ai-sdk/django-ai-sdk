@@ -68,6 +68,6 @@ class RuleMatchAdmin(ScopedAdmin):
 
 @admin.register(ReviewItem)
 class ReviewItemAdmin(ScopedAdmin):
-    list_display = ("created_at", "queue", "rule", "status", "agree")
+    list_display = ("created_at", "queue", "rule", "status", "is_agreed")
     list_filter = ("queue", "status")
     exclude = ("note", "resolved_by_id")

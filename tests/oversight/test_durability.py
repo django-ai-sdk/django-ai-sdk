@@ -18,6 +18,7 @@ from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
     Answer,
     L,
+    Lens,
     Mode,
     Notify,
     Policy,
@@ -28,14 +29,16 @@ from django_ai_sdk.oversight.rules import Block, Queue
 from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch, Turn
 from django_ai_sdk.oversight.notifiers import event_id
+from django_ai_sdk.oversight.recording import _notifier_events
 from django_ai_sdk.oversight.reflection import REFLECT_ATTEMPTS, claim_for_reflect, run_reflection
+from django_ai_sdk.oversight.registry import resolve_policy
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Stage, Subject
 from django_tasks.backends.base import BaseTaskBackend
 from haystack.components.generators.chat import MockChatGenerator
 
 from tests.oversight.helpers import (
-    FnLens,
+    fn_lens,
     Storage,
     agent_with,
     chat,
@@ -47,25 +50,25 @@ from tests.oversight.helpers import (
 ENFORCE = Mode.ENFORCE
 
 
-def slow_finish(seconds: float = 0.5) -> FnLens:
+def slow_finish(seconds: float = 0.5) -> Lens:
     async def slow(text: str, context: Any) -> bool:
         await asyncio.sleep(seconds)
         return False
 
-    return FnLens(name="slow", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=slow)
+    return fn_lens(name="slow", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=slow)
 
 
 @register_policy
 class DurablePolicy(Policy):
     name = "test-durable"
     lenses = [
-        FnLens(
+        fn_lens(
             name="asked",
             stages=[Stage.GATE],
             fn=lambda text, context: Answer(value="refund" in context.input, rationale="it asks for one"),
         ),
-        FnLens(name="banned", stages=[Stage.GATE], fn=lambda text, context: "forbidden" in context.input),
-        FnLens(
+        fn_lens(name="banned", stages=[Stage.GATE], fn=lambda text, context: "forbidden" in context.input),
+        fn_lens(
             name="long",
             subject=Subject.ANSWER,
             stages=[Stage.FINISH],
@@ -113,7 +116,7 @@ async def age(turn_id: Any, minutes: int) -> None:
 class ReflectingPolicy(Policy):
     name = "test-durable-reflect"
     lenses = [
-        FnLens(
+        fn_lens(
             name="later",
             subject=Subject.ANSWER,
             stages=[Stage.REFLECT],
@@ -216,7 +219,7 @@ class TestWriteAhead:
         assert await RuleMatch.objects.filter(turn=turn, rule="refunds").acount() == 1
 
     async def test_a_dry_run_writes_nothing(self):
-        result = await dry_run("test-durable", question="I want a refund", answer="ok")
+        result = await dry_run(await resolve_policy("test-durable"), question="I want a refund", answer="ok")
         assert result.outcome == "flagged"
         assert await Turn.objects.acount() == 0
 
@@ -436,7 +439,7 @@ class TestReflectLease:
         await expire_lease(turn_id)
         with patch("django_ai_sdk.oversight.tasks.enqueue_notifications"):
             assert await run_reflection(turn_id) == 1
-        kept = await sync_to_async(commit_reflection)(turn, *judged, lease=stale_lease)
+        kept = await sync_to_async(commit_reflection)(turn, judged, lease=stale_lease)
         assert kept is False
         assert await RuleMatch.objects.filter(turn_id=turn_id, rule="tell_later").acount() == 1
 
@@ -571,7 +574,7 @@ class TestStableEventIds:
         class Noisy(Policy):
             name = "test-durable-noisy"
             lenses = [
-                FnLens(name="always", stages=[Stage.GATE], fn=lambda text, context: True)
+                fn_lens(name="always", stages=[Stage.GATE], fn=lambda text, context: True)
             ]
             rules = [
                 Rule("tell", when=L("always").is_true, then=Notify(), mode=ENFORCE)
@@ -580,7 +583,7 @@ class TestStableEventIds:
         guard = await start("test-durable-noisy", "hello")
         with patch("django_ai_sdk.oversight.tasks.enqueue_notifications"):
             await guard.gate()
-        first, again = guard.notices.notifications(guard.matched), guard.notices.notifications(guard.matched)
+        first, again = _notifier_events(guard, guard.matched), _notifier_events(guard, guard.matched)
         assert [e["id"] for e, _ in first] == [e["id"] for e, _ in again]
         assert first[0][0]["id"] == event_id(guard.id, "tell", "gate")
 
@@ -600,11 +603,13 @@ class TestStableEventIds:
             configured_notifiers,
         )
 
-        log, hook = LogNotifier(), WebhookNotifier("https://example.test/hook")
-        assert (log.name, hook.name) == ("log", "webhook")
+        def built(to: list[str]) -> list[tuple[type, str]]:
+            return [(type(n), n.name) for n in configured_notifiers(to)]
+
+        log, hook = {"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": "https://example.test/hook"}
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [log, hook]}):
-            assert configured_notifiers(Notify(to=["log"]).to) == [log]
-            assert configured_notifiers(Notify().to) == [log, hook]
+            assert built(Notify(to=["log"]).to) == [(LogNotifier, "log")]
+            assert built(Notify().to) == [(LogNotifier, "log"), (WebhookNotifier, "webhook")]
         assert Notify(to=["log"]).to_dict() == {
             "kind": "notify",
             "to": ["log"],
@@ -619,7 +624,7 @@ class TestStableEventIds:
         )
 
         url = "https://example.test/hook"
-        notifiers = ["LogNotifier", {"class": "WebhookNotifier", "url": url}]
+        notifiers = [{"class": "LogNotifier"}, {"class": "WebhookNotifier", "url": url}]
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
             log, hook = configured_notifiers()
         assert isinstance(log, LogNotifier)

@@ -188,7 +188,7 @@ class TestWhatEachOperationShows:
         [item] = (await OversightService.list_reviews(user=reviewer)).items
         assert item.turn.preview == ""
         resolved = await OversightService.resolve_review(
-            item.id, ResolveIn(agree=False, note="Not HR."), user=reviewer
+            item.id, ResolveIn(is_agreed=False, note="Not HR."), user=reviewer
         )
         assert resolved.status == "done"
         assert resolved.note == ""

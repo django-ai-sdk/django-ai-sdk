@@ -13,4 +13,4 @@ class DefaultPolicy(Policy):
     label = "Default"
     description = "All built-in packs, every rule in report mode."
     origin = "pack:default"
-    extends = ["security", "safety", "quality"]  # noqa: RUF012
+    extends = ["security", "safety", "quality"]

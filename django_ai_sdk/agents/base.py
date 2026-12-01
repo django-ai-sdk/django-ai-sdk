@@ -167,9 +167,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     suggestion_generator: type[SuggestionGenerator] | None = None
 
-    # The policy for every turn, in chat and run(): a Policy subclass or a name.
+    # The policy for every turn, in chat and run(): a Policy subclass; a name raises TypeError.
     # None uses AI_SDK_OVERSIGHT["DEFAULT_POLICY"]. False turns oversight off.
-    oversight: type[Policy] | str | Literal[False] | None = None
+    oversight: type[Policy] | Literal[False] | None = None
 
     # Assign the factory, never call it: get_llm() builds it with this agent's model.
     llm: Callable[..., Any] | None = None
@@ -340,7 +340,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         channel: str = "default",
         user: AbstractBaseUser | AnonymousUser | None = None,
         **kwargs: Any,
-    ) -> type[Policy] | str | Literal[False] | None:
+    ) -> type[Policy] | Literal[False] | None:
         """If this raises, or names a policy that cannot load, the turn is blocked unless
         AI_SDK_OVERSIGHT["FAIL_MODE"] is "open".
         """
@@ -576,7 +576,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         tools: bool = False,
         *,
         channel: str | None = None,
-        oversight: type[Policy] | str | Literal[False] | None = None,
+        oversight: type[Policy] | Literal[False] | None = None,
     ) -> T | str | None:
         """A masked question is masked in place in `messages`, so the caller stores that copy.
 
@@ -586,8 +586,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
         from django_ai_sdk.adapters.run import Run
         from django_ai_sdk.agents.tool_agent import default_hooks
+        from django_ai_sdk.oversight.guard.request import TurnRequest
         from django_ai_sdk.oversight.history import history_for, thread_storage
-        from django_ai_sdk.oversight.plugin import TurnRequest, mask_stored_question
+        from django_ai_sdk.oversight.plugin import mask_stored_question
 
         resolved = self.response_format if response_format is self._UNSET else response_format
         rendered_prompt = system_prompt if system_prompt is not None else self.get_system_prompt()
@@ -596,6 +597,14 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         async def admit(request: TurnRequest) -> None:
             mask_stored_question(given, request)
 
+        request = TurnRequest(
+            agent=self,
+            channel=channel,
+            user=user,
+            thread_id=thread_id,
+            oversight=oversight,
+            on_gated=admit,
+        )
         with bind_trace(thread_id=thread_id):
             adapter = await self.get_run_adapter(thread_id=thread_id, user=user)
             if not isinstance(adapter, Run):
@@ -603,14 +612,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                     f"{type(self).__name__}.get_run_adapter() must return a Run, "
                     f"not {type(adapter).__name__}."
                 )
-            sent, vouched = await history_for(
-                self,
-                await thread_storage(self, thread_id),
-                given,
-                channel=channel,
-                user=user,
-                oversight=oversight,
-            )
+            storage = await thread_storage(self, thread_id)
+            sent, request.history_vouched = await history_for(storage, given, request)
             with_tools = tools and resolved is None
             return await adapter.run(
                 sent,
@@ -621,15 +624,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 else None,
                 max_agent_steps=self.max_agent_steps if with_tools else None,
                 hooks=default_hooks(self),
-                request=TurnRequest(
-                    agent=self,
-                    channel=channel,
-                    user=user,
-                    thread_id=thread_id,
-                    oversight=oversight,
-                    history_vouched=vouched,
-                    on_gated=admit,
-                ),
+                request=request,
             )
 
     async def get_run_adapter(

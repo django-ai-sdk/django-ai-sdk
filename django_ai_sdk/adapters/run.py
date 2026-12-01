@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.adapters.interfaces import T
     from django_ai_sdk.common import ChatMessage
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
 
 logger = get_logger(__name__)
 
@@ -154,7 +154,8 @@ class Run:
         Raises `Blocked` when the gate blocked the question or finish withheld the answer,
         and pydantic's `ValidationError` when the last reply still does not fit.
         """
-        from django_ai_sdk.oversight.plugin import TurnRequest, run_with_oversight
+        from django_ai_sdk.oversight.guard.request import TurnRequest
+        from django_ai_sdk.oversight.plugin import run_with_oversight
 
         request = request or TurnRequest()
         request.answer_schema = response_format

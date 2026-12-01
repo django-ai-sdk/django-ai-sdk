@@ -24,7 +24,7 @@ from django_ai_sdk.agents.tool_agent import (
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight.guard import TurnGuard, guarding
 from django_ai_sdk.oversight.guard.notices import UNCHECKED_TEXT
-from django_ai_sdk.oversight.plugin import merge_oversight_hooks
+from django_ai_sdk.oversight.plugin import _merge_oversight_hooks
 from django_ai_sdk.oversight.plugin.hooks import (
     JudgeAnswerHook,
     GateQuestionHook,
@@ -43,6 +43,7 @@ from tests.oversight.helpers import (
     lookup_tool,
     make_agent,
     start,
+    start_guard,
 )
 
 IBAN = "NL91ABNA0417164300"
@@ -62,7 +63,7 @@ class TestHooks:
             max_tool_output_chars=1234,
         )
         built = ToolAgent(config, generator=MockChatGenerator(responses=["x"])).pipeline()
-        hooks = merge_oversight_hooks(merge_oversight_hooks(built.get_component("agent").hooks))
+        hooks = _merge_oversight_hooks(_merge_oversight_hooks(built.get_component("agent").hooks))
         before, after = hooks["before_tool"], hooks["after_tool"]
         assert isinstance(before[0], JudgeToolCallHook)
         assert sum(isinstance(h, JudgeToolCallHook) for h in before) == 1
@@ -78,7 +79,7 @@ class TestHooks:
         assert isinstance(limit_tools, LimitToolChoiceHook)
 
     def test_any_haystack_agent_gets_the_oversight_hooks_when_it_runs(self):
-        hooks = merge_oversight_hooks(HaystackAgent(chat_generator=MockChatGenerator(responses=["x"])).hooks)
+        hooks = _merge_oversight_hooks(HaystackAgent(chat_generator=MockChatGenerator(responses=["x"])).hooks)
         assert any(isinstance(h, JudgeToolCallHook) for h in hooks["before_tool"])
         assert any(isinstance(h, MaskToolResultHook) for h in hooks["after_tool"])
         assert not any(
@@ -90,7 +91,7 @@ class TestHooks:
 class TestToolCallsInTheTurn:
     async def guard(self) -> TurnGuard:
         agent, _ = agent_with("x", policy=RunPolicy)
-        guard = await TurnGuard.start(agent, channel="run", input="find Jan")
+        guard = await start_guard(agent, channel="run", input="find Jan")
         assert guard.active
         return guard
 
@@ -255,10 +256,10 @@ class TestWhatJudgesSayIsKeptLikeTheTurn:
         from django_ai_sdk.oversight import Score
         from django_ai_sdk.oversight.judges.base import ask_judge
         from django_ai_sdk.oversight.types import TurnContext
-        from tests.oversight.helpers import FnLens
+        from tests.oversight.helpers import fn_lens
 
-        lens = FnLens(name="s", answer=Score, fn=lambda text, v: f"call {IBAN}")
-        [step] = lens.steps()
+        lens = fn_lens(name="s", answer=Score(), fn=lambda text, v: f"call {IBAN}")
+        [step] = lens.usable_judges()
         answer = await ask_judge(step, lens, TurnContext(input="x"))
         assert answer.error.startswith("unparsable")
         assert IBAN not in answer.error

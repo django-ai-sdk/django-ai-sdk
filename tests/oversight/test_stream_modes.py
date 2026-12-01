@@ -8,10 +8,10 @@ from unittest.mock import patch
 import pytest
 from django.test import override_settings
 from django_ai_sdk.oversight import (
+    Lens,
     Block,
     L,
     Mask,
-    PIILens,
     Policy,
     Rule,
     register_policy,
@@ -24,7 +24,7 @@ from django_ai_sdk.oversight.stream import HELD_OUTPUT, WITHHELD_OUTPUT
 from tests.factories.db import UserFactory
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     Storage,
     a_thread,
     call,
@@ -42,13 +42,13 @@ def held_policy(policy: str, withhold: bool) -> None:
     class Held(Policy):
         name = policy
         lenses = [
-            FnLens(
+            fn_lens(
                 name="withhold",
                 subject=Subject.ANSWER,
                 stages=[Stage.FINISH],
                 fn=lambda text, v: withhold,
             ),
-            PIILens(
+            Lens.pii(
                 name="mail_out", subject=Subject.ANSWER, stages=[Stage.FINISH], kinds=["email"]
             ),
         ]
@@ -129,7 +129,7 @@ class TestAutoHoldsTheAnswer:
         class SlowFinish(Policy):
             name = "test-held-slow"
             lenses = [
-                FnLens(
+                fn_lens(
                     name="bad",
                     subject=Subject.ANSWER,
                     stages=[Stage.FINISH],

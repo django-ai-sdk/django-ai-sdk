@@ -54,13 +54,28 @@ def setting(key: str) -> Any:
     return setting_from("AI_SDK_OVERSIGHT", DEFAULTS, key)
 
 
-def build_configured[T](spec: Any, base: type[T], package: str) -> T:
-    if isinstance(spec, base):
-        return spec
-    config = {"class": spec} if isinstance(spec, str) else spec
-    if not isinstance(config, dict):
-        raise ImproperlyConfigured(f"{spec!r} is not a {base.__name__}, a class or a config")
-    config = dict(config)
+def validate_choice(key: str, value: Any, choices: tuple[str, ...]) -> str:
+    if value not in choices:
+        raise ValueError(f"{key} {value!r} is not one of {list(choices)}")
+    return str(value)
+
+
+def default_stream_mode() -> str:
+    try:
+        return validate_choice("stream_mode", setting("STREAM_MODE"), STREAM_MODES)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f'AI_SDK_OVERSIGHT["STREAM_MODE"]: {exc}') from None
+
+
+def default_fail_mode() -> str:
+    return "open" if setting("FAIL_MODE") == "open" else "closed"
+
+
+def build_configured[T](spec: dict[str, Any], base: type[T], package: str) -> T:
+    """Build `base` from `{"class": name in package or dotted path, **kwargs}`."""
+    if not isinstance(spec, dict):
+        raise ImproperlyConfigured(f'{spec!r} is not a {{"class": ..., **kwargs}} config')
+    config = dict(spec)
     path = config.pop("class", "")
     if not path:
         raise ImproperlyConfigured(f"{base.__name__} config {config!r} has no 'class'")

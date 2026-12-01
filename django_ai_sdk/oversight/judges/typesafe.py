@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import asyncio
 import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django_ai_sdk.oversight.judges.base import (
     UNSTATED_CONFIDENCE,
     modules_installed,
+    per_loop,
     secret_setting,
     unit,
 )
@@ -17,10 +17,13 @@ from django_ai_sdk.oversight.judges.classifier import (
     ranked_rationale,
     yes_answer,
 )
+from django_ai_sdk.oversight.lenses import Choice, Flag, Score
 from django_ai_sdk.oversight.types import Answer
 
 if TYPE_CHECKING:
-    from django_ai_sdk.oversight.lenses import JudgeLens
+    import asyncio
+
+    from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import Source
 
 TYPESAFE_TIMEOUT = 20.0
@@ -32,8 +35,7 @@ def typesafe_model() -> str | None:
     return secret_setting("TYPESAFE_MODEL") or None
 
 
-# One client per event loop: its pool is bound to the loop that opened it, and
-# background tasks under async_to_sync run on their own loop.
+# One client per event loop and key, through per_loop.
 _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str, Any]] = (
     weakref.WeakKeyDictionary()
 )
@@ -42,12 +44,7 @@ _clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[str, Any]] 
 def api_client(api_key: str) -> Any:
     from typesafe_sdk import AsyncTypeSafeClient
 
-    loop = asyncio.get_running_loop()
-    cached = _clients.get(loop)
-    if cached is None or cached[0] != api_key:
-        cached = (api_key, AsyncTypeSafeClient(api_key=api_key))
-        _clients[loop] = cached
-    return cached[1]
+    return per_loop(_clients, api_key, lambda: AsyncTypeSafeClient(api_key=api_key))
 
 
 class TypeSafe(Classifier):
@@ -58,9 +55,14 @@ class TypeSafe(Classifier):
     name = "typesafe"
 
     def __init__(
-        self, model: str | None = None, *, name: str = "", timeout: float | None = None
+        self,
+        model: str | None = None,
+        *,
+        name: str = "",
+        timeout: float | None = None,
+        text_chars: int | None = None,
     ) -> None:
-        super().__init__(name=name, timeout=timeout)
+        super().__init__(name=name, timeout=timeout, text_chars=text_chars)
         self.model = model
 
     def describe(self) -> dict[str, Any]:
@@ -73,14 +75,15 @@ class TypeSafe(Classifier):
             return "typesafe-sdk is not installed (pip install django-ai-sdk[typesafe])"
         return ""
 
-    def question(self, lens: JudgeLens) -> dict[str, Any] | None:
-        kind = lens.answer.kind
-        if kind == "flag":
-            kind, criteria = "noul", {"true": lens.yes, "false": lens.no}
-        elif kind == "choice":
-            criteria = {label: lens.criteria.get(label) or label for label in lens.labels}
-        elif kind == "score":
-            criteria = [lens.low, lens.middle, lens.high]
+    def question(self, lens: Lens) -> dict[str, Any] | None:
+        answer = lens.answer
+        kind = answer.kind
+        if isinstance(answer, Flag):
+            kind, criteria = "noul", {"true": answer.yes, "false": answer.no}
+        elif isinstance(answer, Choice):
+            criteria = {label: answer.criteria.get(label) or label for label in answer.labels}
+        elif isinstance(answer, Score):
+            criteria = [answer.low, answer.middle, answer.high]
         else:
             return None
         instructions = f"{lens.question}\n{lens.guidance}" if lens.guidance else lens.question

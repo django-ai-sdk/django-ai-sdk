@@ -62,7 +62,7 @@ def run_without(
     assert done.stdout.strip().endswith("ok")
 
 
-def ask(question: str, reply: str, *, policy: str | None = None) -> str:
+def ask(question: str, reply: str, *, policy: type | None = None) -> str:
     import asyncio
 
     from haystack.components.generators.chat import MockChatGenerator

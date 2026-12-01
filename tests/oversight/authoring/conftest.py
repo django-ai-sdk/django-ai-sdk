@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from django_ai_sdk.oversight.authoring.loader import loader
+from django_ai_sdk.oversight.authoring.loader import LoadedPolicies, loaded_policies
 from django_ai_sdk.oversight.registry import register_policy
 from tests.oversight.authoring.helpers import AUTHORING_POLICIES
 
@@ -15,6 +15,6 @@ def authoring_policies(registry_snapshot):
 
 @pytest.fixture(autouse=True)
 def fresh_loader():
-    loader.__init__()
-    yield loader
-    loader.__init__()
+    vars(loaded_policies).update(vars(LoadedPolicies()))
+    yield loaded_policies
+    vars(loaded_policies).update(vars(LoadedPolicies()))

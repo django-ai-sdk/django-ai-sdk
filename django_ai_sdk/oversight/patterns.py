@@ -1,14 +1,28 @@
 from __future__ import annotations
 
+import asyncio
+import bisect
 import json
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from django_ai_sdk.oversight.types import TextSpan
+from django.core.exceptions import ImproperlyConfigured
 
+from django_ai_sdk.oversight.judges.base import MISS_CONFIDENCE, Judge
+from django_ai_sdk.oversight.types import Answer, TextSpan
+
+if TYPE_CHECKING:
+    from django_ai_sdk.oversight.lenses import Lens
+    from django_ai_sdk.oversight.types import TurnContext
+
+# A pattern table: {label: regex or [regexes]}, or a list whose hits take the lens name
+# (and whose misses add no "found none of" note).
 PatternTable = Mapping[str, str | Collection[str]] | Collection[str]
 Verifier = Callable[[str], bool]
+
+# A masked span as the text shows it, such as "[EMAIL]".
+MASK_PLACEHOLDER = re.compile(r"\[([A-Z][A-Z0-9_]*)\]")
 
 
 def luhn_ok(digits: str) -> bool:
@@ -140,7 +154,8 @@ def finds_personal_or_secret(text: str) -> bool:
 def register_pii_kind(
     name: str, pattern: str, *, verify: Verifier | None = None, not_after: str | None = None
 ) -> None:
-    """Add a personal data kind that a PIILens may name in `kinds`, in code or in a stored definition.
+    """Add a personal data kind that Lens.pii and Judge.pattern may name in `kinds`, in code
+    or in a stored definition.
 
     `verify` drops a match that fails it, such as a checksum. `not_after` is a regex for the
     text right before a match that makes it no match, such as an invoice label. Register
@@ -195,3 +210,122 @@ def mask_all(text: str, groups: Iterable[tuple[Iterable[TextSpan], str]]) -> str
         cursor = end
     out.append(text[cursor:])
     return "".join(out)
+
+
+PATTERNS_TIMEOUT = 2.0
+NOT_AFTER_CHARS = 40
+
+
+class CompiledPatterns(NamedTuple):
+    patterns: list[tuple[str, re.Pattern[str]]]
+    not_after: dict[str, re.Pattern[str]]
+
+
+class PatternJudge(Judge):
+    """A hit is sure; a miss has `miss_confidence`, below `min_confidence` by default,
+    so the next judge is asked.
+
+    `kinds` names registered personal data kinds: their patterns come first, then
+    `patterns`, and `verify` and `not_after` default to the registered ones. The
+    table compiles on first use, so a kind registered after the lens counts.
+    """
+
+    timeout = PATTERNS_TIMEOUT
+    name = "patterns"
+
+    def __init__(
+        self,
+        patterns: PatternTable = (),
+        *,
+        keywords: PatternTable = (),
+        kinds: Collection[str] = (),
+        verify: Mapping[str, Verifier] | None = None,
+        not_after: Mapping[str, str] | None = None,
+        flags: int = re.IGNORECASE,
+        miss_confidence: float = MISS_CONFIDENCE,
+        name: str = "",
+        timeout: float | None = None,
+    ) -> None:
+        super().__init__(name=name, timeout=timeout)
+        self.table = patterns
+        self.keywords = keywords
+        self.kinds = list(kinds)
+        self.own_verify = verify
+        self.own_not_after = not_after
+        self.flags = flags
+        self.miss_confidence = miss_confidence
+        self._compiled: CompiledPatterns | None = None
+
+    def pattern_table(self) -> PatternTable:
+        if not self.kinds:
+            return self.table
+        unknown = sorted(set(self.kinds) - set(PII_PATTERNS))
+        if unknown:
+            raise ImproperlyConfigured(
+                f"Unknown personal data kinds {unknown}; known: {sorted(PII_PATTERNS)}"
+            )
+        own = self.table if isinstance(self.table, Mapping) else {"": list(self.table)}
+        return {**{kind: PII_PATTERNS[kind] for kind in self.kinds}, **own}
+
+    def compiled(self) -> CompiledPatterns:
+        """The patterns and the not_after regexes, compiled on first use.
+
+        A bad regex raises re.error, an unknown kind ImproperlyConfigured.
+        """
+        if self._compiled is None:
+            keywords = self.keywords
+            groups = keywords.items() if isinstance(keywords, Mapping) else [("", keywords)]
+            patterns = compile_patterns(self.pattern_table(), self.flags) + [
+                (label, re.compile(r"\b(?:" + "|".join(map(re.escape, words)) + r")\b", self.flags))
+                for label, group in groups
+                if (words := [group] if isinstance(group, str) else list(group))
+            ]
+            given = self.own_not_after
+            before = given if given is not None else (PII_NOT_AFTER if self.kinds else {})
+            not_after = {label: re.compile(p, self.flags) for label, p in before.items()}
+            self._compiled = CompiledPatterns(patterns, not_after)
+        return self._compiled
+
+    @property
+    def verify(self) -> Mapping[str, Verifier]:
+        if self.own_verify is not None:
+            return self.own_verify
+        return PII_VERIFY if self.kinds else {}
+
+    def validate(self, lens: Lens) -> None:
+        self.compiled()
+
+    def labels(self) -> list[str]:
+        return list(dict.fromkeys(label for label, _ in self.compiled().patterns if label))
+
+    def find(self, text: str, default_label: str = "") -> list[TextSpan]:
+        spans: list[TextSpan] = []
+        taken: list[tuple[int, int]] = []
+        patterns, not_after = self.compiled()
+        for label, pattern in patterns:
+            before = not_after.get(label)
+            for start, end in valid_spans(pattern, self.verify.get(label), text):
+                if before and before.search(text[max(0, start - NOT_AFTER_CHARS) : start]):
+                    continue
+                at = bisect.bisect(taken, (start, end))
+                if (at and taken[at - 1][1] > start) or (at < len(taken) and taken[at][0] < end):
+                    continue
+                taken.insert(at, (start, end))
+                spans.append(TextSpan(start=start, end=end, label=label or default_label))
+        return sorted(spans, key=lambda span: span.start)
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
+        text = context.text(lens.subject)
+        if not text:
+            return None
+        spans = await asyncio.to_thread(self.find, text, lens.name)
+        labels = list(dict.fromkeys(span.label for span in spans))
+        notes = [f"found {', '.join(k.replace('_', ' ') for k in labels)}"] if labels else []
+        if not labels and (sought := self.labels()):
+            notes.append(f"found none of: {', '.join(k.replace('_', ' ') for k in sought)}")
+        return Answer(
+            value=lens.answer.from_detections(labels),
+            confidence=1.0 if spans else self.miss_confidence,
+            spans=spans,
+            rationale="; ".join(notes),
+        )

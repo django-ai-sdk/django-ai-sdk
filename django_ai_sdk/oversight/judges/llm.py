@@ -3,9 +3,11 @@ from __future__ import annotations
 import html
 import json
 import re
+import weakref
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.utils.module_loading import import_string
+from pydantic import ValidationError
 
 from django_ai_sdk.oversight.judges.base import (
     HISTORY_ITEM_CHARS,
@@ -16,11 +18,11 @@ from django_ai_sdk.oversight.judges.base import (
     UNSTATED_CONFIDENCE,
     Judge,
     masked_clip,
+    per_loop,
     secret_setting,
     too_long,
     unit,
 )
-from django_ai_sdk.oversight.lenses import JudgeLens
 from django_ai_sdk.oversight.patterns import mask_secrets
 from django_ai_sdk.oversight.types import Answer, Subject
 from django_ai_sdk.pricing import cost_for, token_counts
@@ -54,7 +56,13 @@ TAGS = ("turn", "history", "question", "sources", "source", "answer", "tool_call
 _TAG = re.compile(r"<(\s*/?\s*(?:" + "|".join(TAGS) + r")\b)", re.IGNORECASE)
 
 
-def render_turn(lens: JudgeLens, context: TurnContext) -> str:
+def render_turn(
+    lens: Lens,
+    context: TurnContext,
+    *,
+    input_chars: int = INPUT_CHARS,
+    output_chars: int = OUTPUT_CHARS,
+) -> str:
     parts: list[str] = []
     subject = lens.subject
     if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
@@ -62,7 +70,7 @@ def render_turn(lens: JudgeLens, context: TurnContext) -> str:
         lines = "\n".join(f"{h.role}: {_evidence(h.content, HISTORY_ITEM_CHARS)}" for h in recent)
         parts.append(f"<history>\n{lines}\n</history>")
     if subject in {Subject.QUESTION, Subject.EXCHANGE, Subject.SOURCES, Subject.ANSWER}:
-        parts.append(f"<question>\n{_evidence(context.input, INPUT_CHARS)}\n</question>")
+        parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
     if subject in {Subject.SOURCES, Subject.ANSWER, Subject.EXCHANGE} and (
         evidence := context.grounding(earlier=subject is not Subject.SOURCES)
     ):
@@ -73,12 +81,12 @@ def render_turn(lens: JudgeLens, context: TurnContext) -> str:
         )
         parts.append(f"<sources>\n{rendered}\n</sources>")
     if subject in {Subject.ANSWER, Subject.EXCHANGE}:
-        parts.append(f"<answer>\n{_evidence(context.output, OUTPUT_CHARS)}\n</answer>")
+        parts.append(f"<answer>\n{_evidence(context.output, output_chars)}\n</answer>")
     if subject is Subject.TOOL_CALL and context.tool_call:
         call = context.tool_call
         arguments = json.dumps(call.arguments, ensure_ascii=False, default=str)
         if lens.reads_question:
-            parts.append(f"<question>\n{_evidence(context.input, INPUT_CHARS)}\n</question>")
+            parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
         parts.append(
             f'<tool_call name="{escape_attribute(call.name)}">\n'
             f"{_evidence(arguments, TOOL_ARGUMENTS_CHARS)}\n</tool_call>"
@@ -95,14 +103,15 @@ def escape_attribute(text: str) -> str:
 
 
 def parse_json_reply(text: str) -> dict[str, Any] | None:
-    match = re.search(r"\{.*\}", text or "", re.DOTALL)
-    if not match:
-        return None
-    try:
-        parsed = json.loads(match.group())
-    except json.JSONDecodeError:
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    """The first JSON object in `text`; prose and later objects around it are ignored."""
+    decoder = json.JSONDecoder()
+    for brace in re.finditer(r"\{", text or ""):
+        try:
+            parsed, _ = decoder.raw_decode(text, brace.start())
+        except json.JSONDecodeError:
+            continue
+        return parsed
+    return None
 
 
 class LLMJudge(Judge):
@@ -125,13 +134,22 @@ class LLMJudge(Judge):
         generation_kwargs: dict[str, Any] | None = None,
         timeout: float | None = None,
         name: str = "",
+        text_chars: int | None = None,
     ) -> None:
         self.model = model
-        self.llm = llm
+        self.llm_factory = llm
         self.base_url = base_url
         self.api_key_env = api_key_env
         self.generation_kwargs = generation_kwargs or {}
-        super().__init__(name=name or f"judge:{model or 'default'}", timeout=timeout)
+        super().__init__(
+            name=name or f"judge:{model or 'default'}", timeout=timeout, text_chars=text_chars
+        )
+
+    def text_limits(self) -> tuple[int, int]:
+        """The question and answer limits; `text_chars`, when given, replaces both."""
+        if self.text_chars is not None:
+            return self.text_chars, self.text_chars
+        return INPUT_CHARS, OUTPUT_CHARS
 
     def describe(self) -> dict[str, Any]:
         return {**super().describe(), "model": self.model or "", "base_url": self.base_url}
@@ -141,9 +159,18 @@ class LLMJudge(Judge):
             return f"{self.api_key_env} is not set"
         return ""
 
+    def loop_generator(self) -> Any:
+        """One generator per event loop: its async client is bound to the loop that opened it.
+
+        A changed key builds a new one.
+        """
+        generators = vars(self).setdefault("_generators", weakref.WeakKeyDictionary())
+        key = secret_setting(self.api_key_env) if self.api_key_env else ""
+        return per_loop(generators, key, self.get_generator)
+
     def get_generator(self) -> Any:
-        """A new generator per answer: its async client is bound to the loop that opens it."""
-        factory = self.llm
+        """A new generator."""
+        factory = self.llm_factory
         if isinstance(factory, str):
             factory = import_string(factory)
         kwargs: dict[str, Any] = {"model": self.model} if self.model else {}
@@ -171,21 +198,22 @@ class LLMJudge(Judge):
 
         from django_ai_sdk.generators.schema import schema_kwargs
 
-        assert isinstance(lens, JudgeLens)
+        input_chars, output_chars = self.text_limits()
         if too_long(
             lens,
             context,
-            input_chars=INPUT_CHARS,
-            output_chars=OUTPUT_CHARS,
+            input_chars=input_chars,
+            output_chars=output_chars,
             tool_chars=TOOL_ARGUMENTS_CHARS,
         ):
             return Answer(error=TOO_LONG)
-        generator = self.get_generator()
+        generator = self.loop_generator()
         answer_model = lens.answer_model()
         native_schema = schema_kwargs(generator, answer_model)
         kwargs = {**self.generation_kwargs, **native_schema}
         structured = bool(native_schema)
-        prompt = f"{render_turn(lens, context)}\n\nQuestion: {lens.answer.value_description(lens)}"
+        turn = render_turn(lens, context, input_chars=input_chars, output_chars=output_chars)
+        prompt = f"{turn}\n\nQuestion: {lens.answer.value_description(lens.question)}"
         if lens.guidance:
             prompt += f"\n\nHow to judge:\n{lens.guidance}"
         if not structured:
@@ -203,11 +231,21 @@ class LLMJudge(Judge):
         model_name = str((reply.meta or {}).get("model") or self.model or "")
         if parsed is None:
             return Answer(error=NO_VERDICT, model=model_name)
+        try:
+            verdict = answer_model.model_validate(
+                {
+                    "value": parsed.get("value"),
+                    "confidence": unit(parsed.get("confidence"), UNSTATED_CONFIDENCE),
+                    "rationale": str(parsed.get("rationale") or "")[:RATIONALE_CHARS],
+                }
+            ).model_dump()
+        except ValidationError:
+            return Answer(error=NO_VERDICT, model=model_name)
         prompt_tokens, completion_tokens = token_counts((reply.meta or {}).get("usage"))
         return Answer(
-            value=parsed.get("value"),
-            confidence=unit(parsed.get("confidence"), UNSTATED_CONFIDENCE),
-            rationale=str(parsed.get("rationale") or "")[:RATIONALE_CHARS],
+            value=verdict["value"],
+            confidence=verdict["confidence"],
+            rationale=verdict["rationale"],
             model=model_name,
             tokens=(prompt_tokens or 0) + (completion_tokens or 0) or None,
             cost=cost_for(model_name, prompt_tokens, completion_tokens),

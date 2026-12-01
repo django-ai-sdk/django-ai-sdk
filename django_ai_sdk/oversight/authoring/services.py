@@ -10,12 +10,13 @@ from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.agents import attribute_policy
 from django_ai_sdk.oversight.authoring.apps import authoring_setting
 from django_ai_sdk.oversight.authoring.definitions import (
-    INLINE_ARGS,
+    INLINE_JUDGES,
+    PRESET_ARGS,
     DefinitionError,
     check_definition,
     is_authored,
 )
-from django_ai_sdk.oversight.authoring.loader import loader
+from django_ai_sdk.oversight.authoring.loader import load_authored_policies, loaded_policies
 from django_ai_sdk.oversight.authoring.schemas import (
     CatalogOut,
     PolicyIn,
@@ -25,10 +26,10 @@ from django_ai_sdk.oversight.authoring.schemas import (
     TryOut,
 )
 from django_ai_sdk.oversight.conf import setting as oversight_setting
-from django_ai_sdk.oversight.judges.base import alias_table
-from django_ai_sdk.oversight.lenses import ANSWER_TYPES, LENS_KINDS, get_validators
+from django_ai_sdk.oversight.judges.base import alias_table, registered_judges
+from django_ai_sdk.oversight.lenses import answer_options
 from django_ai_sdk.oversight.permissions import OversightAccess, reader_id
-from django_ai_sdk.oversight.registry import get_policies, get_policy_class, run_policy_loaders
+from django_ai_sdk.oversight.registry import find_policy_class, get_policies, run_policy_loaders
 from django_ai_sdk.oversight.rules import ACTION_KINDS, META_OPS, OPS
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Mode, Stage, Subject
@@ -50,16 +51,15 @@ class AuthoringService(OversightAccess):
         await cls.has_perms(user, VIEW)
         await run_policy_loaders()
         return CatalogOut(
-            lens_kinds=sorted(LENS_KINDS),
-            answers=sorted(ANSWER_TYPES),
+            presets={name: sorted(args) for name, args in sorted(PRESET_ARGS.items())},
+            answers=dict(sorted(answer_options().items())),
+            judges=sorted({*alias_table(), *registered_judges()}),
+            judge_kinds={kind: sorted(args) for kind, args in sorted(INLINE_JUDGES.items())},
             actions=sorted(ACTION_KINDS),
             modes=[str(m) for m in Mode],
             operators=sorted({*OPS, *META_OPS}),
             stages=[str(s) for s in Stage],
             subjects=[str(s) for s in Subject],
-            aliases=sorted(alias_table()),
-            inline={name: sorted(args) for name, args in sorted(INLINE_ARGS.items())},
-            validators=sorted(get_validators()),
             policies=[
                 {"name": name, "label": policy.label or name, "origin": policy.origin}
                 for name, policy in sorted(get_policies().items())
@@ -87,20 +87,19 @@ class AuthoringService(OversightAccess):
     @classmethod
     async def save_policy(cls, name: str, change: PolicyIn, *, user: UserType) -> PolicyOut:
         """Create or replace `name`'s definition. UserError if invalid."""
-        await cls.has_perms(user, AUTHOR)
         definition = change.model_dump()
 
         def replace(row: AuthoredPolicy) -> None:
             for key, value in definition.items():
                 setattr(row, key, value)
 
-        row = await sync_to_async(_save_definition)(name, replace, user, create=True)
-        assert row is not None
-        return _policy_out(row)
+        saved = await _change_policy(name, user, replace, create=True)
+        assert saved is not None
+        return saved
 
     @classmethod
-    async def set_active(cls, name: str, active: bool, *, user: UserType) -> PolicyOut | None:
-        return await _change_policy(name, user, lambda row: setattr(row, "active", active))
+    async def set_active(cls, name: str, is_active: bool, *, user: UserType) -> PolicyOut | None:
+        return await _change_policy(name, user, lambda row: setattr(row, "is_active", is_active))
 
     @classmethod
     async def set_rule_mode(
@@ -141,18 +140,18 @@ class AuthoringService(OversightAccess):
             saved = await AuthoredPolicy.objects.filter(name=name).afirst()
             if saved is None:
                 raise UserError(f"No authored policy {name!r} to try: send a definition.")
-            definition = saved.definition()
+            definition = saved.get_definition()
         try:
             _, resolved = await sync_to_async(check_definition)(name, definition)
         except DefinitionError as exc:
             raise UserError(f"This policy does not check: {exc}") from None
         result = await dry_run(
-            resolved, question=run.input, answer=run.output, tool_calls=run.tool_calls, user=user
+            resolved, question=run.question, answer=run.answer, tool_calls=run.tool_calls, user=user
         )
         return TryOut(
             outcome=str(result.outcome),
             report_outcome=str(result.report_outcome),
-            ended_at=result.blocked_stage,
+            ended_stage=result.blocked_stage,
             stages=[
                 StageOut(
                     stage=str(stage.stage),
@@ -169,10 +168,10 @@ class AuthoringService(OversightAccess):
 
 
 async def _change_policy(
-    name: str, user: UserType, change: Callable[[AuthoredPolicy], None]
+    name: str, user: UserType, change: Callable[[AuthoredPolicy], None], *, create: bool = False
 ) -> PolicyOut | None:
     await AuthoringService.has_perms(user, AUTHOR)
-    row = await sync_to_async(_save_definition)(name, change, user)
+    row = await sync_to_async(_save_definition)(name, change, user, create=create)
     return _policy_out(row) if row else None
 
 
@@ -192,16 +191,16 @@ def _save_definition(
                 return None
             row = row or AuthoredPolicy(name=name)
             mutate(row)
-            loader.load_sync()
+            load_authored_policies()
             try:
-                check_definition(name, row.definition())
+                check_definition(name, row.get_definition())
             except DefinitionError as exc:
                 raise UserError(f"This policy cannot be saved: {exc}") from None
             row.updated_by_id = reader_id(user)
             row.save()
     except IntegrityError:
         raise ConflictError(f"Policy {name!r} was created at the same time. Try again.") from None
-    loader.load_sync()
+    load_authored_policies()
     return row
 
 
@@ -216,26 +215,29 @@ def _delete_unused_policy(name: str) -> bool:
         if users:
             raise UserError(f"{name!r} is still used: {'; '.join(users)}.")
         row.delete()
-    loader.load_sync()
+    load_authored_policies()
     return True
 
 
-def _set_values(items: list[dict[str, Any]], name: str, what: str, values: dict[str, Any]) -> list:
+def _set_values(
+    items: list[dict[str, Any]], name: str, what: str, values: dict[str, Any]
+) -> list[dict[str, Any]]:
     if not any(item.get("name") == name for item in items):
         raise UserError(f"No {what} {name!r} of its own: a {what} it extends changes only in code.")
     return [{**item, **values} if item.get("name") == name else item for item in items]
 
 
 def _dependents(name: str) -> list[str]:
-    found = []
+    found: list[str] = []
     if oversight_setting("DEFAULT_POLICY") == name:
         found.append("it is DEFAULT_POLICY")
     named = []
     for agent_id, agent in sorted(registry.all().items()):
         try:
-            if attribute_policy(agent)[0] == name:
+            chosen = attribute_policy(agent)
+            if chosen.source == "agent" and chosen.name == name:
                 named.append(agent_id)
-        except Exception:
+        except TypeError:
             continue
     if named:
         found.append(f"agents {named} name it in code")
@@ -245,11 +247,11 @@ def _dependents(name: str) -> list[str]:
 def _policy_out(row: AuthoredPolicy) -> PolicyOut:
     return PolicyOut(
         name=row.name,
-        **row.definition(),
-        active=row.active,
-        loaded=loader.loaded.get(row.name) == row.updated_at
-        and is_authored(get_policy_class(row.name)),
-        error=loader.broken.get(row.name, ""),
+        **row.get_definition(),
+        is_active=row.is_active,
+        loaded=loaded_policies.loaded.get(row.name) == row.updated_at
+        and is_authored(find_policy_class(row.name)),
+        error=loaded_policies.broken.get(row.name, ""),
         updated_by=row.updated_by_id,
         updated_at=row.updated_at,
     )

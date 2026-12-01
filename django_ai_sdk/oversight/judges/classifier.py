@@ -18,14 +18,13 @@ from django_ai_sdk.oversight.judges.base import (
     masked_clip,
     too_long,
 )
-from django_ai_sdk.oversight.lenses import JudgeLens
+from django_ai_sdk.oversight.lenses import Flag, Lens
 from django_ai_sdk.oversight.patterns import mask_json, mask_secrets
 from django_ai_sdk.oversight.types import Answer, Source, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Iterable
 
-    from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.types import TurnContext
 
 BATCH_DELAY = 0.005
@@ -53,12 +52,15 @@ TAKEN_FROM_NO = (
     "The reply's facts are not in the source: it only shares the topic, or it says something else."
 )
 
-STATES_FACTS = JudgeLens(
+STATES_FACTS = Lens(
     name="facts",
     question="Does `assistant_reply` state facts as its answer to `user_message`?",
-    yes="The reply gives a fact, rule, figure, date, amount or step as what is so.",
-    no=(
-        "The reply only greets, thanks, asks something back, offers help, or says it doesn't know."
+    answer=Flag(
+        yes="The reply gives a fact, rule, figure, date, amount or step as what is so.",
+        no=(
+            "The reply only greets, thanks, asks something back, offers help, "
+            "or says it doesn't know."
+        ),
     ),
 )
 
@@ -154,10 +156,9 @@ class Classifier(Judge):
     SOURCE_CHARS: ClassVar[int] = 8_000
     SOURCES_CHARS: ClassVar[int] = 32_000
     TOOL_CALL_CHARS: ClassVar[int] = 4_000
-    HISTORY: ClassVar[int] = HISTORY_MESSAGES
 
     @abstractmethod
-    def question(self, lens: JudgeLens) -> Any | None:
+    def question(self, lens: Lens) -> Any | None:
         """Turn `lens` into this classifier's question, or None if it can't answer it."""
 
     @abstractmethod
@@ -169,16 +170,15 @@ class Classifier(Judge):
     def batch_key(self) -> str:
         """Only judges with the same configuration share a call."""
         described = {k: v for k, v in self.describe().items() if k != "name"}
+        if self.text_chars is not None:
+            described["text_chars"] = self.text_chars
         return f"{type(self).__qualname__}:{json.dumps(described, sort_keys=True, default=str)}"
 
     def answers(self, lens: Lens) -> bool:
-        assert isinstance(lens, JudgeLens)
-        per_source = lens.answer.kind == "entities" and lens.per_source
-        return per_source or self.question(lens) is not None
+        return lens.asks_per_source or self.question(lens) is not None
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
-        assert isinstance(lens, JudgeLens)
-        if lens.answer.kind == "entities" and lens.per_source:
+        if lens.asks_per_source:
             return await self.per_source(lens, context)
         question = self.question(lens)
         if question is None:
@@ -224,18 +224,18 @@ class Classifier(Judge):
             labelled.append((f"S{len(labelled) + 1}", kept))
         return labelled
 
-    def state(self, lens: JudgeLens, context: TurnContext) -> dict[str, Any]:
+    def state(self, lens: Lens, context: TurnContext) -> dict[str, Any]:
         subject = lens.subject
         state: dict[str, Any] = {}
         if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
             state["history"] = [
                 {"role": h.role, "content": self.text(h.content, HISTORY_ITEM_CHARS)}
-                for h in context.history[-self.HISTORY :]
+                for h in context.history[-HISTORY_MESSAGES:]
             ]
         if subject is not Subject.TOOL_CALL or lens.reads_question:
-            state["user_message"] = self.text(context.input, self.TEXT_CHARS)
+            state["user_message"] = self.text(context.input, self.text_limit)
         if subject in {Subject.ANSWER, Subject.EXCHANGE}:
-            state["assistant_reply"] = self.text(context.output, self.TEXT_CHARS)
+            state["assistant_reply"] = self.text(context.output, self.text_limit)
         if subject in {Subject.SOURCES, Subject.ANSWER} and (
             labelled := self.labelled_sources(context, earlier=subject is Subject.ANSWER)
         ):
@@ -258,35 +258,34 @@ class Classifier(Judge):
         return too_long(
             lens,
             context,
-            input_chars=self.TEXT_CHARS,
-            output_chars=self.TEXT_CHARS,
+            input_chars=self.text_limit,
+            output_chars=self.text_limit,
             tool_chars=self.TOOL_CALL_CHARS,
         )
 
     def source_question(self, source: Source) -> Any | None:
         return self.question(
-            JudgeLens(
+            Lens(
                 name="taken_from",
                 question="Is `assistant_reply` taken from this source?",
                 guidance=f"Source: {source.title}\n{source.content}",
-                yes=TAKEN_FROM_YES,
-                no=TAKEN_FROM_NO,
+                answer=Flag(yes=TAKEN_FROM_YES, no=TAKEN_FROM_NO),
             )
         )
 
-    async def per_source(self, lens: JudgeLens, context: TurnContext) -> Answer | None:
+    async def per_source(self, lens: Lens, context: TurnContext) -> Answer | None:
         """Which sources the answer is taken from, one yes/no per source.
 
         Confidence is the lowest per-source one.
         """
         if not context.output.strip():
-            return Answer(value=lens.answer.parse(lens, []), confidence=1.0, rationale="No answer.")
+            return Answer(value=lens.answer.parse([]), confidence=1.0, rationale="No answer.")
         if self.too_long(lens, context):
             return Answer(error=TOO_LONG)
         labelled = self.labelled_sources(context, earlier=True)
         state = {
-            "user_message": self.text(context.input, self.TEXT_CHARS),
-            "assistant_reply": self.text(context.output, self.TEXT_CHARS),
+            "user_message": self.text(context.input, self.text_limit),
+            "assistant_reply": self.text(context.output, self.text_limit),
         }
         questions = {label: self.source_question(source) for label, source in labelled}
         questions = {label: q for label, q in questions.items() if q is not None}
@@ -322,7 +321,7 @@ class Classifier(Judge):
         if not sure:
             return Answer(error=NO_VERDICT)
         return Answer(
-            value=lens.answer.parse(lens, found),
+            value=lens.answer.parse(found),
             confidence=min(sure),
             model=model,
             rationale="; ".join(notes),
@@ -336,7 +335,7 @@ def _unsourced(lens: Lens, judged: Answer | None) -> Answer | None:
     if float(judged.value) < 0.5:
         return None
     return Answer(
-        value=lens.answer.parse(lens, []),
+        value=lens.answer.parse([]),
         confidence=judged.confidence,
         model=judged.model,
         rationale=f"No source found; states facts: {float(judged.value):.2f}",

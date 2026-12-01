@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import (
+    Unbuilt,
     ask_judge,
-    build_judge,
     is_unavailable,
     sampled,
 )
 from django_ai_sdk.oversight.judges.classifier import batched
-from django_ai_sdk.oversight.rules import Block
+from django_ai_sdk.oversight.rules import FAIL_CLOSED_ACTIONS, Block, Mask, RestrictTools
 from django_ai_sdk.oversight.types import (
     INLINE_STAGES,
     Answer,
@@ -25,18 +25,18 @@ from django_ai_sdk.oversight.types import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from collections.abc import Set as AbstractSet
 
-    from django_ai_sdk.oversight.guard import TurnGuard
+    from django_ai_sdk.oversight.judges.base import Judge
     from django_ai_sdk.oversight.lenses import Lens
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.oversight.rules import Action, Rule
     from django_ai_sdk.oversight.types import TurnContext
 
-logger = get_logger(__name__)
+    ActAs = Callable[[Rule, list[Action]], list[Action]]
 
-STAGE_ORDER = tuple(Stage)
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -62,8 +62,6 @@ class Answered:
 
 NO_JUDGE = "no judge can run here"
 
-FAIL_CLOSED_ACTIONS = frozenset({"block", "mask", "restrict_tools"})
-
 
 @dataclass
 class Matched:
@@ -78,14 +76,24 @@ class Matched:
         return worst_outcome(*(a.outcome for a in actions))
 
 
+@dataclass
+class Verdict:
+    """What a stage's lenses answered and which rules matched."""
+
+    answered: list[Answered]
+    matched: list[Matched]
+
+
 async def answer_lens(
     lens: Lens,
     context: TurnContext,
     stage: Stage,
     *,
+    judges: list[Judge | Unbuilt],
+    progress: list[Answer],
     sample: bool = True,
-    progress: list[Answer] | None = None,
 ) -> Answer | None:
+    """Ask the lens's built `judges` in turn; `progress` collects each answer as it comes."""
     if not lens.applies(context):
         return None
     if (
@@ -94,28 +102,28 @@ async def answer_lens(
         and not sampled(f"{context.turn_id}:{lens.name}", lens.sample)
     ):
         return None
-    steps = lens.steps()
-    if not steps:
+    if not judges:
         return None
-    answer = await _first_sure(steps, lens, context, progress if progress is not None else [])
-    if answer is None and all(_cannot_answer(step, lens) for step in steps):
+    answer = await _first_sure(judges, lens, context, progress)
+    if answer is None and all(_cannot_answer(judge, lens) for judge in judges):
         return Answer(error=NO_JUDGE)
     return answer
 
 
-def _cannot_answer(step: Any, lens: Lens) -> bool:
+def _cannot_answer(judge: Judge | Unbuilt, lens: Lens) -> bool:
+    if isinstance(judge, Unbuilt):
+        return False
     try:
-        judge = build_judge(step)
         return bool(judge.missing()) or not judge.answers(lens)
     except Exception:
         return False
 
 
 async def _first_sure(
-    steps: list[Any], lens: Lens, context: TurnContext, asked: list[Answer]
+    judges: list[Judge | Unbuilt], lens: Lens, context: TurnContext, asked: list[Answer]
 ) -> Answer | None:
-    for step in steps:
-        result = await ask_judge(step, lens, context)
+    for judge in judges:
+        result = await ask_judge(judge, lens, context)
         if result is None:
             continue
         if lens.is_final(result):
@@ -145,9 +153,11 @@ async def answer_lenses(
     context: TurnContext,
     stage: Stage,
     *,
+    policy: ResolvedPolicy,
     deadline_ms: float | None = None,
     sample: bool = True,
 ) -> list[Answered]:
+    """Ask every lens at once with the judges `policy` keeps for it."""
     if not lenses:
         return []
     tasks: dict[asyncio.Future, tuple[Lens, list[Answer]]] = {}
@@ -156,7 +166,14 @@ async def answer_lenses(
         for lens in lenses:
             progress: list[Answer] = []
             task = asyncio.ensure_future(
-                answer_lens(lens, context, stage, sample=sample, progress=progress)
+                answer_lens(
+                    lens,
+                    context,
+                    stage,
+                    judges=policy.judges_for(lens),
+                    progress=progress,
+                    sample=sample,
+                )
             )
             tasks[task] = (lens, progress)
     try:
@@ -206,8 +223,9 @@ def _still_to_answer(policy: ResolvedPolicy, name: str, stage: Stage, answered: 
     lens = policy.lenses.get(name)
     if lens is None or not lens.enabled or name in answered:
         return False
-    here = rank(STAGE_ORDER, stage)
-    return any(rank(STAGE_ORDER, s) > here for s in lens.stages)
+    order = tuple(Stage)
+    here = rank(order, stage)
+    return any(rank(order, s) > here for s in lens.stages)
 
 
 def match_rules(
@@ -215,9 +233,10 @@ def match_rules(
     answers: dict[str, Answer],
     stage: Stage,
     *,
-    done: set[str],
+    done: AbstractSet[str],
     errored: AbstractSet[str] = frozenset(),
     fail_closed: bool = False,
+    act_as: ActAs | None = None,
 ) -> list[Matched]:
     answered = set(answers) | set(errored)
     answers = {
@@ -234,49 +253,92 @@ def match_rules(
             if rule.mode is Mode.ENFORCE
             else []
         )
+        if act_as is not None and rule.mode is Mode.ENFORCE:
+            acted = act_as(rule, acted)
         reads_tool_call = any(
             (lens := policy.lenses.get(name)) is not None and lens.subject is Subject.TOOL_CALL
             for name in reads
         )
-        if rule.mode is Mode.ENFORCE and stage is Stage.TOOL and reads_tool_call:
-            if any(a.kind == "mask" for a in rule.then) and not any(
-                a.kind == "block" for a in acted
-            ):
-                acted.append(Block(rule.message))
         pending = (
             set()
             if stage is Stage.TOOL and reads_tool_call
             else {name for name in reads if _still_to_answer(policy, name, stage, answered)}
         )
-        kinds = {a.kind for a in acted}
-        stops = "block" in kinds or ("restrict_tools" in kinds and "mask" not in kinds)
+        stops = _has_action(acted, Block) or (
+            _has_action(acted, RestrictTools) and not _has_action(acted, Mask)
+        )
         if pending and not (stops and rule.when.matches(answers, {*errored, *pending}) is True):
             continue
         decided = rule.when.matches(answers, errored)
         if decided:
             matched.append(Matched(rule, stage, acted))
         elif fail_closed and decided is None:
-            kept = [a for a in acted if a.kind in FAIL_CLOSED_ACTIONS]
+            kept = [a for a in acted if isinstance(a, FAIL_CLOSED_ACTIONS)]
             if kept:
                 matched.append(Matched(rule, stage, kept, failed=True))
     return matched
+
+
+def _has_action(actions: list[Action], kind: type[Action]) -> bool:
+    return any(isinstance(action, kind) for action in actions)
 
 
 def errored_lenses(answered: list[Answered]) -> set[str]:
     return {o.lens.name for o in answered if o.errored}
 
 
+@dataclass
+class TurnState:
+    """What a stage judges against: the turn's context and what earlier stages found.
+
+    `known` and `errored` are what earlier stages answered and which of those failed; `done`
+    names the rules already matched. `keep_answers` takes a stage's answers before its rules
+    are matched, so a failed match still keeps them.
+    """
+
+    context: TurnContext
+    known: Mapping[str, Answer] = field(default_factory=dict)
+    errored: AbstractSet[str] = frozenset()
+    done: AbstractSet[str] = frozenset()
+    keep_answers: Callable[[list[Answered]], None] | None = None
+
+
 async def judge_stage(
-    guard: TurnGuard, stage: Stage, *, subjects: set[Subject], deadline: float | None
-) -> list[Matched]:
-    lenses = [lens for lens in guard.resolved.active_lenses(stage) if lens.subject in subjects]
-    answered = await answer_lenses(lenses, guard.context, stage, deadline_ms=deadline)
-    guard.keep_answers(answered)
-    return match_rules(
-        guard.resolved,
-        guard.context.answers,
-        stage,
-        done={m.rule.name for m in guard.matched if not m.on_other_text},
-        errored=guard.errored_lenses(),
-        fail_closed=guard.fails_closed,
+    policy: ResolvedPolicy,
+    stage: Stage,
+    *,
+    lenses: list[Lens],
+    turn: TurnState,
+    deadline_ms: float | None = None,
+    sample: bool = True,
+    retry: list[Lens] | None = None,
+    act_as: ActAs | None = None,
+    fail_closed: bool | None = None,
+) -> Verdict:
+    """Ask a stage's lenses, then match the policy's rules on what they and earlier stages said.
+
+    A lens answered here replaces what `turn` knew of it. `retry` lenses are asked again
+    whatever their sample. `act_as` is how this stage carries out a rule's enforced actions.
+    `fail_closed` defaults to the policy's.
+    """
+    context = turn.context
+    answered = await answer_lenses(
+        lenses, context, stage, deadline_ms=deadline_ms, sample=sample, policy=policy
     )
+    if retry:
+        answered += await answer_lenses(
+            retry, context, stage, deadline_ms=deadline_ms, sample=False, policy=policy
+        )
+    if turn.keep_answers is not None:
+        turn.keep_answers(answered)
+    fresh = {o.lens.name: o.answer for o in answered}
+    matched = match_rules(
+        policy,
+        {**turn.known, **fresh},
+        stage,
+        done=turn.done,
+        errored=(set(turn.errored) - fresh.keys()) | errored_lenses(answered),
+        fail_closed=policy.fails_closed if fail_closed is None else fail_closed,
+        act_as=act_as,
+    )
+    return Verdict(answered, matched)

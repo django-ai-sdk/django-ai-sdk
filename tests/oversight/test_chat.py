@@ -11,11 +11,10 @@ from haystack.components.generators.chat import MockChatGenerator
 from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
+    Lens,
     Block,
     L,
     Mask,
-    PatternLens,
-    PIILens,
     Policy,
     Rule,
     register_policy,
@@ -119,7 +118,7 @@ class TestChat:
         class Withheld(Policy):
             name = "test-withheld-once"
             lenses = [
-                PatternLens(
+                Lens.pattern(
                     name="danger",
                     subject=Subject.ANSWER,
                     stages=[Stage.FINISH],
@@ -152,8 +151,8 @@ class TestChat:
             name = "test-masked-capture"
             capture = Capture.MASKED
             lenses = [
-                PIILens(name="mail_in", stages=[Stage.GATE], kinds=["email"]),
-                PIILens(
+                Lens.pii(name="mail_in", stages=[Stage.GATE], kinds=["email"]),
+                Lens.pii(
                     name="mail_out", subject=Subject.ANSWER, stages=[Stage.FINISH], kinds=["email"]
                 ),
             ]
@@ -177,7 +176,7 @@ class TestChat:
             name = "test-withheld-kept"
             capture = Capture.MASKED
             lenses = [
-                PatternLens(
+                Lens.pattern(
                     name="danger",
                     subject=Subject.ANSWER,
                     stages=[Stage.FINISH],

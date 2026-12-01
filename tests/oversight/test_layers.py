@@ -11,12 +11,13 @@ PACKAGE = ROOT / "django_ai_sdk"
 OVERSIGHT = "django_ai_sdk.oversight"
 
 SEAMS = {
-    f"{OVERSIGHT}.turns": "a workflow step opens its own turn through it",
+    f"{OVERSIGHT}.turns": "a workflow step opens its own turn, and side tasks run outside one",
     f"{OVERSIGHT}.agents": "an agent checks the policy it declares in code",
     f"{OVERSIGHT}.calls": "generators and workflows wrap each model call so the turn sees it",
     f"{OVERSIGHT}.conf": "the agent reads whether oversight is on, and its settings",
     f"{OVERSIGHT}.history": "a run and a chat pick the history the stored thread vouches for",
     f"{OVERSIGHT}.guard": "the adapter and subagents find the guard of the turn in flight",
+    f"{OVERSIGHT}.guard.request": "a chat, a run and a subagent say whose turn it is",
     f"{OVERSIGHT}.patterns": "a tool receipt leaves out values that look personal or secret",
     f"{OVERSIGHT}.policy": "agents and workflow steps accept a Policy",
     f"{OVERSIGHT}.plugin": "every Haystack Agent the SDK builds runs oversight as hooks from it",
@@ -148,6 +149,28 @@ def test_each_module_imports_only_what_its_layer_may(path):
     found = forbidden_imports(path)
     layer = layer_of(module_name(path))
     assert not found, f"{module_name(path)} ({layer}) may not import {found}"
+
+
+def test_the_checks_authoring_imports_leave_agents_and_tasks_unloaded():
+    # Authoring checks a definition with checks.policy_errors: importing checks must not
+    # load the agents or the reflect task.
+    tree = ast.parse((PACKAGE / "oversight" / "checks.py").read_text(encoding="utf-8"))
+    top_level = {node.module for node in tree.body if isinstance(node, ast.ImportFrom)}
+    assert top_level.isdisjoint({f"{OVERSIGHT}.agents", f"{OVERSIGHT}.tasks"})
+
+
+def test_the_guard_never_imports_the_plugin():
+    # The plugin opens turns through the guard, so the guard sits below it.
+    guard = sources(PACKAGE / "oversight" / "guard")
+    found = {
+        module_name(path): sorted(
+            target
+            for target in imported_modules(path)
+            if is_under(target, f"{OVERSIGHT}.plugin")
+        )
+        for path in guard
+    }
+    assert guard and {module: targets for module, targets in found.items() if targets} == {}
 
 
 def test_every_module_the_table_names_exists():

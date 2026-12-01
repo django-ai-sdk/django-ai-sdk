@@ -5,10 +5,9 @@ from unittest.mock import patch
 
 from django.test import override_settings
 
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.registry import invalidate_policy
 from tests.factories.db import UserFactory, agrant
-from tests.oversight.helpers import make_agent
+from tests.oversight.helpers import make_agent, start_guard
 
 METRICS = "django_ai_sdk_oversight.view_turn"
 CONTENT = "django_ai_sdk_oversight.view_turncontent"
@@ -32,7 +31,7 @@ async def a_turn(
 ) -> str:
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": capture}):
         invalidate_policy()
-        guard = await TurnGuard.start(
+        guard = await start_guard(
             make_agent([], None, policy=policy),
             channel=channel,
             input=text,

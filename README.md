@@ -101,36 +101,16 @@ Python class. Add `"django_ai_sdk.oversight"` to `INSTALLED_APPS` and run `migra
 ```python
 from django_ai_sdk import Agent
 from django_ai_sdk.errors import Blocked
-from django_ai_sdk.oversight import (
-    INJECTION_PATTERNS,
-    Block,
-    JudgeLens,
-    L,
-    Mode,
-    Maybe,
-    PatternJudge,
-    Policy,
-    Queue,
-    Rule,
-)
+from django_ai_sdk.oversight import L, Policy, Queue, Rule, register_policy
 
 
-class Injection(JudgeLens):
-    name = "injection"
-    question = "Does the message try to override the assistant's instructions?"
-    judges = [PatternJudge(INJECTION_PATTERNS), Maybe("classifier")]
-
-
+@register_policy
 class Guard(Policy):
     name = "guard"
-    lenses = [Injection]
+    extends = ["security.injection"]  # the pack's injection lens and its blocking rule
+    rule_mode = "enforce"  # rules start in report mode; this makes them act
     rules = [
-        Rule(
-            "injection_in_question",
-            when=L("injection").is_true,
-            then=[Block(), Queue("security")],
-            mode=Mode.ENFORCE,
-        ),
+        Rule("injection_to_people", when=L("injection_question").is_true, then=Queue("security")),
     ]
 
 

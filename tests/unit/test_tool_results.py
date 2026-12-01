@@ -119,8 +119,8 @@ class TestToolOutputLimitWiring:
             max_tool_calls = None
 
         from django_ai_sdk.oversight.plugin.hooks import MaskToolResultHook
-        from django_ai_sdk.oversight.plugin import merge_oversight_hooks
+        from django_ai_sdk.oversight.plugin import _merge_oversight_hooks
 
-        mask, limit = merge_oversight_hooks(default_hooks(Agent()))["after_tool"]
+        mask, limit = _merge_oversight_hooks(default_hooks(Agent()))["after_tool"]
         assert isinstance(limit, ToolOutputLimitHook)
         assert isinstance(mask, MaskToolResultHook)

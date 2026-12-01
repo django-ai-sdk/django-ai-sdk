@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
@@ -20,6 +21,7 @@ from django_ai_sdk.oversight.models import Turn
 from django_ai_sdk.permissions import AllowAll
 from tests.oversight.helpers import (
     INJECTION,
+    GuardPolicy,
     LenientPolicy,
     RunPolicy,
     Storage,
@@ -28,6 +30,7 @@ from tests.oversight.helpers import (
     chat,
     delegation,
     make_agent,
+    start_guard,
 )
 
 
@@ -50,7 +53,7 @@ def secret_subagent(ran: list[str], *responses: Any) -> type[Agent]:
         _skip_auto_register = True
         permissions = [AllowAll]
         name = "sub"
-        oversight = "test-guard"
+        oversight = GuardPolicy
         tools = [lambda **kw: tool]  # noqa: RUF012
 
         def get_llm(self, **kwargs: Any) -> Any:
@@ -65,7 +68,7 @@ def secret_subagent(ran: list[str], *responses: Any) -> type[Agent]:
 class TestNestedRuns:
     async def outer(self) -> TurnGuard:
         agent, _ = agent_with("x", policy=LenientPolicy)
-        guard = await TurnGuard.start(agent, channel="chat", input="hi")
+        guard = await start_guard(agent, channel="chat", input="hi")
         assert guard.active
         return guard
 
@@ -85,30 +88,30 @@ class TestNestedRuns:
         assert not model.asked
 
     async def test_the_child_turn_links_to_its_parent(self):
-        from django_ai_sdk.oversight.plugin import open_turn
+        from django_ai_sdk.oversight import open_turn
 
         agent, _ = agent_with("x", policy=RunPolicy)
         outer = await self.outer()
         with guarding(outer):
-            child, opened_own = await open_turn(agent, channel="chat", input="hi")
-        assert opened_own and child.parent_turn_id == outer.id
-        alone, opened_own = await open_turn(agent, channel="chat", input="hi")
-        assert opened_own and alone.parent_turn_id == ""
+            async with open_turn(agent, channel="chat", input="hi") as child:
+                assert child.guard is not None and child.guard.parent_turn_id == outer.id
+        async with open_turn(agent, channel="chat", input="hi") as alone:
+            assert alone.guard is not None and alone.guard.parent_turn_id == ""
 
     async def test_the_child_turn_keeps_the_outer_person_and_removed_tools(self):
-        from django_ai_sdk.oversight.plugin import open_turn
+        from django_ai_sdk.oversight import open_turn
 
         agent, _ = agent_with("x", policy=RunPolicy)
         outer = await self.outer()
         outer.actor_id, outer.restrict = "7", ["send"]
         with guarding(outer):
-            child, _ = await open_turn(agent, channel="chat", input="hi")
-        assert (child.actor_id, child.restrict) == ("7", ["send"])
-        assert not child.allows_tool("send")
+            async with open_turn(agent, channel="chat", input="hi") as child:
+                assert (child.guard.actor_id, child.guard.restrict) == ("7", ["send"])
+                assert not child.guard.allows_tool("send")
         outer.restrict = []
         with guarding(outer):
-            child, _ = await open_turn(agent, channel="chat", input="hi")
-        assert child.restrict == []
+            async with open_turn(agent, channel="chat", input="hi") as child:
+                assert child.guard.restrict == []
 
     async def test_the_same_policy_or_none_joins(self):
         same, _ = agent_with("Fine.", policy=LenientPolicy)
@@ -126,17 +129,17 @@ class TestNestedRuns:
             result = await agent.run([ChatMessage(role="user", content=INJECTION)], oversight=False)
         assert result == "Sure." and model.asked
 
-    async def test_oversight_none_is_the_agents_own_and_a_name_replaces_it(self):
+    async def test_oversight_none_is_the_agents_own_and_a_class_replaces_it(self):
         agent, _ = agent_with("Sure.", policy=False)
         injection = [ChatMessage(role="user", content=INJECTION)]
         with override_settings(AI_SDK_OVERSIGHT={"DEFAULT_POLICY": "test-run"}):
             assert await agent.run(list(injection), oversight=None) == "Sure."
             with pytest.raises(Blocked):
-                await agent.run(list(injection), oversight="test-run")
+                await agent.run(list(injection), oversight=RunPolicy)
 
     async def test_a_closed_turn_is_never_joined(self):
         agent, model = agent_with("Sure.")
-        outer = await TurnGuard.start(agent, channel="chat", input="hi")
+        outer = await start_guard(agent, channel="chat", input="hi")
         go = asyncio.Event()
 
         async def later() -> Any:
@@ -158,7 +161,7 @@ class TestNestedRuns:
 class TestSubagents:
     async def test_its_policy_checks_its_tools_under_a_laxer_coordinator(self):
         ran: list[str] = []
-        lenient = await TurnGuard.start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         component = await delegation(secret_subagent(ran))
@@ -172,6 +175,19 @@ class TestSubagents:
         await component.run_async(messages=[HaystackChatMessage.from_user("x")], task="send")
         assert ran == []
         assert await Turn.objects.acount() == 1
+
+    async def test_a_delegation_chooses_its_policy_once(self):
+        seen: list[str] = []
+        sub = secret_subagent([], "done")
+
+        async def choose(self, *, channel=None, **kwargs):
+            seen.append(channel)
+            return GuardPolicy
+
+        sub.get_oversight = choose
+        component = await delegation(sub)
+        await component.run_async(messages=[HaystackChatMessage.from_user("x")], task="send")
+        assert seen == ["subagent"]
 
     async def test_a_refused_task_is_what_the_coordinator_reads(self):
         from django_ai_sdk.agents.subagent import subagent_response
@@ -207,14 +223,14 @@ class TestSubagents:
         monkeypatch.setattr(runs, "run_with_oversight", spy)
         context = [HaystackChatMessage.from_user(f"my key is {SECRET}")]
         await component.run_async(messages=context, task="who")
-        guard = await TurnGuard.start(make_agent([], None), channel="chat", input="x")
+        guard = await start_guard(make_agent([], None), channel="chat", input="x")
         with guarding(guard):
             await component.run_async(messages=context, task="who")
         assert handed == [[], context]
 
     async def test_a_child_turns_tool_calls_stay_in_the_child_turn(self):
         ran: list[str] = []
-        lenient = await TurnGuard.start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         component = await delegation(secret_subagent(ran, call("send", text="hello"), "done"))
@@ -237,13 +253,13 @@ class TestSubagents:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "care"
-            oversight = "test-guard"
+            oversight = GuardPolicy
             tools = [lambda **kw: tool]  # noqa: RUF012
 
             def get_llm(self, **kwargs: Any) -> Any:
                 return MockChatGenerator(responses=[call("patient"), "done"])
 
-        lenient = await TurnGuard.start(
+        lenient = await start_guard(
             make_agent([], None, policy="test-lenient"), channel="chat", input="x"
         )
         streamed: list[Any] = []
@@ -319,7 +335,7 @@ class TestSubagents:
 
     async def test_the_same_policy_joins_the_coordinators_turn(self):
         ran: list[str] = []
-        guard = await TurnGuard.start(make_agent([], None), channel="chat", input="x")
+        guard = await start_guard(make_agent([], None), channel="chat", input="x")
         component = await delegation(secret_subagent(ran))
         with guarding(guard):
             await component.run_async(messages=[HaystackChatMessage.from_user("x")], task="send")
@@ -350,11 +366,43 @@ class TestSubagents:
         from django_ai_sdk.agents.subagent import subagent_response
 
         ran: list[str] = []
-        guard = asyncio.run(TurnGuard.start(make_agent([], None), channel="chat", input="x"))
+        guard = asyncio.run(start_guard(make_agent([], None), channel="chat", input="x"))
         component = asyncio.run(delegation(secret_subagent(ran, "done")))
         with guarding(guard):
             result = component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
         assert subagent_response(result["messages"]) == "done"
+
+    def test_a_sync_delegation_chooses_once(self):
+        from django_ai_sdk.oversight import plugin
+
+        ran: list[str] = []
+        guard = asyncio.run(start_guard(make_agent([], None), channel="chat", input="x"))
+        component = asyncio.run(delegation(secret_subagent(ran, "done")))
+        with (
+            patch.object(
+                plugin, "overrides_get_oversight", wraps=plugin.overrides_get_oversight
+            ) as chooses,
+            guarding(guard),
+        ):
+            component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
+        assert chooses.call_count == 1
+
+    def test_a_sync_check_keeps_the_policy_already_chosen(self):
+        from django_ai_sdk.oversight import plugin
+        from django_ai_sdk.oversight.agents import ChosenPolicy
+        from django_ai_sdk.oversight.guard.request import TurnRequest
+        from django_ai_sdk.oversight.plugin import needs_own_turn_sync
+
+        sub = secret_subagent([])()
+        with patch.object(
+            plugin, "overrides_get_oversight", wraps=plugin.overrides_get_oversight
+        ) as chooses:
+            assert needs_own_turn_sync(TurnRequest(agent=sub))
+            assert not needs_own_turn_sync(TurnRequest(agent=sub, chosen_policy=ChosenPolicy()))
+            assert needs_own_turn_sync(
+                TurnRequest(agent=sub, chosen_policy=ChosenPolicy(error="policy could not be chosen"))
+            )
+        assert chooses.call_count == 1
 
     def test_a_sync_delegation_whose_policy_only_a_hook_can_tell_is_refused(self):
         from django_ai_sdk.agents.subagent import UNGUARDABLE, subagent_response
@@ -362,7 +410,7 @@ class TestSubagents:
         ran: list[str] = []
         sub = secret_subagent(ran)
         sub.oversight = False
-        sub.get_oversight = lambda self, **kw: "test-guard"
+        sub.get_oversight = lambda self, **kw: GuardPolicy
         component = asyncio.run(delegation(sub))
         result = component.run(messages=[HaystackChatMessage.from_user("x")], task="send")
         assert subagent_response(result["messages"]) == str(UNGUARDABLE)

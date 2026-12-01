@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -15,11 +16,11 @@ from django_ai_sdk.oversight.guard import unguarded
 from django_ai_sdk.oversight.guard.judging import (
     Answered,
     Matched,
-    answer_lenses,
-    match_rules,
+    TurnState,
+    judge_stage,
     should_retry,
 )
-from django_ai_sdk.oversight.guard.masking import collect_masks
+from django_ai_sdk.oversight.guard.masking import MaskGroup, collect_masks
 from django_ai_sdk.oversight.guard.notices import notice_base, rule_notes
 from django_ai_sdk.oversight.notifiers import notify_events
 from django_ai_sdk.oversight.patterns import mask_all
@@ -51,7 +52,19 @@ logger = get_logger(__name__)
 REFLECT_LEASE = timedelta(minutes=10)
 REFLECT_ATTEMPTS = 3
 
-MatchedMaskGroup = tuple[Matched, tuple[list[Any], str]]
+MatchedMaskGroup = tuple[Matched, MaskGroup]
+
+
+@dataclass(frozen=True)
+class TurnJudgment:
+    """What reflect judged on a stored turn, ready to commit under its lease."""
+
+    policy: ResolvedPolicy
+    context: TurnContext
+    answered: list[Answered]
+    matched: list[Matched]
+    found: dict[str, str]
+    masks: list[MatchedMaskGroup]
 
 
 def answers_from(answer_rows: list[Any], lenses: Mapping[str, Lens]) -> dict[str, Answer]:
@@ -95,21 +108,20 @@ async def run_reflection(turn_id: str) -> int:
         turn = await Turn.objects.select_related("content").filter(id=turn_id).afirst()
         if turn is None:
             return 0
-        judged = await judge_stored_turn(turn)
-        if judged is None:
+        judgment = await judge_stored_turn(turn)
+        if judgment is None:
             await release_reflect_claim(turn_id, lease)
             return 0
-        policy, context, answered, matched, found, masks = judged
-        if turn.reflect_attempts < REFLECT_ATTEMPTS and any(item.needs_retry for item in answered):
+        if turn.reflect_attempts < REFLECT_ATTEMPTS and any(
+            item.needs_retry for item in judgment.answered
+        ):
             await release_reflect_claim(turn_id, lease)
             return 0
-        kept = await sync_to_async(commit_reflection)(
-            turn, policy, context, answered, matched, found, masks, lease=lease
-        )
+        kept = await sync_to_async(commit_reflection)(turn, judgment, lease=lease)
     except BaseException:
         await release_reflect_claim(turn_id, lease)
         raise
-    return len(answered) if kept else 0
+    return len(judgment.answered) if kept else 0
 
 
 def claimable_q(now: datetime, pending_before: datetime | None = None) -> Q:
@@ -152,17 +164,7 @@ async def release_reflect_claim(turn_id: str, lease: Any) -> None:
         logger.exception("Reflect could not give back its claim on turn {}", turn_id)
 
 
-def commit_reflection(
-    turn: Turn,
-    policy: ResolvedPolicy,
-    context: TurnContext,
-    answered: list[Answered],
-    matched: list[Matched],
-    found: dict[str, str],
-    masks: list[MatchedMaskGroup],
-    *,
-    lease: Any,
-) -> bool:
+def commit_reflection(turn: Turn, judgment: TurnJudgment, *, lease: Any) -> bool:
     from django_ai_sdk.oversight.models import Turn
 
     state = Turn.ReflectState
@@ -175,8 +177,15 @@ def commit_reflection(
         if not held:
             logger.warning("Reflect lost its lease on turn {}; another run reflects it", turn.id)
             return False
-        record_answers(turn, policy, answered, matched, context=context, found=found)
-        events = apply_reflect_actions(turn, context, matched, masks)
+        record_answers(
+            turn,
+            judgment.policy,
+            judgment.answered,
+            judgment.matched,
+            context=judgment.context,
+            found=judgment.found,
+        )
+        events = apply_reflect_actions(turn, judgment.context, judgment.matched, judgment.masks)
         Turn.objects.filter(pk=turn.pk).update(
             reflect_state=state.DONE, reflect_lease_until=None, reflected_at=timezone.now()
         )
@@ -201,19 +210,7 @@ def mark_reflect_failed(turns: QuerySet) -> int:
     return len(rows)
 
 
-async def judge_stored_turn(
-    turn: Turn,
-) -> (
-    tuple[
-        ResolvedPolicy,
-        TurnContext,
-        list[Answered],
-        list[Matched],
-        dict[str, str],
-        list[MatchedMaskGroup],
-    ]
-    | None
-):
+async def judge_stored_turn(turn: Turn) -> TurnJudgment | None:
     from django_ai_sdk.oversight.models import LensAnswer, RuleMatch
 
     policy = await get_resolved_policy(turn.policy)
@@ -252,7 +249,7 @@ async def judge_stored_turn(
         content=content,
         has_text=has_text,
     )
-    return policy, context, answered, matched, found, masks
+    return TurnJudgment(policy, context, answered, matched, found, masks)
 
 
 async def judge_reflect_stage(
@@ -271,22 +268,22 @@ async def judge_reflect_stage(
         policy, retry, answered=has_answer, content=content, has_text=has_text
     )
     with unguarded():
-        answered = await answer_lenses(lenses, context, Stage.REFLECT, sample=sample)
-        answered += await answer_lenses(late, context, Stage.REFLECT, sample=False)
-    for item in answered:
-        context.answers[item.lens.name] = item.answer
-    failed = {name for name, answer in context.answers.items() if answer.error}
-    failed |= {item.lens.name for item in answered if item.errored}
-    matched = match_rules(
-        policy,
-        context.answers,
-        Stage.REFLECT,
-        done=done,
-        errored=failed,
-        fail_closed=policy.fails_closed,
-    )
-    masks = _reflect_masks(context, answered, matched, closed=policy.fails_closed)
-    return answered, matched, masks
+        verdict = await judge_stage(
+            policy,
+            Stage.REFLECT,
+            lenses=lenses,
+            retry=late,
+            turn=TurnState(
+                context=context,
+                known=context.answers,
+                errored={name for name, answer in context.answers.items() if answer.error},
+                done=done,
+            ),
+            sample=sample,
+        )
+    context.answers.update({o.lens.name: o.answer for o in verdict.answered})
+    masks = _reflect_masks(context, verdict.answered, verdict.matched, closed=policy.fails_closed)
+    return verdict.answered, verdict.matched, masks
 
 
 def reflect_lenses(
@@ -345,7 +342,7 @@ def _messages(message_id: str, *, lock: bool = False) -> QuerySet | None:
 
 
 def _judgeable(
-    lens: Lens, content: dict[str, Any] | None, has_text: bool, *, answered: bool = True
+    lens: Lens, content: dict[str, Any] | None, has_text: bool, *, answered: bool
 ) -> bool:
     if lens.subject is Subject.TOOL_CALL:
         return False
@@ -378,7 +375,7 @@ def apply_reflect_actions(
 def _update_stored_message(
     turn: Turn,
     judged: str,
-    masks: list[tuple[list[Any], str]],
+    masks: list[MaskGroup],
     rules: list[str],
     notes: list[dict[str, Any]],
 ) -> None:

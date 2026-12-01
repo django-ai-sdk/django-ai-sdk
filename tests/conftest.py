@@ -123,7 +123,7 @@ def sample_rag_documents():
 @pytest.fixture
 def installs_as_is():
     installed = MagicMock(side_effect=lambda agent: agent)
-    with patch("django_ai_sdk.oversight.plugin.apply_oversight", installed):
+    with patch("django_ai_sdk.oversight.plugin._apply_oversight", installed):
         yield installed
 
 

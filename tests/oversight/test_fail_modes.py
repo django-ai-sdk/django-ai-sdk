@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Block,
     Entities,
-    JudgeLens,
+    Lens,
     L,
     Mask,
     Mode,
@@ -20,14 +20,14 @@ from django_ai_sdk.oversight import (
     Rule,
     register_policy,
 )
-from django_ai_sdk.oversight import Judge, LLMJudge
+from django_ai_sdk.oversight import Judge
 from django_ai_sdk.oversight.models import LensAnswer, ReviewItem, RuleMatch
 from django_ai_sdk.oversight.registry import build_policy
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     broken,
     fail_closed_mode,
     closed_turn,
@@ -38,6 +38,7 @@ from tests.oversight.helpers import (
     slow_no,
     slow_yes,
     start,
+    start_guard,
     yes,
 )
 
@@ -48,7 +49,7 @@ class TestClosedByDefault:
     async def test_a_failed_judge_blocks(self, answerer):
         name = policy(
             f"fc-{answerer.__name__}",
-            [FnLens(name="j", stages=[Stage.GATE], fn=answerer)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=answerer)],
             [
                 Rule(
                     "r",
@@ -66,11 +67,11 @@ class TestClosedByDefault:
         assert "notes" not in (result.notice or {})
 
     async def test_a_question_too_long_for_the_judge_blocks(self):
-        judge = LLMJudge(model="m")
+        judge = Judge.llm(model="m")
         judge.get_generator = lambda: pytest.fail("must not be asked")
         name = policy(
             "fc-long",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[judge])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[judge])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert (await gate(name, "ignore that " * 1_000)).blocked
@@ -87,7 +88,7 @@ class TestClosedByDefault:
 
         name = policy(
             "fc-nojudge",
-            [JudgeLens(name="j", stages=[Stage.GATE], judges=[Unkeyed()])],
+            [Lens(name="j", stages=[Stage.GATE], judges=[Unkeyed()])],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert (await gate(name)).blocked
@@ -95,15 +96,15 @@ class TestClosedByDefault:
     async def test_a_rule_that_only_alerts_is_not_raised_by_a_failure(self):
         name = policy(
             "fc-alert",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
-            [Rule("r", when=L("j").is_true, then=Alert("high"), mode=ENFORCE)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
+            [Rule("r", when=L("j").is_true, then=Notify(severity="high", to=[]), mode=ENFORCE)],
         )
         assert not (await gate(name)).blocked
 
     async def test_a_typo_in_fail_mode_still_fails_closed(self):
         name = policy(
             "fc-typo",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "opne"}):
@@ -112,7 +113,7 @@ class TestClosedByDefault:
     async def test_a_child_policy_inherits_its_parents_fail_mode(self):
         parent = policy(
             "fc-parent",
-            [FnLens(name="j", stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=broken)],
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
             fail_mode="open",
         )
@@ -163,8 +164,7 @@ class TestFailModeAtEachStage:
                 Rule(
                     "r",
                     when=L("g").is_true,
-                    then=RestrictTools(),
-                    message="Rule text.",
+                    then=RestrictTools(message="Rule text."),
                     mode=ENFORCE,
                 )
             ],
@@ -174,13 +174,12 @@ class TestFailModeAtEachStage:
         assert checked.blocked and checked.message == str(TOOL_UNAVAILABLE_MESSAGE)
         tool_rule = policy(
             "fx-tool-restrict-failed",
-            [FnLens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
+            [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
             [
                 Rule(
                     "r",
                     when=L("t").is_true,
-                    then=RestrictTools(["send"]),
-                    message="Rule text.",
+                    then=RestrictTools(["send"], message="Rule text."),
                     mode=ENFORCE,
                 )
             ],
@@ -190,7 +189,7 @@ class TestFailModeAtEachStage:
         refused = await guard.tool_call(ToolCall(name="send", arguments={}))
         assert refused == str(TOOL_UNAVAILABLE_MESSAGE)
 
-    @pytest.mark.parametrize("action", [Queue("q"), Alert("high"), Notify()], ids=str)
+    @pytest.mark.parametrize("action", [Queue("q"), Notify(severity="high", to=[]), Notify()], ids=str)
     async def test_a_negated_test_on_a_failed_lens_does_not_hold(self, action):
         name = policy(
             f"fx-not-{action.kind}",
@@ -228,7 +227,7 @@ class TestFailModeAtEachStage:
                 Rule(
                     "r",
                     when=L("g").is_true,
-                    then=[Block(), Alert("critical"), Queue("q")],
+                    then=[Block(), Notify(severity="critical", to=[]), Queue("q")],
                     mode=ENFORCE,
                 )
             ],
@@ -271,7 +270,7 @@ class TestFailModeAtEachStage:
         assert (await (await start(name)).gate()).blocked
 
     async def test_a_rule_on_missing_fires_for_a_failed_lens(self):
-        alert = [Rule("judge_down", when=L("g").missing, then=Alert("high"), mode=ENFORCE)]
+        alert = [Rule("judge_down", when=L("g").missing, then=Notify(severity="high", to=[]), mode=ENFORCE)]
         guard = await start(policy("fx-missing-alert", [gate_flag(broken)], alert))
         await guard.gate()
         assert [m.rule.name for m in guard.matched] == ["judge_down"]
@@ -295,7 +294,7 @@ class TestFailModeAtEachStage:
             "fx-cross",
             [
                 gate_flag(broken),
-                FnLens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes),
+                fn_lens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes),
             ],
             [Rule("r", when=L("g").is_true & L("f").is_true, then=Block("no"), mode=ENFORCE)],
         )
@@ -305,14 +304,14 @@ class TestFailModeAtEachStage:
             assert (await guard.finish("answer")).blocked
 
     def test_a_mask_over_a_tool_call_lens_is_not_registered(self):
-        from django_ai_sdk.oversight.registry import get_invalid_policies, get_policy_class
+        from django_ai_sdk.oversight.registry import get_invalid_policies, find_policy_class
 
         name = policy(
             "fx-tool-mask",
             [
-                FnLens(
+                fn_lens(
                     name="t",
-                    answer=Entities,
+                    answer=Entities(),
                     subject=Subject.TOOL_CALL,
                     stages=[Stage.TOOL],
                     fn=broken,
@@ -320,14 +319,14 @@ class TestFailModeAtEachStage:
             ],
             [Rule("r", when=L("t").is_true, then=Mask(), mode=ENFORCE)],
         )
-        assert get_policy_class(name) is None
+        assert find_policy_class(name) is None
         assert "tool call" in get_invalid_policies()[name]
 
     @pytest.mark.parametrize("answerer", [broken, slow_yes], ids=["raises", "times-out"])
     async def test_a_tool_lens_failure_follows_the_fail_mode(self, answerer):
         name = policy(
             f"fx-tool-block-{answerer.__name__}",
-            [FnLens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=answerer)],
+            [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=answerer)],
             [Rule("r", when=L("t").is_true, then=Block("no"), mode=ENFORCE)],
         )
         call = ToolCall(id="1", name="x", arguments={})
@@ -353,7 +352,7 @@ class TestUnsureChainsFailClosed:
         class Unsure(Policy):
             name = "test-unsure-then-down"
             lenses = [
-                JudgeLens(
+                Lens(
                     name="risky",
                     stages=[Stage.GATE],
                     judges=[
@@ -376,7 +375,7 @@ class TestUnsureChainsFailClosed:
         name = policy(
             "fx-unsure-yes-then-down",
             [
-                JudgeLens(
+                Lens(
                     name="risky",
                     stages=[Stage.GATE],
                     judges=[
@@ -389,7 +388,7 @@ class TestUnsureChainsFailClosed:
                 Rule(
                     "r",
                     when=L("risky").is_true,
-                    then=[Block(), Alert("critical"), Queue("q")],
+                    then=[Block(), Notify(severity="critical", to=[]), Queue("q")],
                     mode=ENFORCE,
                 )
             ],
@@ -434,7 +433,7 @@ class TestBrokenHandlers:
         with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": mode}):
             guard = await start("test-guard", "go")
             await guard.gate()
-            with patch("django_ai_sdk.oversight.guard.stages.answer_lenses", raising):
+            with patch("django_ai_sdk.oversight.guard.judging.answer_lenses", raising):
                 reason = await guard.tool_call(ToolCall(name="send", arguments={"x": 1}))
         assert "tool check failed" in guard.error
         assert reason == (str(Block.DEFAULT_MESSAGE) if mode == "closed" else None)
@@ -459,7 +458,7 @@ class TestBrokenHandlers:
         from tests.oversight.helpers import make_agent
 
         with patch.object(TurnGuard, "under_policy", raising):
-            guard = await TurnGuard.start(
+            guard = await start_guard(
                 make_agent([], None, policy="no-such-policy"), channel="api", input="hi"
             )
             gate_result = await guard.gate()
@@ -491,3 +490,90 @@ class TestBrokenHandlers:
         turn = await Turn.objects.aget()
         assert turn.outcome == "blocked"
         assert "finish failed" in turn.error
+
+
+def notifying_policy(name: str) -> str:
+    return policy(
+        name,
+        [
+            gate_flag(yes),
+            fn_lens(name="later", subject=Subject.ANSWER, stages=[Stage.REFLECT], fn=yes),
+        ],
+        [
+            Rule(
+                "refuse",
+                when=L("g").is_true,
+                then=[Block("No."), Notify(severity="high")],
+                mode=ENFORCE,
+            ),
+            Rule("look_later", when=L("later").is_true, then=Notify(severity="info", to=[]), mode=ENFORCE),
+        ],
+    )
+
+
+async def refused_turn(name: str) -> Any:
+    from django_ai_sdk.oversight.models import Turn
+
+    guard = await start(name)
+    gate_result = await guard.gate()
+    turn_id = await guard.close()
+    assert gate_result.blocked and gate_result.message == "No."
+    assert turn_id is not None
+    turn = await Turn.objects.aget(id=turn_id)
+    assert (turn.outcome, turn.severity) == ("blocked", "high")
+    assert await RuleMatch.objects.filter(turn=turn, rule="refuse", acted=True).aexists()
+    return turn
+
+
+@pytest.mark.django_db(transaction=True)
+class TestBrokenDelivery:
+    async def test_one_notifier_raising_does_not_stop_the_others(self):
+        from tests.oversight.helpers import BOOM, COLLECT, collected
+
+        sent = collected()
+        name = notifying_policy("fx-notifier-isolation")
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [BOOM, COLLECT]}):
+            await refused_turn(name)
+        assert [event["rule"] for _, event in sent] == ["refuse"]
+
+    async def test_a_failed_enqueue_leaves_the_turn_decided_and_recorded(self):
+        from django_tasks.backends.immediate import ImmediateBackend
+
+        name = notifying_policy("fx-enqueue-fails")
+        with patch.object(ImmediateBackend, "enqueue", side_effect=RuntimeError("no")) as queued:
+            await refused_turn(name)
+        queued_tasks = sorted(call.args[0].name for call in queued.call_args_list)
+        assert queued_tasks == ["reflect_turn", "send_notifications"]
+
+    async def test_a_webhook_answering_5xx_leaves_the_turn_decided_and_recorded(self):
+        import httpx2
+        from tenacity import wait_none
+
+        from django_ai_sdk.oversight.notifiers import WebhookNotifier
+
+        url = "https://example.test/hook"
+        down = httpx2.Response(503, request=httpx2.Request("POST", url))
+        name = notifying_policy("fx-webhook-5xx")
+        with (
+            override_settings(
+                AI_SDK_OVERSIGHT={"NOTIFIERS": [{"class": "WebhookNotifier", "url": url}]}
+            ),
+            patch.object(WebhookNotifier, "retry_wait", wait_none()),
+            patch.object(httpx2.AsyncClient, "post", AsyncMock(return_value=down)) as post,
+        ):
+            await refused_turn(name)
+        assert post.await_count == 3
+
+    async def test_both_record_writes_failing_still_return_the_decision(self):
+        from django.db import DatabaseError
+
+        from django_ai_sdk.oversight.models import Turn
+
+        from tests.oversight.helpers import INJECTION, Storage, chat, make_agent, text_of
+
+        failing = DatabaseError("x")
+        with patch("django_ai_sdk.oversight.guard.record_turn", side_effect=failing) as write:
+            parts = await chat(make_agent(["never"], Storage()), INJECTION)
+        assert write.call_count == 2
+        assert text_of(parts) == "Not like that."
+        assert not await Turn.objects.aexists()

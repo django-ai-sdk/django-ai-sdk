@@ -283,7 +283,7 @@ async def cite(answer: str, registry: SourceRegistry, agent: Agent | Run) -> lis
     if not sources:
         return []
     from django_ai_sdk.adapters.run import withhold_native_schema  # noqa: PLC0415
-    from django_ai_sdk.oversight.stream import run_side_task  # noqa: PLC0415
+    from django_ai_sdk.oversight.turns import run_side_task  # noqa: PLC0415
 
     asked = [ChatMessage(role="user", content=render(answer, sources))]
     # Some OpenAI-compatible providers reject a native response_format.

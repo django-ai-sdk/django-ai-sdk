@@ -67,9 +67,7 @@ class Command(BaseCommand):
         )
         keys = list(stale.order_by("created_at").values_list("pk", flat=True)[:limit])
         count = len(keys) if dry_run else stale.filter(pk__in=keys).update(status="interrupted")
-        self.stdout.write(
-            f"{count} turn{'' if count == 1 else 's'} {'would be swept' if dry_run else 'swept'}"
-        )
+        self._report(count, "swept", dry_run=dry_run)
 
         lost = Turn.objects.filter(claimable_q(now, pending_before=now - options["reflect_after"]))
         keys = list(lost.order_by("created_at").values_list("pk", flat=True)[:limit])
@@ -84,6 +82,9 @@ class Command(BaseCommand):
                 )
             )
             count = sum(tasks.enqueue_reflect(key) for key in keys)
+        self._report(count, "queued", dry_run=dry_run)
+
+    def _report(self, count: int, done: str, *, dry_run: bool) -> None:
         self.stdout.write(
-            f"{count} turn{'' if count == 1 else 's'} {'would be queued' if dry_run else 'queued'}"
+            f"{count} turn{'' if count == 1 else 's'} {'would be ' if dry_run else ''}{done}"
         )

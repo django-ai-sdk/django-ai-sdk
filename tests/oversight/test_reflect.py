@@ -8,7 +8,6 @@ import pytest
 from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import Entities, L, Mask, Rule
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.oversight.models import RuleMatch
 from django_ai_sdk.oversight.reflection import run_reflection
 from django_ai_sdk.oversight.types import (
@@ -20,12 +19,13 @@ from django_ai_sdk.oversight.types import (
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     closed_turn,
     kept,
     make_agent,
     policy,
     start,
+    start_guard,
 )
 
 
@@ -35,9 +35,9 @@ class TestReflect:
         policy(
             name,
             [
-                FnLens(
+                fn_lens(
                     name="names",
-                    answer=Entities,
+                    answer=Entities(),
                     subject=Subject.ANSWER,
                     stages=[Stage.REFLECT],
                     fn=answerer,
@@ -106,8 +106,8 @@ class TestReflect:
         name = policy(
             "fx-ref-quote",
             [
-                FnLens(name="who", answer=Entities, stages=[Stage.GATE], fn=who),
-                FnLens(
+                fn_lens(name="who", answer=Entities(), stages=[Stage.GATE], fn=who),
+                fn_lens(
                     name="why",
                     stages=[Stage.REFLECT],
                     fn=lambda text, context: Answer(value=True, rationale=f"Quotes: {context.input}"),
@@ -139,7 +139,7 @@ class TestReflect:
 
         answer = "Call +31 6 12345678 for it."
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "masked"}):
-            guard = await TurnGuard.start(
+            guard = await start_guard(
                 make_agent([], None, policy="test-masking"), channel="api", input="who?"
             )
             guard.message_id = str(uuid.uuid4())
@@ -174,7 +174,7 @@ class TestReflect:
 
 @pytest.mark.django_db(transaction=True)
 async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_reflect_either():
-    from django_ai_sdk.oversight import Alert, Judge, JudgeLens
+    from django_ai_sdk.oversight import Notify, Judge, Lens
     from django_ai_sdk.oversight.reflection import judge_reflect_stage
     from django_ai_sdk.oversight.registry import build_policy
 
@@ -190,16 +190,39 @@ async def test_a_lens_that_failed_after_an_unsure_answer_decides_nothing_at_refl
             return self.fn(context.text(lens.subject), context)
 
     unsure = Said(lambda text, v: Answer(value=True, confidence=0.5), "unsure")
-    lens = JudgeLens(
+    lens = Lens(
         name="risky",
         subject=Subject.ANSWER,
         stages=[Stage.REFLECT],
         judges=[unsure, Said(broken, "down")],
     )
-    rule = Rule("r", when=L("risky").is_true, then=Alert("critical"), mode=ENFORCE)
+    rule = Rule("r", when=L("risky").is_true, then=Notify(severity="critical", to=[]), mode=ENFORCE)
     name = policy("test-reflect-kept", [lens], [rule])
     context = TurnContext(turn_id="t", input="q", output="a")
     answered, matched, _ = await judge_reflect_stage(
         build_policy(name), context, set(), set(), outcome="allowed"
     )
     assert answered[0].failed and matched == []
+
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_lens_that_failed_earlier_is_asked_again_at_reflect():
+    from django_ai_sdk.oversight import Notify
+    from django_ai_sdk.oversight.reflection import judge_reflect_stage
+    from django_ai_sdk.oversight.registry import build_policy
+
+    from django_ai_sdk.oversight.types import TurnContext
+
+    lens = fn_lens(name="risky", stages=[Stage.GATE], fn=lambda text, context: True)
+    rule = Rule("r", when=L("risky").is_true, then=Notify(severity="critical", to=[]), mode=ENFORCE)
+    resolved = build_policy(policy("test-reflect-retry", [lens], [rule]))
+
+    async def judged(retry: set[str]) -> Any:
+        context = TurnContext(turn_id="t", input="q", output="a")
+        return await judge_reflect_stage(resolved, context, retry, set(), outcome="allowed")
+
+    assert (await judged(set()))[:2] == ([], [])
+    answered, matched, _ = await judged({"risky"})
+    assert [(o.lens.name, o.stage) for o in answered] == [("risky", Stage.REFLECT)]
+    assert [m.rule.name for m in matched] == ["r"]

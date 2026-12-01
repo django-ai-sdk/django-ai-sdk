@@ -11,13 +11,12 @@ from django.test import override_settings
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
-    Alert,
+    Lens,
+    Notify,
     Block,
     Entities,
     L,
     Mask,
-    PatternLens,
-    PIILens,
     Rule,
 )
 from django_ai_sdk.oversight.content import without_nul
@@ -26,7 +25,7 @@ from django_ai_sdk.oversight.models import LensAnswer, Turn
 from django_ai_sdk.oversight.types import Answer, Stage, Subject
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     broken,
     fail_closed_mode,
     closed_turn,
@@ -45,7 +44,7 @@ class TestRecordingFailures:
         name = policy(
             "fx-crash",
             [gate_flag(yes)],
-            [Rule("r", when=L("g").is_true, then=Alert(), mode=ENFORCE)],
+            [Rule("r", when=L("g").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         side = RuntimeError("bug")
         with (
@@ -60,8 +59,8 @@ class TestRecordingFailures:
     async def test_a_finish_that_broke_closed_is_recorded_blocked(self):
         name = policy(
             "fx-crash-finish",
-            [FnLens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes)],
-            [Rule("r", when=L("f").is_true, then=Alert(), mode=ENFORCE)],
+            [fn_lens(name="f", subject=Subject.ANSWER, stages=[Stage.FINISH], fn=yes)],
+            [Rule("r", when=L("f").is_true, then=Notify(to=[]), mode=ENFORCE)],
         )
         side = RuntimeError("bug")
         with (
@@ -106,12 +105,12 @@ class TestRecordingFailures:
     async def test_close_cancels_tool_results_still_being_masked(self):
         async def slow_pii(text, context):
             await asyncio.sleep(1.0)
-            spans = PIILens(name="pii", kinds=["email"]).finder.find(text, "pii")
+            spans = Lens.pii(name="pii", kinds=["email"]).judges[0].find(text, "pii")
             return Answer(value=[span.label for span in spans], spans=spans)
 
         name = policy(
             "fx-mask-slow",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=slow_pii)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=slow_pii)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         guard = await start(name)
@@ -145,7 +144,7 @@ class TestRecordingFailures:
         name = policy(
             "fx-finish-only",
             [
-                PatternLens(
+                Lens.pattern(
                     name="f", subject=Subject.EXCHANGE, stages=[Stage.FINISH], patterns=[r"secret"]
                 )
             ],
@@ -158,7 +157,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_recorded_when_open(self):
         name = policy(
             "fx-hist-open",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         messages = [
@@ -175,7 +174,7 @@ class TestRecordingFailures:
     async def test_history_that_could_not_be_checked_is_withheld_when_closed(self):
         name = policy(
             "fx-hist-closed",
-            [FnLens(name="pii", answer=Entities, stages=[Stage.GATE], fn=broken)],
+            [fn_lens(name="pii", answer=Entities(), stages=[Stage.GATE], fn=broken)],
             [Rule("m", when=L("pii").is_true, then=Mask(), mode=ENFORCE)],
         )
         with fail_closed_mode():
@@ -213,7 +212,7 @@ class TestRecordingFailures:
     def test_a_masked_result_that_no_longer_fits_is_recorded_blocked(self):
         from pydantic import BaseModel
 
-        from django_ai_sdk.oversight.plugin.hooks import withhold_unfit
+        from django_ai_sdk.oversight.guard.stages import withhold_unfit
         from django_ai_sdk.oversight.guard.stages import StageResult
 
         class Count(BaseModel):

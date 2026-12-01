@@ -22,6 +22,7 @@ from tests.oversight.helpers import (
     make_agent,
     race,
     start,
+    start_guard,
 )
 
 QUESTION = "my salary is low, mail jan@example.com about it"
@@ -39,7 +40,7 @@ async def a_turn_in(thread, text: str = QUESTION) -> str:
     from django.test import override_settings
 
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-        guard = await TurnGuard.start(
+        guard = await start_guard(
             make_agent([], None), channel="chat", input=text, thread_id=str(thread.id)
         )
         await guard.gate()
@@ -51,7 +52,7 @@ async def a_threadless_turn(user=None, text: str = QUESTION) -> str:
     from django.test import override_settings
 
     with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-        guard = await TurnGuard.start(make_agent([], None), channel="api", input=text, user=user)
+        guard = await start_guard(make_agent([], None), channel="api", input=text, user=user)
         await guard.gate()
         await guard.finish(ANSWER)
         return str(await guard.close())
@@ -154,7 +155,7 @@ class TestDeletedThreads:
 
         thread = await a_thread()
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-            guard = await TurnGuard.start(
+            guard = await start_guard(
                 make_agent([], None), channel="chat", input=QUESTION, thread_id=str(thread.id)
             )
             await guard.gate()
@@ -165,7 +166,7 @@ class TestDeletedThreads:
 
     async def test_a_thread_oversight_never_saw_forgets_nothing(self):
         thread = await a_thread()
-        with patch("django_ai_sdk.oversight.content.forget_thread") as forget:
+        with patch("django_ai_sdk.oversight.content.forget_turns") as forget:
             await thread.adelete()
         forget.assert_not_called()
 
@@ -210,7 +211,7 @@ class TestNothingQuotesAForgottenThread:
         await a_turn_in(thread)
         with (
             patch(
-                "django_ai_sdk.oversight.content.forget_thread",
+                "django_ai_sdk.oversight.content.forget_turns",
                 side_effect=RuntimeError("db down"),
             ),
             patch("django_ai_sdk.oversight.apps.logger") as logger,
@@ -265,7 +266,7 @@ class TestDeletedUsers:
 
         user = await UserFactory.acreate()
         with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": "full"}):
-            guard = await TurnGuard.start(
+            guard = await start_guard(
                 make_agent([], None), channel="api", input=QUESTION, user=user
             )
             await guard.gate()
@@ -394,7 +395,7 @@ class TestForgettingRacesAClose:
 
         def forget() -> None:
             with transaction.atomic():
-                content.forget_thread("t-race")
+                content.forget_turns(Turn.objects.filter(thread_id="t-race"))
                 forgot.set()
                 time.sleep(0.5)
 
@@ -426,13 +427,13 @@ class TestForgettingRacesAClose:
 
         def forget() -> None:
             with transaction.atomic():
-                content.forget_thread("t-race-note")
+                content.forget_turns(Turn.objects.filter(thread_id="t-race-note"))
                 forgot.set()
                 time.sleep(0.5)
 
         def resolve() -> None:
             forgot.wait(5)
-            verdict = ResolveIn(agree=True, note="Jan said so")
+            verdict = ResolveIn(is_agreed=True, note="Jan said so")
             async_to_sync(OversightService.resolve_review)(str(item.id), verdict, user=user)
 
         race(forget, resolve)

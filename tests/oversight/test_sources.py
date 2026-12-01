@@ -13,17 +13,18 @@ from django_ai_sdk.adapters.citations import NumberedSource, SourceRegistry
 from django_ai_sdk.agents import ToolAgent, ToolAgentConfig
 from django_ai_sdk.conversation.models import Thread
 from django_ai_sdk.memories.models import Entry, ThreadMemory
-from django_ai_sdk.oversight.guard import TurnGuard
 from django_ai_sdk.permissions import AllowAll
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
 from tests.factories.db import MemoryFactory, UserFactory
 from tests.mocks.permissions import memory_permissions
 from tests.oversight.helpers import (
+    GuardPolicy,
     a_thread,
     call,
     chat_turns,
     make_agent,
+    start_guard,
 )
 
 
@@ -36,7 +37,7 @@ class TestSeededSources:
         registry.add(
             [NumberedSource(title="Pay · §2", content="the 25th", doc_id="d2", chunk_id="c2")]
         )
-        guard = await TurnGuard.start(make_agent([], None), channel="api", input="q")
+        guard = await start_guard(make_agent([], None), channel="api", input="q")
 
         guard.set_sources(registry.all, seeded=registry.seeded)
 
@@ -44,7 +45,7 @@ class TestSeededSources:
         assert [s.title for s in guard.context.fresh_sources()] == ["Pay · §2"]
 
     async def test_a_lens_on_the_sources_reads_what_tools_returned_too(self):
-        from django_ai_sdk.oversight import Block, L, PatternLens, Rule
+        from django_ai_sdk.oversight import Block, L, Lens, Rule
         from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 
         from tests.oversight.helpers import ENFORCE, policy, start
@@ -52,7 +53,7 @@ class TestSeededSources:
         name = policy(
             "test-sources-tool-results",
             [
-                PatternLens(
+                Lens.pattern(
                     name="planted",
                     subject=Subject.SOURCES,
                     stages=[Stage.FINISH],
@@ -101,7 +102,7 @@ class TestCitations:
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "cited"
-            oversight = "test-guard"
+            oversight = GuardPolicy
             title_generation = False
 
             async def get_pipeline_adapter(self, thread_id=None, user=None):  # noqa: ANN001, ANN201

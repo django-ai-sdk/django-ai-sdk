@@ -14,7 +14,6 @@ from haystack.core.serialization import default_from_dict, default_to_dict
 from haystack.core.serialization_security import allow_deserialization_module
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 from haystack.dataclasses import ChatRole, TextContent
-from pydantic import ValidationError
 
 from django_ai_sdk.adapters.citations.registry import current_registry
 from django_ai_sdk.adapters.run import ATTACHMENT_CONTEXT_META_KEY
@@ -31,18 +30,15 @@ from django_ai_sdk.agents.tool_agent import (
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.oversight.guard import current_guard, outlived_turn
 from django_ai_sdk.oversight.guard.notices import TOOL_UNAVAILABLE_MESSAGE, UNCHECKED_TEXT
+from django_ai_sdk.oversight.guard.request import REQUEST_KEY, TurnRequest
 from django_ai_sdk.oversight.guard.stages import StageResult
-from django_ai_sdk.oversight.plugin.request import REQUEST_KEY, TurnRequest
-from django_ai_sdk.oversight.rules import Block
 from django_ai_sdk.oversight.types import Stage, ToolCall
 from django_ai_sdk.pricing import token_counts
 
 if TYPE_CHECKING:
     from haystack.components.agents.state.state import State
     from haystack.dataclasses import StreamingChunk, ToolCallResult
-    from pydantic import BaseModel
 
-    from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.oversight.guard import TurnGuard
 
 allow_deserialization_module(__name__)
@@ -53,12 +49,17 @@ def turn_request(state: State) -> TurnRequest:
 
 
 class OversightHook:
-    """A sync run never opens a turn of its own, so `run` does nothing unless overridden."""
+    """A sync run never opens a turn of its own, so `run` does nothing unless overridden.
+    An async run does the same work as a sync one unless `run_async` is overridden.
+    """
 
     allowed_hook_points: list[str] = []  # noqa: RUF012
 
     def run(self, state: State) -> None:
         pass
+
+    async def run_async(self, state: State) -> None:
+        self.run(state)
 
     def to_dict(self) -> dict[str, Any]:
         return default_to_dict(self)
@@ -74,9 +75,6 @@ class StopClosedTurnHook(OversightHook):
     def run(self, state: State) -> None:
         if outlived_turn():
             state.set("stop_run", "turn closed")
-
-    async def run_async(self, state: State) -> None:
-        self.run(state)
 
 
 TOOLS_REMOVED_META_KEY = "django_ai_sdk.oversight.tools_removed"
@@ -108,14 +106,8 @@ class LimitToolChoiceHook(OversightHook):
             )
             state.set("messages", [note])
 
-    async def run_async(self, state: State) -> None:
-        self.run(state)
-
 
 REPLACED_META_KEY = "django_ai_sdk.oversight.replaced"
-
-
-JOINED_QUESTION_CALL_ID = "joined"
 
 
 class GateQuestionHook(OversightHook):
@@ -136,7 +128,7 @@ class GateQuestionHook(OversightHook):
                 return
             if gate.notice:
                 guard.notices.pending.append(gate.notice)
-            await mask_sources(guard, current_registry.get())
+            await guard.masks.mask_sources(current_registry.get())
         elif (outer := current_guard()) is not None:
             turn.gate_result = await mask_joined_question(state, outer)
         turn.first_produced_index = len(state.data.get("messages") or [])
@@ -157,14 +149,9 @@ async def judge_run_input(state: State, guard: TurnGuard, *, vouched: bool) -> S
         if i != asked and m.role in (ChatRole.USER, ChatRole.ASSISTANT) and said_text(m)
     ]
     judged = [as_judged(messages[i]) for i in earlier]
-    checked = await guard.gate_history(judged, question, history=not vouched)
-    if checked.blocked:
-        return checked
-    gate = await guard.gate()
+    gate = await guard.gate([*judged, question], history=not vouched)
     if gate.blocked:
         return gate
-    if gate.changed:
-        question.content = gate.text
     for index, copy in zip([*earlier, asked], [*judged, question], strict=True):
         text = copy.content + "".join(a.context for a in copy.attachments)
         if index is not None and text != said_text(messages[index]):
@@ -179,7 +166,7 @@ async def mask_joined_question(state: State, guard: TurnGuard) -> StageResult:
     text = said_text(messages[asked]) if asked is not None else ""
     if asked is None or not text:
         return StageResult(Stage.GATE, text=text)
-    masked = await guard.mask_result(JOINED_QUESTION_CALL_ID, text)
+    masked = await guard.mask_joined_question(text)
     if masked != text:
         messages[asked] = masked_message(messages[asked], masked)
         state.set("messages", messages, handler_override=replace_values)
@@ -241,8 +228,6 @@ class JudgeToolCallHook(OversightHook):
 
     def run(self, state: State) -> None:
         """Inside a turn, block every call: the guard cannot check sync calls."""
-        if _blocked_after_turn(state):
-            return
         step = _tool_step(state)
         if step is None:
             return
@@ -256,8 +241,6 @@ class JudgeToolCallHook(OversightHook):
         )
 
     async def run_async(self, state: State) -> None:
-        if _blocked_after_turn(state):
-            return
         step = _tool_step(state)
         if step is None:
             return
@@ -281,22 +264,19 @@ class JudgeToolCallHook(OversightHook):
 
 
 def _tool_step(state: State) -> tuple[TurnGuard, list[HaystackChatMessage]] | None:
+    """A step that outlived its turn is answered with stubs here and returns None."""
+    if outlived_turn():
+        if (messages := pending_tool_calls(state)) is not None:
+            calls = messages[-1].tool_calls
+            _block_tool_step(
+                state, messages, {i: str(TOOL_UNAVAILABLE_MESSAGE) for i in range(len(calls))}
+            )
+        return None
     guard = current_guard()
     messages = pending_tool_calls(state) if guard is not None else None
     if guard is None or messages is None:
         return None
     return guard, messages
-
-
-def _blocked_after_turn(state: State) -> bool:
-    if not outlived_turn():
-        return False
-    if (messages := pending_tool_calls(state)) is not None:
-        calls = messages[-1].tool_calls
-        _block_tool_step(
-            state, messages, {i: str(TOOL_UNAVAILABLE_MESSAGE) for i in range(len(calls))}
-        )
-    return True
 
 
 def _as_tool_call(call: Any, state: State) -> ToolCall:
@@ -437,9 +417,6 @@ class RecordUsageHook(OversightHook):
         )
         guard.add_usage(model, prompt, completion)
 
-    async def run_async(self, state: State) -> None:
-        self.run(state)
-
 
 class JudgeAnswerHook(OversightHook):
     allowed_hook_points = ["after_run"]  # noqa: RUF012
@@ -450,7 +427,7 @@ class JudgeAnswerHook(OversightHook):
         if guard is None:
             return
         if (registry := current_registry.get()) is not None:
-            await mask_sources(guard, registry)
+            await guard.masks.mask_sources(registry)
             guard.set_sources(registry.all, seeded=registry.seeded)
         if turn.question_blocked:
             return
@@ -460,9 +437,7 @@ class JudgeAnswerHook(OversightHook):
         if not text:
             guard.note_error("no result")
             return
-        finished = await guard.finish(text)
-        if turn.answer_schema is not None:
-            withhold_unfit(guard, finished, turn.answer_schema)
+        finished = await guard.finish(text, schema=turn.answer_schema)
         if finished.changed:
             if turn.read_answer:
                 messages = [
@@ -472,26 +447,6 @@ class JudgeAnswerHook(OversightHook):
             else:
                 messages = replace_answer(messages, turn.first_produced_index, finished.text)
             state.set("messages", messages, handler_override=replace_values)
-
-
-def withhold_unfit(guard: TurnGuard, finished: StageResult, schema: type[BaseModel]) -> None:
-    if not finished.changed or finished.blocked:
-        return
-    try:
-        schema.model_validate_json(finished.text)
-    except ValidationError:
-        guard.block("masked result does not fit its schema")
-        finished.blocked = True
-        finished.message = finished.text = str(Block.DEFAULT_MESSAGE)
-
-
-async def mask_sources(guard: TurnGuard, registry: SourceRegistry | None) -> None:
-    for source in registry.all if registry is not None else []:
-        text = source.content or ""
-        if not text or guard.masks.sources.get(source.key) == text:
-            continue
-        masked = await guard.mask_result(f"source:{source.key}", text)
-        source.content = guard.masks.sources[source.key] = masked
 
 
 def assistant_text(produced: list[HaystackChatMessage]) -> str:

@@ -73,7 +73,7 @@ class TestChatLifecycle:
         from django_ai_sdk.common import ChatMessage, StreamWriter
 
         from django_ai_sdk.events import TextChunkEvent
-        from django_ai_sdk.oversight.plugin import TurnRequest
+        from django_ai_sdk.oversight.guard.request import TurnRequest
 
         agent = make_agent(["Hi."], Storage(), policy="test-report-only")
         adapter = await agent.get_pipeline_adapter()

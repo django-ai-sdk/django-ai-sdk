@@ -6,7 +6,6 @@ from django.apps import AppConfig
 from django.conf import settings
 from django.core.checks import Tags
 from django.core.checks import register as register_check
-from django.core.exceptions import ImproperlyConfigured
 from django.core.signals import setting_changed
 from django.db import transaction
 from django.db.models.signals import post_delete
@@ -57,14 +56,15 @@ class OversightConfig(AppConfig):
 
 
 def forget_deleted_thread(sender: Any, instance: Any, **kwargs: Any) -> None:
-    from django_ai_sdk.oversight.content import forget_thread
+    from django_ai_sdk.oversight.content import forget_turns
     from django_ai_sdk.oversight.models import Turn
 
     thread_id = str(instance.pk)
     try:
         with transaction.atomic():
-            if Turn.objects.filter(thread_id=thread_id).exists():
-                forget_thread(thread_id)
+            turns = Turn.objects.filter(thread_id=thread_id)
+            if turns.exists():
+                forget_turns(turns)
     except Exception:
         logger.exception("Oversight could not forget deleted thread {}", thread_id)
 
@@ -90,14 +90,6 @@ def drop_cached_policies(setting: str, **kwargs: Any) -> None:
         from django_ai_sdk.oversight.registry import invalidate_policy
 
         invalidate_policy()
-
-
-def require_apps(app_name: str, *needed: str) -> None:
-    from django.apps import apps
-
-    for name in needed:
-        if not apps.is_installed(name):
-            raise ImproperlyConfigured(f"{app_name} needs {name} in INSTALLED_APPS")
 
 
 MODEL_PERMISSIONS: dict[Any, str] = {}

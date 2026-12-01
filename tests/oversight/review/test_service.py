@@ -132,6 +132,46 @@ class TestTurns:
         assert sorted(seen) == sorted(made)
         assert len(set(seen)) == 5
 
+    async def test_a_page_never_exceeds_the_shared_page_size(self):
+        from unittest.mock import patch
+
+        for n in range(3):
+            await a_turn(f"question {n}", "ok")
+        user = await reader(METRICS)
+        with patch("django_ai_sdk.oversight.services.MAX_PAGE_SIZE", 2):
+            page = await OversightService.list_turns(user=user, limit=500)
+        assert len(page.items) == 2
+
+    async def test_a_listed_turn_copies_its_columns(self):
+        turn = await Turn.objects.aget(id=await a_turn())
+        await Turn.objects.filter(id=turn.id).aupdate(
+            model="m-1",
+            prompt_tokens=5,
+            completion_tokens=7,
+            cost=0.5,
+            latency_ms=3.0,
+            severity="high",
+        )
+        turn = await Turn.objects.aget(id=turn.id)
+        [row] = (await OversightService.list_turns(user=await reader(METRICS))).items
+        columns = (
+            "created_at",
+            "status",
+            "channel",
+            "agent_id",
+            "agent_name",
+            "policy",
+            "outcome",
+            "report_outcome",
+            "severity",
+            "model",
+            "tokens",
+            "cost",
+            "latency_ms",
+        )
+        for column in columns:
+            assert getattr(row, column) == getattr(turn, column), column
+
     async def test_a_cursor_it_did_not_hand_out_is_refused(self):
         user = await reader(METRICS)
         for cursor in ("garbage", "W10", "WyJhIl0"):
@@ -236,9 +276,9 @@ class TestReviews:
         [item] = (await OversightService.list_reviews(user=user)).items
         assert item.turn.preview == "What about my salary?"
         resolved = await OversightService.resolve_review(
-            item.id, ResolveIn(agree=True, note="Right call."), user=user
+            item.id, ResolveIn(is_agreed=True, note="Right call."), user=user
         )
-        assert (resolved.status, resolved.agree, resolved.note) == ("done", True, "Right call.")
+        assert (resolved.status, resolved.is_agreed, resolved.note) == ("done", True, "Right call.")
         assert resolved.resolved_by == str(user.pk)
         [review] = (await OversightService.get_turn(turn_id, user=user)).reviews
         assert review.note == "Right call."
@@ -262,7 +302,7 @@ class TestReviews:
         turn_id = await a_turn(user=asker)
         item = await ReviewItem.objects.aget(turn_id=turn_id)
         for call in (
-            OversightService.resolve_review(str(item.id), ResolveIn(agree=False), user=asker),
+            OversightService.resolve_review(str(item.id), ResolveIn(is_agreed=False), user=asker),
             OversightService.resolve_review(str(item.id), ResolveIn(dismiss=True), user=asker),
         ):
             with pytest.raises(PermissionDenied):
@@ -290,7 +330,7 @@ class TestReviews:
         await a_turn()
         user = await reader(REVIEW)
         item = await ReviewItem.objects.aget()
-        for given in (ResolveIn(), ResolveIn(agree=True, dismiss=True)):
+        for given in (ResolveIn(), ResolveIn(is_agreed=True, dismiss=True)):
             with pytest.raises(UserError):
                 await OversightService.resolve_review(str(item.id), given, user=user)
         await item.arefresh_from_db()

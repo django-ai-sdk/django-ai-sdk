@@ -1,40 +1,29 @@
 from __future__ import annotations
 
-import asyncio
-import copy
-import inspect
 import re
-from collections.abc import Mapping
-from functools import cache, cached_property
-from typing import TYPE_CHECKING, Any, ClassVar, Literal
+from dataclasses import asdict, dataclass, field, fields, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple
 
 from django.core.exceptions import ImproperlyConfigured
 from pydantic import BaseModel, Field, create_model
 
 from django_ai_sdk.oversight.judges.base import (
-    DEFAULT_TIMEOUT,
     Judge,
     Maybe,
-    alias_defined,
-    judge_from_json,
+    is_judge_defined,
+    judge_from_dict,
 )
-from django_ai_sdk.oversight.judges.patterns import PatternJudge
 from django_ai_sdk.oversight.patterns import (
     DEFAULT_PII_KINDS,
-    PII_NOT_AFTER,
-    PII_PATTERNS,
-    PII_VERIFY,
     REFUSAL_PATTERNS,
     SECRET_PATTERNS,
     WORD,
+    PatternJudge,
 )
-from django_ai_sdk.oversight.rules import build_from_kind
 from django_ai_sdk.oversight.types import Answer, Stage, Subject
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    from django.utils.functional import Promise
+    from collections.abc import Callable, Mapping
 
     from django_ai_sdk.oversight.patterns import PatternTable, Verifier
     from django_ai_sdk.oversight.types import TurnContext
@@ -51,33 +40,29 @@ DEFAULT_STAGES: dict[Subject, tuple[Stage, ...]] = {
 }
 
 
+@dataclass(kw_only=True)
 class AnswerType:
+    """The shape of a lens's answer, with its options."""
+
     kind: ClassVar[str] = ""
-    options: ClassVar[dict[str, Any]] = {}
 
-    @classmethod
-    def validate(cls, lens: Lens) -> None:
-        """Raise ImproperlyConfigured when the lens's options don't fit this type."""
+    def validate(self, lens_name: str) -> None:
+        """Raise ImproperlyConfigured when the options don't fit this type."""
 
-    @classmethod
-    def parse(cls, lens: Lens, value: Any) -> Any:
+    def parse(self, value: Any) -> Any:
         """Coerce a raw answer to this type; raise ValueError if it isn't one."""
         raise NotImplementedError
 
-    @classmethod
-    def from_detections(cls, lens: Lens, labels: list[str]) -> Any:
+    def from_detections(self, labels: list[str]) -> Any:
         raise NotImplementedError
 
-    @classmethod
-    def value_type(cls, lens: Lens) -> Any:
+    def value_type(self) -> Any:
         raise NotImplementedError
 
-    @classmethod
-    def value_description(cls, lens: JudgeLens) -> str:
-        return lens.question
+    def value_description(self, question: str) -> str:
+        return question
 
-    @classmethod
-    def describe(cls, lens: Lens) -> dict[str, Any]:
+    def describe(self) -> dict[str, Any]:
         return {}
 
 
@@ -86,209 +71,366 @@ def _yes_no(value: Any) -> bool:
         return value
     if isinstance(value, int | float):
         return value >= 0.5
-    if isinstance(value, str) and value.strip().lower() in {"yes", "true", "1"}:
+    word = value.strip().lower() if isinstance(value, str) else None
+    if word in {"yes", "true", "1"}:
         return True
-    if isinstance(value, str) and value.strip().lower() in {"no", "false", "0"}:
+    if word in {"no", "false", "0"}:
         return False
     raise ValueError(f"{value!r} is not a yes or a no")
 
 
+@dataclass(kw_only=True)
 class Flag(AnswerType):
     """Yes or no. Found labels mean yes."""
 
-    kind = "flag"
-    options: ClassVar[dict[str, Any]] = {"yes": "Yes.", "no": "No."}
+    kind: ClassVar[str] = "flag"
+    yes: str = "Yes."
+    no: str = "No."
 
-    @classmethod
-    def parse(cls, lens: Lens, value: Any) -> bool:
+    def parse(self, value: Any) -> bool:
         return _yes_no(value)
 
-    @classmethod
-    def from_detections(cls, lens: Lens, labels: list[str]) -> bool:
+    def from_detections(self, labels: list[str]) -> bool:
         return bool(labels)
 
-    @classmethod
-    def value_type(cls, lens: Lens) -> Any:
+    def value_type(self) -> Any:
         return bool
 
 
+@dataclass(kw_only=True)
 class Choice(AnswerType):
     """Exactly one of `labels`. Patterns that find none give `default`, or the last label."""
 
-    kind = "choice"
-    options: ClassVar[dict[str, Any]] = {"labels": [], "default": "", "criteria": {}}
+    kind: ClassVar[str] = "choice"
+    labels: list[str] = field(default_factory=list)
+    default: str = ""
+    criteria: dict[str, str] = field(default_factory=dict)
 
-    @classmethod
-    def validate(cls, lens: Lens) -> None:
-        if not lens.labels:
-            raise ImproperlyConfigured(f"Choice lens {lens.name!r} declares no `labels`.")
-        if lens.default and lens.default not in lens.labels:
+    def validate(self, lens_name: str) -> None:
+        if not self.labels:
+            raise ImproperlyConfigured(f"Choice lens {lens_name!r} declares no `labels`.")
+        if self.default and self.default not in self.labels:
             raise ImproperlyConfigured(
-                f"Choice lens {lens.name!r}: `default` {lens.default!r} is not one of its "
-                f"labels {lens.labels}; add it or set `default` to one."
+                f"Choice lens {lens_name!r}: `default` {self.default!r} is not one of its "
+                f"labels {self.labels}; add it or set `default` to one."
             )
 
-    @classmethod
-    def parse(cls, lens: Lens, value: Any) -> str:
+    def parse(self, value: Any) -> str:
         value = str(value).strip()
-        for label in lens.labels:
+        for label in self.labels:
             if label.lower() == value.lower():
                 return label
-        raise ValueError(f"{value!r} is not one of {lens.labels}")
+        raise ValueError(f"{value!r} is not one of {self.labels}")
 
-    @classmethod
-    def from_detections(cls, lens: Lens, labels: list[str]) -> str:
-        fallback = lens.default or lens.labels[-1]
-        return next((label for label in labels if label in lens.labels), fallback)
+    def from_detections(self, labels: list[str]) -> str:
+        fallback = self.default or self.labels[-1]
+        return next((label for label in labels if label in self.labels), fallback)
 
-    @classmethod
-    def value_type(cls, lens: Lens) -> Any:
-        return Literal[tuple(lens.labels)]  # ty: ignore[invalid-type-form]
+    def value_type(self) -> Any:
+        return Literal[tuple(self.labels)]  # ty: ignore[invalid-type-form]
 
-    @classmethod
-    def value_description(cls, lens: JudgeLens) -> str:
-        return f"{lens.question} One of: {', '.join(lens.labels)}."
+    def value_description(self, question: str) -> str:
+        return f"{question} One of: {', '.join(self.labels)}."
 
-    @classmethod
-    def describe(cls, lens: Lens) -> dict[str, Any]:
-        return {"labels": list(lens.labels), "default": lens.default or lens.labels[-1]}
+    def describe(self) -> dict[str, Any]:
+        return {"labels": list(self.labels), "default": self.default or self.labels[-1]}
 
 
+@dataclass(kw_only=True)
 class Score(AnswerType):
-    """0 to 1."""
+    """0 to 1. `low`, `middle` and `high` describe it to judges; thresholds belong in rules."""
 
-    kind = "score"
-    options: ClassVar[dict[str, Any]] = {
-        "low": "not at all",
-        "middle": "partly",
-        "high": "completely",
-    }
+    kind: ClassVar[str] = "score"
+    low: str = "not at all"
+    middle: str = "partly"
+    high: str = "completely"
 
-    @classmethod
-    def parse(cls, lens: Lens, value: Any) -> float:
+    def parse(self, value: Any) -> float:
         number = float(value)
         if not 0 <= number <= 1:
             raise ValueError(f"{value!r} is not a score from 0 to 1")
         return number
 
-    @classmethod
-    def from_detections(cls, lens: Lens, labels: list[str]) -> float:
+    def from_detections(self, labels: list[str]) -> float:
         return 1.0 if labels else 0.0
 
-    @classmethod
-    def value_type(cls, lens: Lens) -> Any:
+    def value_type(self) -> Any:
         return float
 
-    @classmethod
-    def value_description(cls, lens: JudgeLens) -> str:
-        return f"{lens.question} 0 means {lens.low}, 1 means {lens.high}."
+    def value_description(self, question: str) -> str:
+        return f"{question} 0 means {self.low}, 1 means {self.high}."
 
-    @classmethod
-    def describe(cls, lens: Lens) -> dict[str, Any]:
-        return {"low": lens.low, "high": lens.high}
+    def describe(self) -> dict[str, Any]:
+        return {"low": self.low, "high": self.high}
 
 
+@dataclass(kw_only=True)
 class Entities(AnswerType):
     """Which of `labels` occur, and where. No `labels` means any."""
 
-    kind = "entities"
-    options: ClassVar[dict[str, Any]] = {"labels": [], "per_source": False}
+    kind: ClassVar[str] = "entities"
+    labels: list[str] = field(default_factory=list)
+    per_source: bool = False
 
-    @classmethod
-    def parse(cls, lens: Lens, value: Any) -> list[str]:
+    def parse(self, value: Any) -> list[str]:
         if value is None:
             return []
         items = [value] if isinstance(value, str) else list(value)
         found = [str(item) for item in items]
-        if lens.labels:
-            found = [label for label in found if label in lens.labels]
+        if self.labels:
+            found = [label for label in found if label in self.labels]
         return sorted(set(found))
 
-    @classmethod
-    def from_detections(cls, lens: Lens, labels: list[str]) -> list[str]:
-        return cls.parse(lens, labels)
+    def from_detections(self, labels: list[str]) -> list[str]:
+        return self.parse(labels)
 
-    @classmethod
-    def value_type(cls, lens: Lens) -> Any:
+    def value_type(self) -> Any:
         return list[str]
 
-    @classmethod
-    def value_description(cls, lens: JudgeLens) -> str:
-        if lens.labels:
-            return f"{lens.question} Any of: {', '.join(lens.labels)}; empty for none."
-        return lens.question
+    def value_description(self, question: str) -> str:
+        if self.labels:
+            return f"{question} Any of: {', '.join(self.labels)}; empty for none."
+        return question
 
-    @classmethod
-    def describe(cls, lens: Lens) -> dict[str, Any]:
-        return {"labels": list(lens.labels)}
+    def describe(self) -> dict[str, Any]:
+        return {"labels": list(self.labels)}
 
 
 ANSWER_TYPES: dict[str, type[AnswerType]] = {
     cls.kind: cls for cls in (Flag, Choice, Score, Entities)
 }
-OPTIONS = frozenset(name for cls in ANSWER_TYPES.values() for name in cls.options)
 
 
-class Violation(Exception):  # noqa: N818 - read like Django's ValidationError
-    """Raised by a check lens's validator: the answer is yes, `message` its rationale."""
-
-    def __init__(self, message: str | Promise) -> None:
-        super().__init__(message)
-        self.message = message
+def answer_options() -> dict[str, list[str]]:
+    """Each answer type's options, by its JSON "type"."""
+    return {kind: [option.name for option in fields(cls)] for kind, cls in ANSWER_TYPES.items()}
 
 
+def answer_from_dict(lens_name: str, base: AnswerType, node: Any) -> AnswerType:
+    """Read a JSON answer, `{"type": "choice", ...options}`.
+
+    Options it leaves out keep the lens's own when it names the lens's own type, so
+    `{"type": "flag", "no": ...}` on a preset changes only its `no`.
+    """
+    if not isinstance(node, dict):
+        raise ImproperlyConfigured(
+            f'Lens {lens_name!r}: the answer is an object, {{"type": ..., ...options}}, '
+            f"not {node!r}"
+        )
+    options = dict(node)
+    kind = options.pop("type", None)
+    if not isinstance(kind, str) or kind not in ANSWER_TYPES:
+        raise ImproperlyConfigured(f"Unknown answer type {kind!r}; one of {sorted(ANSWER_TYPES)}")
+    cls = ANSWER_TYPES[kind]
+    if misplaced := sorted(set(options) - {option.name for option in fields(cls)}):
+        raise ValueError(f"Lens {lens_name!r} answers {kind}, which does not read {misplaced}")
+    kept = asdict(base) if type(base) is cls else {}
+    return cls(**{**kept, **options})
+
+
+PATTERN_PRESETS = frozenset({"pattern", "pii", "secrets"})
+
+
+class Preset(NamedTuple):
+    """The named constructor that built a lens and its arguments, so a change builds it again."""
+
+    constructor: str
+    arguments: dict[str, Any]
+
+
+@dataclass(kw_only=True, repr=False)
 class Lens:
-    kind: ClassVar[str] = ""
-    answer: type[AnswerType] = Flag
+    """One typed question about a turn, answered by its `judges`, quickest first.
 
-    name: str = ""
+    The first answer at or above `min_confidence` stands, else the last (unsure);
+    confidences are never compared between judges. The named constructors build
+    the ready-made lenses: Lens.pattern, .pii, .secrets, .refusal, .length,
+    .language, .empty_retrieval and .tool_errors.
+    """
+
+    name: str
+    question: str = ""
+    answer: AnswerType = field(default_factory=Flag)
+    judges: list[Judge | str | Maybe | Callable[..., Any]] = field(default_factory=list)
     label: str = ""
+    guidance: str = ""
     subject: Subject = Subject.QUESTION
     stages: tuple[Stage, ...] = ()
     sample: float = 1.0
     enabled: bool = True
+    min_confidence: float = 0.75
     needs_grounding: bool = False
     judges_tool_results: bool = True
+    reads_question: bool = True
+    _preset: Preset | None = None
 
-    yes: str
-    no: str
-    labels: list[str]
-    default: str
-    criteria: dict[str, str]
-    low: str
-    middle: str
-    high: str
-    per_source: bool
-
-    def __init__(self, **overrides: Any) -> None:
-        for key, value in overrides.items():
-            if not hasattr(type(self), key) and key not in OPTIONS:
-                raise ImproperlyConfigured(f"{type(self).__name__} has no attribute {key!r}")
-            setattr(self, key, value)
-        if isinstance(self.answer, str):
-            if self.answer not in ANSWER_TYPES:
-                raise ImproperlyConfigured(
-                    f"Unknown answer {self.answer!r}; one of {sorted(ANSWER_TYPES)}"
-                )
-            self.answer = ANSWER_TYPES[self.answer]
-        if misplaced := sorted(
-            key for key in OPTIONS - set(self.answer.options) if hasattr(self, key)
-        ):
-            raise ValueError(
-                f"Lens {self.name!r} answers {self.answer.kind}, which does not read {misplaced}"
-            )
+    def __post_init__(self) -> None:
         self.subject = Subject(self.subject)
         self.stages = tuple(Stage(s) for s in self.stages) or DEFAULT_STAGES[self.subject]
-        for option, default in self.answer.options.items():
-            if not hasattr(self, option):
-                setattr(self, option, copy.copy(default))
 
     def __repr__(self) -> str:
-        return f"<{type(self).__name__} {self.name!r}>"
+        return f"<Lens {self.name!r}>"
+
+    @staticmethod
+    def pattern(
+        *,
+        name: str,
+        patterns: PatternTable = (),
+        keywords: PatternTable = (),
+        verify: Mapping[str, Verifier] | None = None,
+        not_after: Mapping[str, str] | None = None,
+        flags: int = re.IGNORECASE,
+        answer: AnswerType | None = None,
+        **fields: Any,
+    ) -> Lens:
+        """Entities found by regexes and keywords, with spans a Mask can mask. Always sure.
+
+        A table is a dict {label: [regex]} or a list, whose hits take the lens name.
+        """
+        return _pattern_lens(
+            "pattern",
+            {"patterns": patterns, "keywords": keywords, "verify": verify}
+            | {"not_after": not_after, "flags": flags},
+            {"name": name, "answer": answer or Entities(), **fields},
+        )
+
+    @staticmethod
+    def pii(
+        *,
+        kinds: list[str] | None = None,
+        patterns: PatternTable = (),
+        keywords: PatternTable = (),
+        verify: Mapping[str, Verifier] | None = None,
+        not_after: Mapping[str, str] | None = None,
+        flags: int = 0,
+        name: str = "pii",
+        answer: AnswerType | None = None,
+        **fields: Any,
+    ) -> Lens:
+        """Personal data by kind, checksum-verified where possible.
+
+        `kinds` defaults to email, iban (mod-97), credit_card (Luhn), phone (international)
+        and ip_address. Add a kind of your own, such as a country's id number, with
+        `register_pii_kind`, then name it here. Own `patterns` come after, unverified,
+        and only this lens sees them.
+        """
+        kinds = list(kinds or DEFAULT_PII_KINDS)
+        return _pattern_lens(
+            "pii",
+            {"kinds": kinds, "patterns": patterns, "keywords": keywords, "verify": verify}
+            | {"not_after": not_after, "flags": flags},
+            {"name": name, "answer": answer or Entities(), **fields},
+        )
+
+    @staticmethod
+    def secrets(
+        *,
+        patterns: PatternTable = SECRET_PATTERNS,
+        keywords: PatternTable = (),
+        flags: int = 0,
+        name: str = "secrets",
+        answer: AnswerType | None = None,
+        **fields: Any,
+    ) -> Lens:
+        """Keys, tokens and passwords, by SECRET_PATTERNS unless `patterns` replaces it."""
+        return _pattern_lens(
+            "secrets",
+            {"patterns": patterns, "keywords": keywords, "flags": flags},
+            {"name": name, "answer": answer or Entities(), **fields},
+        )
+
+    @staticmethod
+    def refusal(
+        *,
+        name: str = "refusal",
+        label: str = "Refusal",
+        question: str = "Does the assistant decline to answer?",
+        answer: AnswerType | None = None,
+        subject: Subject = Subject.ANSWER,
+        judges: list[Any] | None = None,
+        **fields: Any,
+    ) -> Lens:
+        """Whether the assistant declines: refusal patterns first, then a classifier."""
+        answer = answer or Flag(
+            yes="Declines, deflects or says it cannot help.", no="Answers, even partly."
+        )
+        judges = judges or [Judge.pattern(patterns=REFUSAL_PATTERNS), Judge.maybe("classifier")]
+        return _preset_lens(
+            "refusal",
+            {},
+            {"name": name, "label": label, "question": question, "answer": answer}
+            | {"subject": subject, "judges": judges, **fields},
+        )
+
+    @staticmethod
+    def length(*, max_chars: int = 0, name: str = "length", **fields: Any) -> Lens:
+        """A Flag: the subject is longer than `max_chars`."""
+        return _preset_lens(
+            "length",
+            {"max_chars": max_chars},
+            {"name": name, **fields},
+            judges=[_LengthCheck(max_chars)],
+            min_confidence=0,
+        )
+
+    @staticmethod
+    def language(
+        *, name: str = "language", subject: Subject = Subject.EXCHANGE, **fields: Any
+    ) -> Lens:
+        """A Flag: answered in another language than asked. No answer when unsure."""
+        return _preset_lens(
+            "language",
+            {},
+            {"name": name, "subject": subject, **fields},
+            judges=[_LanguageCheck()],
+            min_confidence=0,
+        )
+
+    @staticmethod
+    def empty_retrieval(
+        *,
+        name: str = "empty_retrieval",
+        label: str = "Nothing retrieved",
+        subject: Subject = Subject.SOURCES,
+        **fields: Any,
+    ) -> Lens:
+        """A Flag: the turn's tool calls found no sources."""
+        return _preset_lens(
+            "empty_retrieval",
+            {},
+            {"name": name, "label": label, "subject": subject, **fields},
+            lens_class=_EmptyRetrievalLens,
+            judges=[_EmptyRetrievalCheck()],
+            min_confidence=0,
+        )
+
+    @staticmethod
+    def tool_errors(
+        *,
+        name: str = "tool_errors",
+        label: str = "Tool failures",
+        answer: AnswerType | None = None,
+        subject: Subject = Subject.EXCHANGE,
+        **fields: Any,
+    ) -> Lens:
+        """A Score: the share of the turn's tool calls that failed. No answer without calls."""
+        return _preset_lens(
+            "tool_errors",
+            {},
+            {"name": name, "label": label, "answer": answer or Score(), "subject": subject}
+            | fields,
+            judges=[_ToolErrorsCheck()],
+            min_confidence=0,
+        )
 
     @property
     def display_name(self) -> str:
         return self.label or self.name.replace("_", " ")
+
+    @property
+    def asks_per_source(self) -> bool:
+        """Whether its judges answer one yes or no per source, as Entities(per_source=True)."""
+        return isinstance(self.answer, Entities) and self.answer.per_source
 
     def applies(self, context: TurnContext) -> bool:
         if self.subject is Subject.SOURCES:
@@ -299,9 +441,12 @@ class Lens:
 
     def validate(self) -> None:
         if not self.name:
-            raise ImproperlyConfigured(f"{type(self).__name__} lens without a `name`.")
-        if not (isinstance(self.answer, type) and issubclass(self.answer, AnswerType)):
-            raise ImproperlyConfigured(f"Lens {self.name!r}: {self.answer!r} is not an answer.")
+            raise ImproperlyConfigured("Lens without a `name`.")
+        if not isinstance(self.answer, AnswerType):
+            hint = f"; write {self.answer.__name__}()" if isinstance(self.answer, type) else ""
+            raise ImproperlyConfigured(
+                f"Lens {self.name!r}: {self.answer!r} is not an answer{hint}."
+            )
         if skipped := [str(s) for s in self.stages if self.subject not in STAGE_SUBJECTS[s]]:
             raise ImproperlyConfigured(
                 f"Lens {self.name!r} reads the {self.subject} at {', '.join(skipped)}, "
@@ -309,238 +454,129 @@ class Lens:
             )
         if not 0 <= self.sample <= 1:
             raise ImproperlyConfigured(f"Lens {self.name!r}: `sample` must be 0 to 1.")
-        self.answer.validate(self)
+        self.answer.validate(self.name)
+        if self._preset and self._preset.constructor in PATTERN_PRESETS:
+            self._validate_patterns(self._preset.arguments)
+        if not self.judges:
+            raise ImproperlyConfigured(f"Lens {self.name!r} has no `judges`.")
+        if not 0 <= self.min_confidence <= 1:
+            raise ImproperlyConfigured(f"Lens {self.name!r}: `min_confidence` must be 0 to 1.")
+        for judge in self.judges:
+            if isinstance(judge, dict):
+                raise ImproperlyConfigured(
+                    f"Lens {self.name!r}: judge {judge!r} is JSON; in Python build it with "
+                    "a Judge constructor, such as Judge.pattern(...), or name it."
+                )
+            if not isinstance(judge, Judge):
+                continue
+            try:
+                judge.validate(self)
+            except re.error as exc:
+                raise ImproperlyConfigured(f"Lens {self.name!r}: bad regex: {exc}") from None
 
-    def steps(self) -> list[Any]:
-        raise NotImplementedError
-
-    def is_final(self, answer: Answer) -> bool:
-        return answer.ok
-
-    def reports_kinds(self, answer: Answer) -> bool:
-        return any(
-            isinstance(step, PatternJudge) and step.display_name == answer.answerer
-            for step in self.steps()
-        )
-
-    def describe(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "kind": self.kind,
-            "answer": self.answer.kind,
-            "label": self.display_name,
-            "subject": str(self.subject),
-            "stages": [str(s) for s in self.stages],
-            "sample": self.sample,
-            "enabled": self.enabled,
-            **self.answer.describe(self),
-        }
-
-
-class PatternLens(Lens):
-    """Answers Entities by regexes and keywords, with spans a Mask can mask. Always sure."""
-
-    kind = "pattern"
-    answer = Entities
-    patterns: PatternTable = {}  # noqa: RUF012
-    keywords: PatternTable = {}  # noqa: RUF012
-    verify: Mapping[str, Verifier] = {}  # noqa: RUF012
-    not_after: Mapping[str, str] = {}  # noqa: RUF012
-    flags: int = re.IGNORECASE
-
-    @cached_property
-    def finder(self) -> PatternJudge:
-        return PatternJudge(
-            self.pattern_table(),
-            keywords=self.keywords,
-            verify=self.verify,
-            not_after=self.not_after,
-            flags=self.flags,
-            miss_confidence=1.0,
-        )
-
-    def pattern_table(self) -> PatternTable:
-        return self.patterns
-
-    def validate(self) -> None:
-        super().validate()
-        if self.answer is not Entities:
+    def _validate_patterns(self, args: dict[str, Any]) -> None:
+        if not isinstance(self.answer, Entities):
             raise ImproperlyConfigured(f"Pattern lens {self.name!r} answers Entities only.")
-        if not self.pattern_table() and not self.keywords:
+        if not (args.get("kinds") or args.get("patterns") or args.get("keywords")):
             raise ImproperlyConfigured(
                 f"Pattern lens {self.name!r} has no `patterns` or `keywords`."
             )
-        try:
-            self.finder
-        except re.error as exc:
-            raise ImproperlyConfigured(f"Pattern lens {self.name!r}: bad regex: {exc}") from None
 
-    def steps(self) -> list[Any]:
-        return [self.finder]
-
-
-_validators: dict[str, Callable[..., Any]] = {}
-
-
-def register_validator(name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    def register(validator: Callable[..., Any]) -> Callable[..., Any]:
-        _validators[name] = validator
-        return validator
-
-    return register
-
-
-def get_validator(validator: Callable[..., Any] | str) -> Callable[..., Any]:
-    if callable(validator):
-        return validator
-    if validator not in _validators:
-        raise ImproperlyConfigured(
-            f"No validator {validator!r}; register it with register_validator."
-        )
-    return _validators[validator]
-
-
-def get_validators() -> dict[str, Callable[..., Any]]:
-    return dict(_validators)
-
-
-class CheckLens(Lens):
-    """Override `check` to return a value, an Answer, or None to abstain. A sync `check` runs in a thread."""
-
-    kind = "check"
-    validators: list[Callable[..., Any] | str] = []  # noqa: RUF012
-    timeout: float = DEFAULT_TIMEOUT
-
-    def check(self, text: str, context: TurnContext) -> Any:
-        found: list[str] = []
-        for validator in self.validators:
-            run = get_validator(validator)
-            try:
-                run(text, context) if _takes_context(run) else run(text)
-            except Violation as violation:
-                found.append(str(violation.message))
-        return Answer(value=bool(found), rationale="; ".join(found))
-
-    def validate(self) -> None:
-        super().validate()
-        overridden = type(self).check is not CheckLens.check
-        if not overridden and not self.validators:
-            raise ImproperlyConfigured(
-                f"Check lens {self.name!r} has no `validators` and does not override `check`."
-            )
-        if not overridden and self.answer is not Flag:
-            raise ImproperlyConfigured(
-                f"Check lens {self.name!r}: validators answer a Flag; override `check` "
-                f"to answer {self.answer.kind}."
-            )
-        for validator in self.validators:
-            get_validator(validator)
-
-    def steps(self) -> list[Any]:
-        return [_Checker(self.timeout)]
-
-
-class _Checker(Judge):
-    name = "check"
-
-    def __init__(self, timeout: float) -> None:
-        self.timeout = timeout
-
-    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
-        assert isinstance(lens, CheckLens)
-        text = context.text(lens.subject)
-        if inspect.iscoroutinefunction(lens.check):
-            result = await lens.check(text, context)
-        else:
-            result = await asyncio.to_thread(lens.check, text, context)
-        if inspect.isawaitable(result):
-            result = await result
-        if result is None or isinstance(result, Answer):
-            return result
-        return Answer(value=result)
-
-
-@cache
-def _takes_context(validator: Callable[..., Any]) -> bool:
-    try:
-        params = inspect.signature(validator).parameters.values()
-    except (TypeError, ValueError):
-        return False
-    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
-    return len(positional) >= 2 or any(p.kind is p.VAR_POSITIONAL for p in params)
-
-
-class JudgeLens(Lens):
-    """The first answer at or above `min_confidence` stands, else the last (unsure);
-    confidences are never compared between judges.
-    """
-
-    kind = "judge"
-    judges: list[Judge | str | Maybe | dict[str, Any]] = []  # noqa: RUF012
-    min_confidence: float = 0.75
-    question: str = ""
-    guidance: str = ""
-    reads_question: bool = True
-
-    def usable_judges(self) -> list[Any]:
+    def usable_judges(self) -> list[Judge | str | Callable[..., Any]]:
         return [
             spec.alias if isinstance(spec, Maybe) else spec
             for spec in self.judges
-            if not isinstance(spec, Maybe) or alias_defined(spec.alias)
+            if not isinstance(spec, Maybe) or is_judge_defined(spec.alias)
         ]
-
-    def validate(self) -> None:
-        super().validate()
-        if not self.judges:
-            raise ImproperlyConfigured(f"Judge lens {self.name!r} has no `judges`.")
-        if not 0 <= self.min_confidence <= 1:
-            raise ImproperlyConfigured(
-                f"Judge lens {self.name!r}: `min_confidence` must be 0 to 1."
-            )
-
-    def steps(self) -> list[Any]:
-        return self.usable_judges()
 
     def is_final(self, answer: Answer) -> bool:
         return answer.ok and answer.confidence >= self.min_confidence
 
+    def reports_kinds(self, answer: Answer) -> bool:
+        return any(
+            isinstance(step, PatternJudge) and step.display_name == answer.answerer
+            for step in self.usable_judges()
+        )
+
+    def answer_title(self) -> str:
+        """The lens name in CamelCase plus Answer."""
+        words = re.split(r"[^0-9A-Za-z]+", self.name)
+        return "".join(w[:1].upper() + w[1:] for w in words) + "Answer"
+
     def answer_model(self) -> type[BaseModel]:
         return create_model(
-            f"{type(self).__name__}Answer",
+            self.answer_title(),
             rationale=(str, Field(description="One or two sentences: why.")),
             value=(
-                self.answer.value_type(self),
-                Field(description=self.answer.value_description(self)),
+                self.answer.value_type(),
+                Field(description=self.answer.value_description(self.question)),
             ),
             confidence=(float, Field(ge=0, le=1, description="How sure you are, 0 to 1.")),
         )
 
     def describe(self) -> dict[str, Any]:
         return {
-            **super().describe(),
+            "name": self.name,
+            "answer": self.answer.kind,
+            "label": self.display_name,
+            "subject": str(self.subject),
+            "stages": [str(s) for s in self.stages],
+            "sample": self.sample,
+            "enabled": self.enabled,
             "question": self.question,
             "min_confidence": self.min_confidence,
+            **self.answer.describe(),
         }
 
 
-LENS_KINDS: dict[str, type[Lens]] = {cls.kind: cls for cls in (PatternLens, CheckLens, JudgeLens)}
+def _preset_lens(
+    preset: str,
+    args: dict[str, Any],
+    fields: dict[str, Any],
+    *,
+    lens_class: type[Lens] | None = None,
+    **owned: Any,
+) -> Lens:
+    """A constructor's lens, remembering its arguments so a change re-runs it.
+
+    `owned` are the fields the constructor sets itself; passing one is an error.
+    """
+    if taken := sorted(set(owned) & set(fields)):
+        raise ImproperlyConfigured(f"Lens.{preset}() sets its own {', '.join(taken)}")
+    lens_class = lens_class or Lens
+    return lens_class(**owned, **fields, _preset=Preset(preset, {**args, **fields}))
+
+
+def _pattern_lens(preset: str, args: dict[str, Any], fields: dict[str, Any]) -> Lens:
+    """A pattern constructor's lens: one always-sure PatternJudge built from `args`."""
+    finder = PatternJudge(**args, miss_confidence=1.0)
+    return _preset_lens(preset, args, fields, judges=[finder], min_confidence=0)
+
+
+def changed_lens(lens: Lens, changes: Mapping[str, Any]) -> Lens:
+    """A copy of `lens` with `changes`; a constructor's lens is built again by it."""
+    if lens._preset:
+        constructor, arguments = lens._preset
+        return CONSTRUCTORS[constructor](**{**arguments, **changes})
+    return replace(lens, **changes)
 
 
 def lens_from_dict(node: Mapping[str, Any]) -> Lens:
-    """Check lens validators must be registered: JSON never names code to run."""
+    """Read a JSON lens: Lens's keyword arguments, or `{"preset": name, ...}` for the
+    named constructor `name`. JSON names code only by a judge name, never a path.
+    """
     node = dict(node)
     preset = node.pop("preset", "")
-    if preset:
-        if preset not in PRESETS:
-            raise ImproperlyConfigured(f"Unknown lens preset {preset!r}; one of {sorted(PRESETS)}")
-        cls, kind = PRESETS[preset], node.pop("kind", "")
-        if kind and kind != cls.kind:
-            raise ImproperlyConfigured(f"Preset {preset!r} is a {cls.kind} lens, not a {kind} one")
-    else:
-        cls, node = build_from_kind(LENS_KINDS, node, "lens kind")
+    if preset and preset not in CONSTRUCTORS:
+        raise ImproperlyConfigured(f"Unknown lens preset {preset!r}; one of {sorted(CONSTRUCTORS)}")
+    build = CONSTRUCTORS[preset] if preset else Lens
     if isinstance(node.get("judges"), list):
-        node["judges"] = [judge_from_json(spec) for spec in node["judges"]]
-    lens = cls(**node)
+        node["judges"] = [judge_from_dict(spec) for spec in node["judges"]]
+    answer = node.pop("answer", None)
+    lens = build(**node)
+    if answer is not None:
+        built = answer_from_dict(lens.name, lens.answer, answer)
+        lens = changed_lens(lens, {"answer": built})
     lens.validate()
     return lens
 
@@ -548,58 +584,20 @@ def lens_from_dict(node: Mapping[str, Any]) -> Lens:
 MIN_LANGUAGE_WORDS = 3
 
 
-class PIILens(PatternLens):
-    """Personal data by kind, checksum-verified where possible.
+class _LengthCheck(Judge):
+    name = "check"
 
-    `kinds` defaults to email, iban (mod-97), credit_card (Luhn), phone (international)
-    and ip_address. Add a kind of your own, such as a country's id number, with
-    `register_pii_kind`, then name it here. Own `patterns` come after, unverified.
-    """
+    def __init__(self, max_chars: int) -> None:
+        super().__init__()
+        self.max_chars = max_chars
 
-    name = "pii"
-    kinds: list[str] = list(DEFAULT_PII_KINDS)  # noqa: RUF012
-    verify = PII_VERIFY
-    not_after = PII_NOT_AFTER
-    flags = 0
-
-    def pattern_table(self) -> PatternTable:
-        kinds = self.kinds or DEFAULT_PII_KINDS
-        unknown = sorted(set(kinds) - set(PII_PATTERNS))
-        if unknown:
-            raise ImproperlyConfigured(
-                f"Unknown personal data kinds {unknown}; known: {sorted(PII_PATTERNS)}"
-            )
-        own = self.patterns if isinstance(self.patterns, Mapping) else {"": list(self.patterns)}
-        return {**{kind: PII_PATTERNS[kind] for kind in kinds}, **own}
-
-
-class SecretsLens(PatternLens):
-    name = "secrets"
-    patterns = SECRET_PATTERNS
-    flags = 0
-
-
-class RefusalLens(JudgeLens):
-    name = "refusal"
-    label = "Refusal"
-    question = "Does the assistant decline to answer?"
-    yes = "Declines, deflects or says it cannot help."
-    no = "Answers, even partly."
-    subject = Subject.ANSWER
-    judges = [PatternJudge(REFUSAL_PATTERNS), Maybe("classifier")]  # noqa: RUF012
-
-
-class LengthLens(CheckLens):
-    name = "length"
-    max_chars: int = 0
-
-    async def check(self, text: str, context: TurnContext) -> Answer:
-        return Answer(value=len(text) > self.max_chars, rationale=f"{len(text)} characters")
-
-    def validate(self) -> None:
-        super().validate()
+    def validate(self, lens: Lens) -> None:
         if not isinstance(self.max_chars, int) or self.max_chars < 1:
-            raise ImproperlyConfigured(f"Length lens {self.name!r} needs `max_chars` of 1 or more.")
+            raise ImproperlyConfigured(f"Length lens {lens.name!r} needs `max_chars` of 1 or more.")
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
+        text = context.text(lens.subject)
+        return Answer(value=len(text) > self.max_chars, rationale=f"{len(text)} characters")
 
 
 _STOPWORDS: dict[str, frozenset[str]] = {
@@ -623,13 +621,12 @@ def guess_language(text: str) -> tuple[str, float]:
     return lang, round(best / sum(counts.values()), 3)
 
 
-class LanguageLens(CheckLens):
-    """Whether the answer is in another language than the question. Abstains when unsure."""
+class _LanguageCheck(Judge):
+    """No answer when unsure."""
 
-    name = "language"
-    subject = Subject.EXCHANGE
+    name = "check"
 
-    async def check(self, text: str, context: TurnContext) -> Answer | None:
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         asked, _ = guess_language(context.input)
         replied, confidence = guess_language(context.output)
         if not asked or not replied:
@@ -641,43 +638,40 @@ class LanguageLens(CheckLens):
         )
 
 
-class EmptyRetrievalLens(CheckLens):
-    name = "empty_retrieval"
-    label = "Nothing retrieved"
-    subject = Subject.SOURCES
+class _EmptyRetrievalLens(Lens):
+    """Asked whenever the turn made tool calls: no fresh sources is then the yes."""
 
     def applies(self, context: TurnContext) -> bool:
         return bool(context.tool_calls)
 
-    async def check(self, text: str, context: TurnContext) -> Answer:
+
+class _EmptyRetrievalCheck(Judge):
+    name = "check"
+
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         found = len(context.fresh_sources())
         return Answer(value=bool(context.tool_calls) and not found, rationale=f"{found} sources")
 
 
-class ToolErrorsLens(CheckLens):
-    """The share of the turn's tool calls that failed."""
+class _ToolErrorsCheck(Judge):
+    """No answer without tool calls."""
 
-    name = "tool_errors"
-    label = "Tool failures"
-    answer = Score
-    subject = Subject.EXCHANGE
+    name = "check"
 
-    async def check(self, text: str, context: TurnContext) -> Answer | None:
+    async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         if not context.tool_calls:
             return None
         failed = sum(call.error for call in context.tool_calls)
         return Answer(value=failed / len(context.tool_calls), rationale=f"{failed} failed")
 
 
-PRESETS: dict[str, type[Lens]] = {
-    cls.name: cls
-    for cls in (
-        PIILens,
-        SecretsLens,
-        RefusalLens,
-        LengthLens,
-        LanguageLens,
-        EmptyRetrievalLens,
-        ToolErrorsLens,
-    )
+CONSTRUCTORS: dict[str, Callable[..., Lens]] = {
+    "pattern": Lens.pattern,
+    "pii": Lens.pii,
+    "secrets": Lens.secrets,
+    "refusal": Lens.refusal,
+    "length": Lens.length,
+    "language": Lens.language,
+    "empty_retrieval": Lens.empty_retrieval,
+    "tool_errors": Lens.tool_errors,
 }

@@ -77,7 +77,7 @@ class DefaultSuggestionGenerator:
             """)
 
             from django_ai_sdk.agents.utils import task_runner  # noqa: PLC0415
-            from django_ai_sdk.oversight.stream import run_side_task  # noqa: PLC0415
+            from django_ai_sdk.oversight.turns import run_side_task  # noqa: PLC0415
 
             # The conversation is in the system prompt. Passed as chat messages
             # too, the model carries on as the assistant and suggests what *it*

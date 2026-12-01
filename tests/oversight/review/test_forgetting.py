@@ -28,7 +28,7 @@ async def test_a_deleted_thread_reads_back_without_its_content():
     user = await reader(METRICS, CONTENT, REVIEW)
     [item] = (await OversightService.list_reviews(user=user)).items
     await OversightService.resolve_review(
-        item.id, ResolveIn(agree=True, note="Asked about pay."), user=user
+        item.id, ResolveIn(is_agreed=True, note="Asked about pay."), user=user
     )
     before = await OversightService.get_turn(turn_id, user=user)
     assert before.content["input"] == "What about my salary?"
@@ -44,7 +44,7 @@ async def test_a_deleted_thread_reads_back_without_its_content():
     assert after.labels["topic"] == "hr"
     assert {m.rule for m in after.matches} >= {"hr_to_people"}
     [review] = after.reviews
-    assert (review.resolved_by, review.agree, review.note) == (str(user.pk), True, "")
+    assert (review.resolved_by, review.is_agreed, review.note) == (str(user.pk), True, "")
     [row] = (await OversightService.list_turns(TurnFilter(thread_id=thread_id), user=user)).items
     assert row.preview == ""
 
@@ -103,10 +103,10 @@ async def test_a_note_on_a_turn_whose_content_went_is_not_kept():
     await thread.adelete()
 
     closed = await OversightService.resolve_review(
-        item.id, ResolveIn(agree=True, note="Asked about pay."), user=user
+        item.id, ResolveIn(is_agreed=True, note="Asked about pay."), user=user
     )
 
-    assert closed is not None and (closed.agree, closed.note) == (True, "")
+    assert closed is not None and (closed.is_agreed, closed.note) == (True, "")
     assert not await ReviewItem.objects.exclude(note="").aexists()
 
 
@@ -115,7 +115,7 @@ async def test_expired_content_shows_no_notes():
     user = await reader(METRICS, CONTENT, REVIEW)
     [item] = (await OversightService.list_reviews(user=user)).items
     await OversightService.resolve_review(
-        item.id, ResolveIn(agree=True, note="Asked about pay."), user=user
+        item.id, ResolveIn(is_agreed=True, note="Asked about pay."), user=user
     )
     turn = await Turn.objects.aget(id=turn_id)
     await TurnContent.objects.filter(id=turn.content_id).aupdate(

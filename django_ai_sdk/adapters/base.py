@@ -26,7 +26,7 @@ from django_ai_sdk.adapters.run import Run as Run
 from django_ai_sdk.adapters.utils import merge_messages
 from django_ai_sdk.agents.subagent import SUBAGENT_META_KEY, SubagentStreamFilter
 from django_ai_sdk.agents.tool_agent import decode_tool_result, returned_error
-from django_ai_sdk.artifacts.schemas import turn_artifacts
+from django_ai_sdk.artifacts.schemas import CitationsData, turn_artifacts
 from django_ai_sdk.artifacts.tool_artifacts import build_artifact
 from django_ai_sdk.common import (
     ChatMessage,
@@ -49,11 +49,7 @@ from django_ai_sdk.events import (
     ToolOutputEvent,
 )
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.oversight.stream import (
-    CONTENT_FILTER,
-    StreamTurn,
-    withdrawn_citations,
-)
+from django_ai_sdk.oversight.stream import CONTENT_FILTER, StreamTurn
 from django_ai_sdk.receipts import receipt_keys
 from django_ai_sdk.tracing import bind as bind_trace
 from django_ai_sdk.utils import resolve_setting
@@ -64,7 +60,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.adapters.citations import SourceRegistry
     from django_ai_sdk.adapters.suggestions import SuggestionGenerator
     from django_ai_sdk.artifacts.tool_artifacts import ToolArtifact
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.storage.base import BaseStorageAdapter
 
 
@@ -162,6 +158,15 @@ def get_error_chunk(e: Exception, info: ErrorInfo) -> MessageChunk:
 
 def get_error_event(info: ErrorInfo) -> ErrorEvent:
     return ErrorEvent(error_code=info.spec.code, ref=info.ref)
+
+
+def withdrawn_citations(grounder: Grounder | None, call_id: str | None) -> list[StreamEvent]:
+    if grounder is not None:
+        grounder.cancel()
+    if not call_id:
+        return []
+    empty = CitationsData().model_dump(mode="json", by_alias=True)
+    return [ToolOutputEvent(tool_call_id=call_id, tool_output=empty)]
 
 
 class Stream:
@@ -772,7 +777,7 @@ class Stream:
                 yield StreamEndEvent()
                 return
 
-            if turn.blocked_gate_result is not None:
+            if turn.question_blocked:
                 _finalize_called = True
                 for event in turn.blocked_reply_events():
                     yield event

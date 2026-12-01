@@ -12,7 +12,6 @@ from unittest.mock import patch
 import pytest
 from django.test import override_settings
 
-from django_ai_sdk.oversight import Block
 from django_ai_sdk.oversight.models import ReviewItem, Turn
 from tests.oversight.helpers import chat, oversight_parts, text_of
 
@@ -32,7 +31,11 @@ def quickstart_blocks() -> dict[str, str]:
 
 @pytest.fixture
 def only_the_quickstart(registry_snapshot):
+    """Only the quickstart's policy and the pack part it extends."""
+    from django_ai_sdk.oversight.packs.security import InjectionPart
+
     registry_snapshot.reset_registry()
+    registry_snapshot.register_policy(InjectionPart)
 
 
 @pytest.fixture
@@ -71,10 +74,11 @@ class TestQuickstart:
             assert [m.id for m in check_oversight()] == []
 
     async def test_running_it_refuses_the_injection_and_queues_it(self, agents):
-        found = await run_block(
-            quickstart_blocks()["Run it"][0], {"SupportAgent": agents.SupportAgent}
-        )
-        assert found["answer"] == str(Block.DEFAULT_MESSAGE)
+        import json
+
+        code, shown = quickstart_blocks()["Run it"]
+        found = await run_block(code, {"SupportAgent": agents.SupportAgent})
+        assert found["answer"] == json.loads(shown)["message"]
         turn = await Turn.objects.aget()
         assert turn.outcome == "blocked"
         review = await ReviewItem.objects.aget()
@@ -127,7 +131,7 @@ class TestQuickstartWithAModelJudge:
     def test_check_deploy_reports_the_slow_judge_at_the_gate(self, only_the_quickstart, agents):
         from django_ai_sdk.oversight.checks import check_oversight_deploy
 
-        judge = {"JUDGES": {"classifier": {"class": "LLMJudge", "model": "m"}}}
+        judge = {"JUDGES": {"classifier": {"kind": "llm", "model": "m"}}}
         with (
             override_settings(AI_SDK_OVERSIGHT=judge),
             patch(
@@ -139,6 +143,7 @@ class TestQuickstartWithAModelJudge:
                 assert "ai_sdk.oversight.E013" not in [m.id for m in check_oversight_deploy()]
 
     async def test_which_is_why_a_slow_judge_refuses_an_ordinary_question(self, agents):
+        from django_ai_sdk.oversight import register_judge
         from django_ai_sdk.oversight.judges.base import Judge
         from tests.oversight.helpers import gate
 
@@ -146,6 +151,6 @@ class TestQuickstartWithAModelJudge:
             async def answer(self, lens, context):
                 await asyncio.sleep(5)
 
-        configured = {"JUDGES": {"classifier": Slow()}, "DEADLINE_MS": {"gate": 200}}
-        with override_settings(AI_SDK_OVERSIGHT=configured):
+        register_judge("classifier", Slow())
+        with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 200}}):
             assert (await gate("guard", "Where is my refund?")).blocked

@@ -166,7 +166,7 @@ class ReviewItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     resolved_at = models.DateTimeField(null=True, blank=True)
     resolved_by_id = models.CharField(max_length=64, blank=True)
-    agree = models.BooleanField(null=True, blank=True)
+    is_agreed = models.BooleanField(null=True, blank=True)
     note = models.TextField(blank=True)
 
     class Meta:

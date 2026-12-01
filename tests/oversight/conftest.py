@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from django_ai_sdk.oversight.registry import get_policy_class, register_policy
+from django_ai_sdk.oversight.registry import find_policy_class, register_policy
 from django_ai_sdk.oversight.registry import invalidate_policy
 from tests.oversight.helpers import TEST_POLICIES
 
@@ -12,7 +12,7 @@ from tests.oversight.helpers import TEST_POLICIES
 @pytest.fixture(autouse=True)
 def test_policies():
     for policy in TEST_POLICIES:
-        if get_policy_class(policy.name) is not policy:
+        if find_policy_class(policy.name) is not policy:
             register_policy(policy)
 
 
@@ -21,6 +21,14 @@ def _fresh_resolutions():
     invalidate_policy()
     yield
     invalidate_policy()
+
+
+@pytest.fixture(autouse=True)
+def _own_judge_names():
+    from django_ai_sdk.oversight.judges import base
+
+    with patch.dict(base._registered):
+        yield
 
 
 @pytest.fixture

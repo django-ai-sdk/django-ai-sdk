@@ -15,6 +15,7 @@ from django.db.models import Count, DateTimeField, Exists, F, OuterRef, Q
 from django.db.models.fields.json import KeyTransform
 from django.utils import timezone
 
+from django_ai_sdk.common import MAX_PAGE_SIZE
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.oversight.content import expired, load_content
 from django_ai_sdk.oversight.permissions import (
@@ -49,7 +50,6 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.types import UserType
 
-MAX_LIMIT = 100
 MAX_DAYS = 365
 PREVIEW_CHARS = 160
 LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,99}")
@@ -84,7 +84,7 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem, Turn
 
         await cls.has_perms(user, METRICS)
-        limit = max(1, min(limit, MAX_LIMIT))
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
         filters = filters or TurnFilter()
         qs = await cls.scoped(user, METRICS, Turn.objects.all())
         may_content = await cls.has_perms(user, CONTENT, raise_on_deny=False)
@@ -149,7 +149,7 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem, Turn
 
         await cls.has_perms(user, REVIEW)
-        limit = max(1, min(limit, MAX_LIMIT))
+        limit = max(1, min(limit, MAX_PAGE_SIZE))
         with_rows = await cls.has_perms(user, METRICS, raise_on_deny=False)
         may_content = await cls.has_perms(user, CONTENT, raise_on_deny=False)
         related = ("turn", "turn__content") if may_content else ("turn",)
@@ -206,8 +206,8 @@ class OversightService(OversightAccess):
         from django_ai_sdk.oversight.models import ReviewItem
 
         await cls.has_perms(user, REVIEW)
-        if verdict.dismiss == (verdict.agree is not None):
-            raise UserError("Say whether the rule was right (agree), or dismiss the item.")
+        if verdict.dismiss == (verdict.is_agreed is not None):
+            raise UserError("Say whether the rule was right (is_agreed), or dismiss the item.")
         scoped = await cls.scoped(user, REVIEW, ReviewItem.objects.select_related("turn"))
         pk = as_uuid(item_id)
         item = await scoped.filter(pk=pk).afirst() if pk else None
@@ -220,7 +220,7 @@ class OversightService(OversightAccess):
             "status": ReviewItem.Status.DISMISSED if verdict.dismiss else ReviewItem.Status.DONE,
             "resolved_at": timezone.now(),
             "resolved_by_id": me,
-            "agree": verdict.agree,
+            "is_agreed": verdict.is_agreed,
             "note": verdict.note,
         }
         closed = await sync_to_async(_close_review)(item.pk, item.turn_id, closed)
@@ -430,12 +430,12 @@ def _turn_out(
         outcome=turn.outcome,
         report_outcome=turn.report_outcome,
         severity=turn.severity,
-        labels=turn.labels or {},
-        matches=matches,
         model=turn.model,
         tokens=turn.tokens,
         cost=turn.cost,
         latency_ms=turn.latency_ms,
+        labels=turn.labels or {},
+        matches=matches,
         reviews_open=reviews_open,
         reflected=turn.reflect_state == turn.ReflectState.DONE,
         preview=preview,
@@ -511,7 +511,7 @@ def _review_out(item: Any, row: TurnOut | None = None, *, shown: bool) -> Review
         created_at=item.created_at,
         resolved_at=item.resolved_at,
         resolved_by=item.resolved_by_id,
-        agree=item.agree,
+        is_agreed=item.is_agreed,
         note=item.note if shown else "",
         turn=row,
     )

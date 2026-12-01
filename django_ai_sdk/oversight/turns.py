@@ -5,12 +5,11 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
-from django_ai_sdk.common import ChatMessage, last_user_message, last_user_text
+from django_ai_sdk.common import last_user_message, last_user_text
 from django_ai_sdk.errors import Blocked
-from django_ai_sdk.oversight.calls import settled
-from django_ai_sdk.oversight.guard import TurnGuard, closing_turn, current_guard, guarding
-from django_ai_sdk.oversight.plugin import open_turn, settled_outside_a_turn
-from django_ai_sdk.oversight.plugin.hooks import JOINED_QUESTION_CALL_ID, withhold_unfit
+from django_ai_sdk.oversight.agents import refuse_policy_name
+from django_ai_sdk.oversight.guard import current_guard, guard_turn
+from django_ai_sdk.oversight.guard.request import TurnRequest
 from django_ai_sdk.oversight.types import Stage
 
 if TYPE_CHECKING:
@@ -19,10 +18,12 @@ if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
 
+    from django_ai_sdk.common import ChatMessage
+    from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.policy import Policy
 
 
-class OpenTurn:
+class OpenedTurn:
     """Without a turn of its own (no policy, oversight off, or joined), `guard` is None and
     `gate()`/`finish()` return their input; otherwise report findings via `guard`.
     """
@@ -49,7 +50,7 @@ class OpenTurn:
         self._gated = True
         if guard is None:
             if (outer := current_guard()) is not None and self.input:
-                masked = await outer.mask_result(JOINED_QUESTION_CALL_ID, self.input)
+                masked = await outer.mask_joined_question(self.input)
                 if masked != self.input and (asked := last_user_message(self.messages)):
                     asked.content = masked
                 self.input = masked
@@ -57,15 +58,9 @@ class OpenTurn:
         if self.messages:
             question = last_user_message(self.messages)
             self.messages = [m if m is question else m.model_copy(deep=True) for m in self.messages]
-            history = [m for m in self.messages if m is not question]
-            checked = await guard.gate_history(history, question)
-            if checked.blocked:
-                raise _blocked(guard, Stage.GATE, checked.message)
-        gate = await guard.gate()
+        gate = await guard.gate(self.messages or None)
         if gate.blocked:
             raise _blocked(guard, Stage.GATE, gate.message)
-        if gate.changed and (question := last_user_message(self.messages)) is not None:
-            question.content = gate.text
         self.input = gate.text
         return self.input
 
@@ -80,9 +75,9 @@ class OpenTurn:
         if not self._gated:
             await self.gate()
         schema = type(result) if isinstance(result, BaseModel) else None
-        finished = await guard.finish(result.model_dump_json() if schema else str(result))
-        if schema is not None:
-            withhold_unfit(guard, finished, schema)
+        finished = await guard.finish(
+            result.model_dump_json() if schema else str(result), schema=schema
+        )
         if finished.blocked:
             raise _blocked(guard, Stage.FINISH, finished.message)
         if not finished.changed:
@@ -91,43 +86,41 @@ class OpenTurn:
 
 
 @contextlib.asynccontextmanager
-async def turn(
+async def open_turn(
     agent: Any,
     *,
     channel: str,
     user: AbstractBaseUser | AnonymousUser | None = None,
+    thread_id: str | None = None,
     messages: list[ChatMessage] | None = None,
     input: str | None = None,
-    oversight: type[Policy] | str | Literal[False] | None = None,
-) -> AsyncGenerator[OpenTurn]:
+    oversight: type[Policy] | Literal[False] | None = None,
+) -> AsyncGenerator[OpenedTurn]:
     """Open a turn of `agent` around your own model calls. It closes when the block ends.
 
-    An exception other than `Blocked` is recorded as the run's error.
+    Inside an outer turn with the same policy it joins that turn. An exception other than
+    `Blocked` is recorded as the run's error.
     """
-    if oversight is False:
-        with guarding(None), settled():
-            yield OpenTurn(None, messages=messages, input=input)
-        return
-    guard, opened = await open_turn(
-        agent,
-        channel=channel,
-        user=user,
-        messages=messages,
-        input=input,
-        oversight=oversight,
+    refuse_policy_name(oversight, "oversight=")
+    turn = TurnRequest(
+        agent=agent, channel=channel, user=user, thread_id=thread_id, oversight=oversight
     )
-    current = OpenTurn(guard if opened else None, messages=messages, input=input)
-    if not opened:
-        with settled_outside_a_turn():
-            yield current
-        return
-    async with closing_turn(guard):
-        with guarding(guard):
-            yield current
+    async with guard_turn(turn, messages=messages, input=input) as guard:
+        yield OpenedTurn(guard, messages=messages, input=input)
+
+
+async def run_side_task(runner: Any, messages: list[ChatMessage], **kwargs: Any) -> Any:
+    from django_ai_sdk.agents.base import Agent
+
+    if isinstance(runner, Agent):
+        kwargs["oversight"] = False
+    else:
+        kwargs["request"] = TurnRequest(oversight=False)
+    return await runner.run(messages, **kwargs)
 
 
 def _blocked(guard: TurnGuard, stage: Stage, message: str) -> Blocked:
     return Blocked(message, stage=str(stage), turn_id=guard.id)
 
 
-__all__ = ["OpenTurn", "turn"]
+__all__ = ["open_turn"]

@@ -3,26 +3,35 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from django_ai_sdk.oversight.types import Mode
 
 
 class PolicyIn(BaseModel):
-    """A policy definition. Saving it replaces the policy's definition."""
+    """A policy definition. Saving it replaces the policy's definition.
+
+    An empty `rule_mode`, `capture`, `stream_mode` or `fail_mode` is left unset.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     label: str = Field("", max_length=200)
     description: str = Field("", max_length=5_000)
     extends: list[str] = Field(default_factory=list)
     lenses: list[dict[str, Any]] = Field(default_factory=list)
     rules: list[dict[str, Any]] = Field(default_factory=list)
-    options: dict[str, Any] = Field(default_factory=dict)
+    rule_mode: str = Field("", max_length=20)
+    capture: str = Field("", max_length=20)
+    stream_mode: str = Field("", max_length=20)
+    fail_mode: str = Field("", max_length=20)
+    retention: dict[str, Any] = Field(default_factory=dict)
 
 
 class ActiveIn(BaseModel):
     """Turn the policy's own lenses and rules on or off. Its parents always run."""
 
-    active: bool
+    is_active: bool
 
 
 class RuleModeIn(BaseModel):
@@ -41,22 +50,18 @@ class TryIn(BaseModel):
     """One exchange for a dry run of a definition. Nothing is recorded."""
 
     definition: PolicyIn | None = None
-    input: str = Field(..., max_length=100_000)
-    output: str = Field("", max_length=100_000)
+    question: str = Field(..., max_length=100_000)
+    answer: str = Field("", max_length=100_000)
     tool_calls: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
-class PolicyOut(BaseModel):
+class PolicyOut(PolicyIn):
     """An authored policy, and whether this process has it loaded."""
 
+    model_config = ConfigDict(extra="ignore", json_schema_serialization_defaults_required=True)
+
     name: str
-    label: str
-    description: str
-    extends: list[str]
-    lenses: list[dict[str, Any]]
-    rules: list[dict[str, Any]]
-    options: dict[str, Any]
-    active: bool
+    is_active: bool
     loaded: bool
     error: str = ""
     updated_by: str = ""
@@ -76,23 +81,22 @@ class StageOut(BaseModel):
 class TryOut(BaseModel):
     outcome: str
     report_outcome: str
-    ended_at: str
+    ended_stage: str
     stages: list[StageOut]
 
 
 class CatalogOut(BaseModel):
     """The building blocks a definition may use, for an editor UI."""
 
-    lens_kinds: list[str]
-    answers: list[str]
+    presets: dict[str, list[str]]
+    answers: dict[str, list[str]]
+    judges: list[str]
+    judge_kinds: dict[str, list[str]]
     actions: list[str]
     modes: list[str]
     operators: list[str]
     stages: list[str]
     subjects: list[str]
-    aliases: list[str]
-    inline: dict[str, list[str]]
-    validators: list[str]
     policies: list[dict[str, str]]
     must_extend: list[str]
 

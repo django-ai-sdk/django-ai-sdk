@@ -52,7 +52,7 @@ def _check_model_call(generator: Any) -> None:
     name = type(generator).__name__
     message = (
         f"{name} was called in {where} outside an oversight turn, so no policy saw it. "
-        "Call the model through Agent.run() or turn() (django_ai_sdk.oversight.turns)."
+        "Call the model through Agent.run() or open_turn() (django_ai_sdk.oversight)."
     )
     if mode == "refuse":
         raise UnguardedModelCall(message)

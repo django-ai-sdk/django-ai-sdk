@@ -32,7 +32,7 @@ async def generate_thread_title(
         return None
 
     from django_ai_sdk.agents.utils import task_runner  # noqa: PLC0415
-    from django_ai_sdk.oversight.stream import run_side_task  # noqa: PLC0415
+    from django_ai_sdk.oversight.turns import run_side_task  # noqa: PLC0415
 
     system_prompt = agent.get_title_generation_prompt()
     try:

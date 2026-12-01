@@ -11,10 +11,10 @@ from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.errors import Blocked
 from django_ai_sdk.oversight import (
-    Alert,
+    Lens,
+    Notify,
     Block,
     L,
-    PatternLens,
     Policy,
     Rule,
     register_policy,
@@ -35,7 +35,7 @@ from tests.factories.db import UserFactory
 from tests.oversight.helpers import (
     ENFORCE,
     INJECTION,
-    FnLens,
+    fn_lens,
     LenientPolicy,
     Storage,
     a_thread,
@@ -47,7 +47,9 @@ from tests.oversight.helpers import (
     make_agent,
     policy,
     start,
+    start_guard,
     text_of,
+    watching_guard_starts,
 )
 
 
@@ -71,8 +73,8 @@ def conversation(size: int, first: str = "earlier") -> list[ChatMessage]:
 @register_policy
 class ReportOnlyPolicy(Policy):
     name = "test-report-only"
-    lenses = [PatternLens(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
-    rules = [Rule("would_block", when=L("x").is_true, then=Alert("info"))]
+    lenses = [Lens.pattern(name="x", stages=[Stage.GATE], patterns=[r"zzz"])]
+    rules = [Rule("would_block", when=L("x").is_true, then=Notify(severity="info", to=[]))]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -186,7 +188,7 @@ class TestHistoryBounds:
 
         policy(
             name,
-            [FnLens(name="j", stages=[Stage.GATE], fn=judge)],
+            [fn_lens(name="j", stages=[Stage.GATE], fn=judge)],
             [Rule("r", when=L("j").is_true, then=Block("no"), mode=ENFORCE)],
             **attrs,
         )
@@ -232,7 +234,7 @@ class TestHistoryBounds:
             ChatMessage(role="user", content="q" * 20),
         ]
         with override_settings(AI_SDK_OVERSIGHT={"MAX_INPUT_CHARS": 100}):
-            guard = await TurnGuard.start(
+            guard = await start_guard(
                 make_agent([], None, policy=name), channel="api", input="q" * 20
             )
             checked = await guard.gate_history(messages[:-1], messages[-1])
@@ -387,8 +389,8 @@ class TestStoredHistory:
     async def test_takes_stored_history_only_under_masking(self):
         from django_ai_sdk.oversight.history import takes_stored_history
 
-        masking = await TurnGuard.start(make_agent([], None), channel="chat", input="hi")
-        report = await TurnGuard.start(
+        masking = await start_guard(make_agent([], None), channel="chat", input="hi")
+        report = await start_guard(
             make_agent([], None, policy="test-report-only"), channel="chat", input="hi"
         )
         assert takes_stored_history(masking.resolved)
@@ -413,6 +415,23 @@ class TestStoredHistory:
             "new",
         ]
 
+    async def test_history_chooses_the_request_policy_only_for_a_stored_thread(self):
+        from django_ai_sdk.oversight.history import history_for
+        from django_ai_sdk.oversight.guard.request import TurnRequest
+
+        agent = make_agent([], None)
+        asked = conversation(3)
+        unstored = TurnRequest(agent=agent, channel="chat")
+        assert await history_for(None, asked, unstored) == (asked, False)
+        assert unstored.chosen_policy is None
+
+        stored = TurnRequest(agent=agent, channel="chat")
+        kept = [ChatMessage(role=m.role, content=f"stored {i}") for i, m in enumerate(asked[:-1])]
+        sent, vouched = await history_for(FakeStorage(kept), asked, stored)
+        assert vouched
+        assert [m.content for m in sent] == ["stored 0", "stored 1", "stored 2", "q"]
+        assert stored.chosen_policy.name == "test-guard"
+
 
 @pytest.mark.usefixtures("no_reflect_queue")
 @pytest.mark.django_db(transaction=True)
@@ -433,17 +452,14 @@ class TestAttachments:
                 for attachment in message.attachments:
                     attachment.context = "Attached file notes.pdf"
 
-        real_start = TurnGuard.start.__func__
-
-        async def start(cls, *args, **kwargs):
+        def start(opening):
             order.append("start")
-            seen.append(kwargs["input"])
-            return await real_start(cls, *args, **kwargs)
+            seen.append(opening["input"])
 
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=[question]),
             patch("django_ai_sdk.memories.services.MemoryService.resolve_attachments", resolve),
-            patch.object(TurnGuard, "start", classmethod(start)),
+            watching_guard_starts(start),
         ):
             await chat_turns(
                 agent, [("user", "What is in it?")], thread_id=str(thread.id), user=user
@@ -457,15 +473,13 @@ class TestAttachments:
         question = ChatMessage(
             role="user", content="hi", attachments=[Attachment(document_id="d1")]
         )
-        real_start = TurnGuard.start.__func__
 
-        async def start(cls, *args, **kwargs):
-            seen.extend(a for m in kwargs["messages"] for a in m.attachments)
-            return await real_start(cls, *args, **kwargs)
+        def start(opening):
+            seen.extend(a for m in opening["messages"] for a in m.attachments)
 
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=[question]),
-            patch.object(TurnGuard, "start", classmethod(start)),
+            watching_guard_starts(start),
         ):
             await chat(agent, "hi")
         assert seen == []
@@ -481,11 +495,11 @@ class TestAttachments:
             calls.append(kwargs)
             return await real(self, *args, **kwargs)
 
-        async def vouched(guard, storage, messages):
+        async def vouched(storage, messages):
             return messages
 
         with (
-            patch("django_ai_sdk.oversight.history.thread_history", vouched),
+            patch("django_ai_sdk.oversight.history.stored_history", vouched),
             patch.object(TurnGuard, "gate_history", gate_history),
         ):
             await chat_turns(agent, [("user", "hi")], thread_id=str(thread.id), user=user)
@@ -506,13 +520,13 @@ class TestAttachments:
             for attachment in earlier.attachments:
                 attachment.context = INJECTION
 
-        async def vouched(policy, storage, messages):
+        async def vouched(storage, messages):
             return messages
 
         with (
             patch.object(agent.protocol_handler, "to_chat_messages", return_value=conversation),
             patch("django_ai_sdk.memories.services.MemoryService.resolve_attachments", resolve),
-            patch("django_ai_sdk.oversight.history.thread_history", vouched),
+            patch("django_ai_sdk.oversight.history.stored_history", vouched),
             patch.object(Stream, "merge_messages", merged),
         ):
             parts = await chat_turns(

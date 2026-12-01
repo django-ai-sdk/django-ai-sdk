@@ -6,8 +6,14 @@ from django.utils.translation import gettext_lazy as _
 
 from django_ai_sdk.oversight.conf import setting
 from django_ai_sdk.oversight.content import stored_value
-from django_ai_sdk.oversight.notifiers import notify_events
-from django_ai_sdk.oversight.rules import ACTION_ORDER, USER_FACING, Block, RestrictTools
+from django_ai_sdk.oversight.rules import (
+    ACTION_ORDER,
+    TOOL_UNAVAILABLE_MESSAGE,
+    USER_FACING,
+    Block,
+    Mask,
+    RestrictTools,
+)
 from django_ai_sdk.oversight.types import Outcome, Stage, worst_outcome
 
 if TYPE_CHECKING:
@@ -20,7 +26,6 @@ if TYPE_CHECKING:
 TOO_LONG_MESSAGE = _("This message is too long to check. Shorten it and try again.")
 UNCHECKED_TEXT = _("[withheld: could not be checked]")
 BLOCKED_TEXT = _("[withheld: blocked by oversight]")
-TOOL_UNAVAILABLE_MESSAGE = _("This tool is not available for this request.")
 
 
 def notice_base(turn_id: Any, stage: Stage, outcome: Outcome) -> dict[str, Any]:
@@ -81,7 +86,7 @@ class TurnNotices:
             notice["message"] = message
         if finished is not None and finished.changed:
             notice["replace"] = finished.text
-        masked = any(a.kind == "mask" for m in acted for a in m.acted)
+        masked = any(isinstance(a, Mask) for m in acted for a in m.acted)
         if stage is Stage.GATE and masked and not blocked:
             notice["input"] = self.guard.context.input
         if detail:
@@ -130,16 +135,6 @@ class TurnNotices:
             return []
         return [m for m in self.guard.matched if m.stage is Stage.TOOL and m not in matched]
 
-    def notifications(self, matched: list[Matched]) -> list[tuple[dict[str, Any], list[str]]]:
-        return notify_events(
-            self.guard.id,
-            matched,
-            thread_id=self.guard.thread_id,
-            agent=self.guard.context.agent_name,
-            channel=self.guard.channel,
-            outcome=str(self.guard.outcome),
-        )
-
 
 def first_block_message(matched: Iterable[Matched]) -> str | None:
     for match in matched:
@@ -164,12 +159,13 @@ def merge_restrict(restrict: list[str] | None, names: list[str]) -> list[str]:
 
 
 def block_message(match: Matched, block: Block) -> str:
+    """A failed match shows the default text, never the rule's own."""
     if match.failed:
         return str(Block.DEFAULT_MESSAGE)
-    return str(match.rule.message or block.message)
+    return block.shown
 
 
-def removed_tool_message(match: Matched) -> str:
+def removed_tool_message(match: Matched, restrict: RestrictTools) -> str:
     if match.failed:
         return str(TOOL_UNAVAILABLE_MESSAGE)
-    return str(match.rule.message or TOOL_UNAVAILABLE_MESSAGE)
+    return restrict.shown

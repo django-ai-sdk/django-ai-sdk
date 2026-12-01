@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -12,8 +13,8 @@ if TYPE_CHECKING:
 
 
 class Subject(StrEnum):
-    QUESTION = "input"
-    ANSWER = "output"
+    QUESTION = "question"
+    ANSWER = "answer"
     EXCHANGE = "exchange"
     SOURCES = "sources"
     TOOL_CALL = "tool_call"
@@ -45,7 +46,7 @@ class Capture(StrEnum):
 
 
 class Severity(StrEnum):
-    """How urgent an alert or notification is, least urgent first."""
+    """How urgent a notification is, least urgent first."""
 
     INFO = "info"
     WARNING = "warning"
@@ -211,8 +212,6 @@ def _echoes(result: Any, heads: list[str]) -> bool:
 
 
 def _compact(value: Any) -> str:
-    import json
-
     if isinstance(value, str):
         return value
     try:

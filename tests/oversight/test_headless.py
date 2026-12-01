@@ -8,14 +8,15 @@ from django.test import override_settings
 from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.oversight import (
     Block,
-    JudgeLens,
+    Judge,
+    Lens,
     L,
     Mask,
     Policy,
     Rule,
     register_policy,
 )
-from django_ai_sdk.oversight.guard import TurnGuard, unguarded
+from django_ai_sdk.oversight.guard import unguarded
 from django_ai_sdk.oversight.models import LensAnswer, RuleMatch, Turn
 from django_ai_sdk.oversight.reflection import run_reflection
 from django_ai_sdk.oversight.types import Answer, Stage, Subject, ToolCall
@@ -24,9 +25,10 @@ from django_ai_sdk.permissions import AllowAll
 from tests.oversight.helpers import (
     ENFORCE,
     Contact,
-    FnLens,
+    fn_lens,
     make_agent,
     start,
+    start_guard,
 )
 
 
@@ -46,7 +48,7 @@ class TestHeadless:
     async def test_judges_do_not_open_turns(self):
         agent = make_agent([], None)
         with unguarded():
-            guard = await TurnGuard.start(agent, channel="api", input="x")
+            guard = await start_guard(agent, channel="api", input="x")
         assert not guard.active
 
     async def test_reflection_adds_answers_and_decisions_later(self):
@@ -103,23 +105,20 @@ class TestHeadless:
     async def test_notifications_leave_from_the_worker(self):
         from django_ai_sdk.oversight import Notify
         from django_ai_sdk.oversight import tasks
-        from django_ai_sdk.oversight.notifiers import Notifier
 
-        sent: list[dict] = []
+        from tests.oversight.helpers import COLLECT, collected
 
-        class Collect(Notifier):
-            async def send(self, event):
-                sent.append(event)
+        sent = collected()
 
         @register_policy
         class Noisy(Policy):
             name = "test-noisy"
-            lenses = [FnLens(name="always", stages=[Stage.GATE], fn=lambda text, v: True)]
+            lenses = [fn_lens(name="always", stages=[Stage.GATE], fn=lambda text, v: True)]
             rules = [
                 Rule("tell", when=L("always").is_true, then=Notify(severity="high"), mode=ENFORCE)
             ]
 
-        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Collect()]}):
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [COLLECT]}):
             guard = await start("test-noisy", "x")
             with patch.object(
                 tasks, "enqueue_notifications", wraps=tasks.enqueue_notifications
@@ -128,7 +127,7 @@ class TestHeadless:
                 queued.assert_called_once()
                 await guard.close()
         queued.assert_called_once()
-        assert [(e["rule"], e["turn_id"]) for e in sent] == [("tell", guard.id)]
+        assert [(e["rule"], e["turn_id"]) for _, e in sent] == [("tell", guard.id)]
         assert (await Turn.objects.aget(id=guard.id)).severity == "high"
 
     def test_reflect_reads_the_gate_answer_not_one_on_a_tool_result(self):
@@ -136,7 +135,7 @@ class TestHeadless:
 
         from django_ai_sdk.oversight.reflection import answers_from
 
-        worry = FnLens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)
+        worry = fn_lens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)
         at = datetime(2026, 1, 1, tzinfo=UTC)
 
         def row(stage: str, value: bool, later: int) -> SimpleNamespace:
@@ -160,18 +159,15 @@ class TestHeadless:
     async def test_an_open_review_is_not_sent_again_in_its_thread(self):
         from django_ai_sdk.oversight import Notify, Queue
         from django_ai_sdk.oversight.models import ReviewItem
-        from django_ai_sdk.oversight.notifiers import Notifier
 
-        sent: list[dict] = []
+        from tests.oversight.helpers import COLLECT, collected
 
-        class Collect(Notifier):
-            async def send(self, event):
-                sent.append(event)
+        sent = collected()
 
         @register_policy
         class Watch(Policy):
             name = "test-watch"
-            lenses = [FnLens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)]
+            lenses = [fn_lens(name="worry", stages=[Stage.GATE], fn=lambda text, v: True)]
             rules = [
                 Rule(
                     "alert_lead",
@@ -186,7 +182,7 @@ class TestHeadless:
             await guard.gate()
             await guard.close()
 
-        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [Collect()]}):
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [COLLECT]}):
             await turn("t-1")
             await turn("t-1")
             await turn("t-2")
@@ -228,7 +224,7 @@ class TestHeadless:
         @register_policy
         class SlowPolicy(Policy):
             name = "test-slow"
-            lenses = [FnLens(name="slow", stages=[Stage.GATE], fn=slow)]
+            lenses = [fn_lens(name="slow", stages=[Stage.GATE], fn=slow)]
 
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 20}}):
             guard = await start("test-slow", "x")
@@ -254,7 +250,7 @@ class TestHeadless:
         class SlowTool(Policy):
             name = "test-slow-tool"
             lenses = [
-                FnLens(name="slow_tool", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=slow)
+                fn_lens(name="slow_tool", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=slow)
             ]
 
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"tool": 20}}):
@@ -266,12 +262,12 @@ class TestHeadless:
         assert errors == ["deadline"]
 
     async def test_a_typesafe_outage_is_an_error_that_reflect_asks_again(self):
-        from django_ai_sdk.oversight import TypeSafe
+        from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
         @register_policy
         class TypeSafeOnly(Policy):
             name = "test-typesafe-only"
-            lenses = [JudgeLens(name="typesafe_flag", stages=[Stage.GATE], judges=[TypeSafe()])]
+            lenses = [Lens(name="typesafe_flag", stages=[Stage.GATE], judges=[Judge.typesafe()])]
 
         down = AsyncMock(side_effect=ConnectionError("down"))
         with (
@@ -308,12 +304,12 @@ class TestHeadless:
 
     async def test_a_broken_policy_store_refuses_the_turn_unless_open(self):
         failing = patch(
-            "django_ai_sdk.oversight.guard.get_resolved_policy", side_effect=RuntimeError("db")
+            "django_ai_sdk.oversight.agents.get_resolved_policy", side_effect=RuntimeError("db")
         )
         with failing:
-            guard = await TurnGuard.start(make_agent([], None), channel="api", input="x")
+            guard = await start_guard(make_agent([], None), channel="api", input="x")
             with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open"}):
-                unguarded = await TurnGuard.start(make_agent([], None), channel="api", input="x")
+                unguarded = await start_guard(make_agent([], None), channel="api", input="x")
         assert (await guard.gate()).blocked
         assert not unguarded.active
         assert (await unguarded.gate()).blocked is False
@@ -323,7 +319,7 @@ class TestHeadless:
         class SummaryPolicy(Policy):
             name = "test-summary"
             lenses = [
-                FnLens(
+                fn_lens(
                     name="said",
                     stages=[Stage.GATE],
                     fn=lambda text, v: Answer(value=True, rationale="quote"),
@@ -332,7 +328,7 @@ class TestHeadless:
 
         async def turn_under(capture):
             with override_settings(AI_SDK_OVERSIGHT={"CAPTURE": capture}):
-                guard = await TurnGuard.start(
+                guard = await start_guard(
                     make_agent([], None, policy="test-summary"), channel="api", input="Jan?"
                 )
                 await guard.gate()
@@ -359,13 +355,13 @@ class TestWorkflowStep:
 
         from django_ai_sdk.adapters.run import Run
 
-        from tests.oversight.helpers import Generator
+        from tests.oversight.helpers import Generator, policy_class
 
         class Stub(Agent):
             _skip_auto_register = True
             permissions = [AllowAll]
             name = "stub"
-            oversight = policy
+            oversight = policy_class(policy)
 
             async def get_run_adapter(self, thread_id=None, user=None):
                 return Run(generator=Generator(result.model_dump_json()))

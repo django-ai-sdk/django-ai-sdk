@@ -1,18 +1,32 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from django.apps import AppConfig
 from django.core.checks import Error, Warning
 from django.core.checks import register as register_check
+from django.core.exceptions import ImproperlyConfigured
 
+from django_ai_sdk.checks import dict_setting_errors
 from django_ai_sdk.oversight.conf import configured, setting_from
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PREFIX = "ai_sdk.oversight.authoring"
 SETTING = "AI_SDK_OVERSIGHT_AUTHORING"
 
 AUTHORING_DEFAULTS: dict[str, Any] = {
     "MUST_EXTEND": [],
+}
+
+
+def _is_name_list(value: Any) -> bool:
+    return isinstance(value, list | tuple) and all(isinstance(name, str) for name in value)
+
+
+ACCEPTS: dict[str, tuple[Callable[[Any], bool], str]] = {
+    "MUST_EXTEND": (_is_name_list, "a list of policy names, such as ['security']")
 }
 
 
@@ -27,10 +41,15 @@ class AuthoringConfig(AppConfig):
     verbose_name = "Oversight authoring"
 
     def ready(self) -> None:
-        from django_ai_sdk.oversight.apps import extend, require_apps
+        from django.apps import apps
+
+        from django_ai_sdk.oversight.apps import extend
         from django_ai_sdk.permissions import Operation
 
-        require_apps(self.name, "django_ai_sdk.oversight")
+        if not apps.is_installed("django_ai_sdk.oversight"):
+            raise ImproperlyConfigured(
+                f"{self.name} needs django_ai_sdk.oversight in INSTALLED_APPS"
+            )
         extend(
             permissions={
                 Operation.VIEW_OVERSIGHT_AUTHORING: f"{self.label}.view_authoredpolicy",
@@ -38,23 +57,23 @@ class AuthoringConfig(AppConfig):
             },
             routes="django_ai_sdk.contrib.ninja.oversight_authoring",
         )
-        from django_ai_sdk.oversight.authoring.loader import loader
-        from django_ai_sdk.oversight.registry import add_policy_loader
+        from django_ai_sdk.oversight.authoring.loader import aload_authored_policies
+        from django_ai_sdk.oversight.registry import register_policy_loader
 
         register_check(check_authoring)
         register_check(check_authoring_deploy, deploy=True)
-        add_policy_loader(loader.load)
+        register_policy_loader(aload_authored_policies)
 
 
 def check_authoring(app_configs: Any = None, **kwargs: Any) -> list[Any]:
     from django_ai_sdk.oversight.authoring.definitions import is_authored
-    from django_ai_sdk.oversight.registry import get_policy_class
+    from django_ai_sdk.oversight.registry import find_policy_class
 
-    found = settings_checks()
+    found = dict_setting_errors(SETTING, ACCEPTS, PREFIX)
     if found:
         return found
     for name in authoring_setting("MUST_EXTEND"):
-        cls = get_policy_class(name)
+        cls = find_policy_class(name)
         if cls is None or is_authored(cls):
             found.append(
                 Error(
@@ -64,39 +83,6 @@ def check_authoring(app_configs: Any = None, **kwargs: Any) -> list[Any]:
                 )
             )
     return found
-
-
-def settings_checks() -> list[Error]:
-    user_settings = configured(SETTING)
-    if not isinstance(user_settings, dict):
-        return [
-            Error(
-                f"AI_SDK_OVERSIGHT_AUTHORING must be a dict, not a {type(user_settings).__name__}.",
-                hint="Set a dict, or remove it.",
-                id=f"{PREFIX}.E012",
-            )
-        ]
-    errors = [
-        Error(
-            f"AI_SDK_OVERSIGHT_AUTHORING has an unknown key {key!r}.",
-            hint=f"The keys are {', '.join(AUTHORING_DEFAULTS)}.",
-            id=f"{PREFIX}.E012",
-        )
-        for key in user_settings
-        if key not in AUTHORING_DEFAULTS
-    ]
-    must_extend = user_settings.get("MUST_EXTEND", [])
-    if not isinstance(must_extend, list | tuple) or not all(
-        isinstance(name, str) for name in must_extend
-    ):
-        errors.append(
-            Error(
-                "AI_SDK_OVERSIGHT_AUTHORING['MUST_EXTEND'] must be a list of policy names, "
-                "such as ['security'].",
-                id=f"{PREFIX}.E012",
-            )
-        )
-    return errors
 
 
 def check_authoring_deploy(app_configs: Any = None, **kwargs: Any) -> list[Any]:

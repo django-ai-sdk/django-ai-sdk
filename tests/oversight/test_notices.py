@@ -5,7 +5,6 @@ import json
 import pytest
 from django.test import override_settings
 from django_ai_sdk.oversight import (
-    Alert,
     Answer,
     Block,
     L,
@@ -20,7 +19,7 @@ from django_ai_sdk.oversight.types import Stage, Subject, ToolCall
 
 from tests.oversight.helpers import (
     ENFORCE,
-    FnLens,
+    fn_lens,
     closed_turn,
     start,
 )
@@ -30,22 +29,22 @@ from tests.oversight.helpers import (
 class ToldPolicy(Policy):
     name = "test-told"
     lenses = [  # noqa: RUF012
-        FnLens(
+        fn_lens(
             name="fraud",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="wire" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="probe",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="probe" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="quiet",
             stages=[Stage.GATE],
             fn=lambda text, v: Answer(value="quietly" in v.input),
         ),
-        FnLens(
+        fn_lens(
             name="big",
             subject=Subject.TOOL_CALL,
             stages=[Stage.TOOL],
@@ -56,7 +55,7 @@ class ToldPolicy(Policy):
         Rule(
             "fraud_to_team",
             when=L("fraud").is_true,
-            then=[Queue("fraud"), Alert("critical")],
+            then=[Queue("fraud"), Notify(severity="critical", to=[])],
             mode=ENFORCE,
             notice="The fraud team is alerted.",
         ),
@@ -64,7 +63,7 @@ class ToldPolicy(Policy):
         Rule(
             "quiet_review",
             when=L("quiet").is_true,
-            then=[Queue("review"), Alert("high"), Notify()],
+            then=[Queue("review"), Notify(severity="high", to=[]), Notify()],
             mode=ENFORCE,
         ),
         Rule(
@@ -144,11 +143,9 @@ class TestRuleNotices:
         ]
 
     def test_the_notice_round_trips_and_can_be_picked_and_tuned(self):
-        from django_ai_sdk.oversight.policy import RulePack
-
         rule = ToldPolicy.rules[0]
         assert Rule.from_dict(rule.to_dict()).notice == "The fraud team is alerted."
-        [picked] = RulePack(ToldPolicy.rules, "fraud_to_team", notice="Told.")
+        picked = ToldPolicy.rule("fraud_to_team", notice="Told.")
         assert (picked.notice, rule.notice) == ("Told.", "The fraud team is alerted.")
 
     async def test_each_tool_call_keeps_its_own_answer(self):

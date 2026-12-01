@@ -19,7 +19,8 @@ if TYPE_CHECKING:
     from django_ai_sdk.adapters.interfaces import Streamable
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.common import ChatMessage
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.agents import ChosenPolicy
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.storage.base import BaseStorageAdapter
     from django_ai_sdk.storage.schemas import ThreadInfo
 
@@ -34,24 +35,9 @@ async def chat_turn(
     storage_adapter: BaseStorageAdapter | None,
     user: AbstractBaseUser | AnonymousUser | None,
 ) -> Any:
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.history import history_for
-    from django_ai_sdk.oversight.plugin import TurnRequest, mask_stored_question
-
-    sent, vouched = await history_for(
-        agent, storage_adapter if thread else None, messages, channel="chat", user=user
-    )
-    if sent is not messages:
-        messages = sent
-        newest = bool(messages) and messages[-1].role == "user"
-        await agent._resolve_attachments(
-            messages[:-1] if newest else messages, thread, user, inline_images=False
-        )
-
-    if agent.max_history and len(messages) > agent.max_history:
-        messages = messages[-agent.max_history :]
-        logger.debug(
-            f"Applied max_history={agent.max_history}, kept {len(messages)} most recent messages"
-        )
+    from django_ai_sdk.oversight.plugin import mask_stored_question
 
     async def admit(request: TurnRequest) -> None:
         mask_stored_question(messages, request)
@@ -67,6 +53,25 @@ async def chat_turn(
                     await ThreadService.update_thread(thread.id, title=title, user=user)
             except Exception:
                 logger.exception("Thread title generation failed")
+
+    request = TurnRequest(
+        agent=agent, channel="chat", user=user, thread_id=thread_id, on_gated=admit
+    )
+    sent, request.history_vouched = await history_for(
+        storage_adapter if thread else None, messages, request
+    )
+    if sent is not messages:
+        messages = sent
+        newest = bool(messages) and messages[-1].role == "user"
+        await agent._resolve_attachments(
+            messages[:-1] if newest else messages, thread, user, inline_images=False
+        )
+
+    if agent.max_history and len(messages) > agent.max_history:
+        messages = messages[-agent.max_history :]
+        logger.debug(
+            f"Applied max_history={agent.max_history}, kept {len(messages)} most recent messages"
+        )
 
     async def build_adapter() -> Streamable:
         adapter = await agent.get_pipeline_adapter(thread_id=thread_id, user=user)
@@ -89,18 +94,13 @@ async def chat_turn(
         from django_ai_sdk.adapters.base import Stream
 
         if isinstance(adapter, Stream) and adapter.agent_component is not None:
-            adapter.turn_request = TurnRequest(
-                agent=agent,
-                channel="chat",
-                user=user,
-                thread_id=thread_id,
-                history_vouched=vouched,
-                on_gated=admit,
-            )
+            adapter.turn_request = request
             adapter.hook_context = context or None
             return adapter
         adapter.hook_context = context or None
-        return await _unguardable(agent, adapter, messages, admit, user, thread_id)
+        return await _unguardable(
+            agent, adapter, messages, admit, user, thread_id, request.chosen_policy
+        )
 
     logger.debug("Initiating stream response")
     return await stream_response(
@@ -119,16 +119,18 @@ async def _unguardable(
     admit: Callable[[TurnRequest], Awaitable[None]],
     user: AbstractBaseUser | AnonymousUser | None,
     thread_id: str | None,
+    chosen: ChosenPolicy | None,
 ) -> Any:
-    from django_ai_sdk.oversight.guard import TurnGuard
-    from django_ai_sdk.oversight.plugin import TurnRequest
+    from django_ai_sdk.oversight.guard import guard_turn
+    from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.stream import close_unguardable
 
-    guard = await TurnGuard.start(
-        agent, channel="chat", user=user, thread_id=thread_id, messages=messages
+    turn = TurnRequest(
+        agent=agent, channel="chat", user=user, thread_id=thread_id, chosen_policy=chosen
     )
-    if guard.active and (blocked_stream := await close_unguardable(guard)) is not None:
-        return blocked_stream
+    async with guard_turn(turn, messages=messages) as guard:
+        if guard is not None and (blocked_stream := await close_unguardable(guard)) is not None:
+            return blocked_stream
     await admit(TurnRequest())
     return adapter
 
