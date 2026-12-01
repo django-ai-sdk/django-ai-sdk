@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import logging
 from typing import Any
 
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def get_integration_config(integration_name: str) -> dict[str, Any]:

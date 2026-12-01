@@ -61,12 +61,13 @@ async def _ensure_adapter(
             adapter = await factory()
     except Exception as exc:
         info = describe_error(exc)
-        logger.opt(exception=exc).error(
-            "Adapter initialization failed [{}] {}: {}: {}",
+        logger.error(
+            "Adapter initialization failed [%s] %s: %s: %s",
             info.ref,
             info.code,
             type(exc).__name__,
             exc,
+            exc_info=exc,
         )
         message_id = str(uuid.uuid4())
         if storage_adapter:

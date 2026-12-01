@@ -92,6 +92,6 @@ class DefaultSuggestionGenerator:
 
             return result.follow_ups[:3] if isinstance(result, FollowUpSuggestions) else []
         except Exception as e:
-            logger.opt(exception=e).error("Error generating suggestions: {}", e)
+            logger.error("Error generating suggestions: %s", e, exc_info=e)
 
         return []

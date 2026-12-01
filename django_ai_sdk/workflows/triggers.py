@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import re
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -10,6 +9,7 @@ from django.core.exceptions import ImproperlyConfigured
 from pydantic import ValidationError
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.workflows.registry import afind, definition_of, get_declared_workflows
 from django_ai_sdk.workflows.schemas import CronTrigger, EventTrigger
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.workflows.models import Workflow, WorkflowRun
     from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 FIRE_CRON = "ai_sdk.trigger_cron"
 NAMESPACE = uuid.UUID("4f3a8e52-8f0e-4c55-9d5e-2f6a1d0c7b91")

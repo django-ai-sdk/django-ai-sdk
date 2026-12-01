@@ -96,7 +96,7 @@ class MultiQueryDeduplicationMixin:
             fused[doc.id] += len(rankings) * (matched[doc.id] / most) / (RRF_K + rank)
         docs = sorted(found.values(), key=lambda doc: fused[doc.id], reverse=True)[:top_k]
         logger.info(
-            "RAG search: {} queries {}, hits per query {}, exact terms {} in {} -> {} kept",
+            "RAG search: %s queries %s, hits per query %s, exact terms %s in %s -> %s kept",
             len(queries),
             queries,
             [len(r) for r in rankings],

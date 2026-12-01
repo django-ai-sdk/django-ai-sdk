@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from typing import TYPE_CHECKING
 
 from django_ai_sdk.integrations.github_events.verify import is_signed_by_github
@@ -10,11 +9,12 @@ from django_ai_sdk.integrations.webhooks.base import (
     InboundEvent,
     WebhookIntegration,
 )
+from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponse
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 API_BASE = "https://api.github.com"
 

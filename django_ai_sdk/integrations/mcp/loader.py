@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +18,7 @@ from django_ai_sdk.integrations.mcp.schemas import (
     StaticMCPIntegrationConfig,
     TokenMCPIntegrationConfig,
 )
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 AUTH_KINDS = frozenset({"static", "token", "oauth"})
 

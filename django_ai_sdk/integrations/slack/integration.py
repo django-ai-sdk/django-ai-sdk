@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -12,11 +11,12 @@ from django_ai_sdk.integrations.webhooks.base import (
     WebhookIntegration,
     json_body,
 )
+from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
     from django.http import HttpRequest, HttpResponse
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 POST_MESSAGE_URL = "https://slack.com/api/chat.postMessage"
 

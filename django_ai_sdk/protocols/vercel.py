@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.errors import ErrorCode, get_error_spec
-from django_ai_sdk.logger import get_logger
 from django_ai_sdk.protocols.base import BaseProtocolHandler
 from django_ai_sdk.protocols.utils import format_sse
 
@@ -30,8 +29,6 @@ if TYPE_CHECKING:
         ToolInputCompleteEvent,
         ToolOutputEvent,
     )
-
-logger = get_logger(__name__)
 
 
 AGENT_METADATA_NAMESPACE = "sdk"

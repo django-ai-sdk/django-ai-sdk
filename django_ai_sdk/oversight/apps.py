@@ -74,7 +74,7 @@ def forget_deleted_thread(sender: Any, instance: Any, **kwargs: Any) -> None:
             if turns.exists():
                 forget_turns(turns)
     except Exception:
-        logger.exception("Oversight could not forget deleted thread {}", thread_id)
+        logger.exception("Oversight could not forget deleted thread %s", thread_id)
 
 
 def forget_deleted_user(sender: Any, instance: Any, **kwargs: Any) -> None:
@@ -86,8 +86,8 @@ def forget_deleted_user(sender: Any, instance: Any, **kwargs: Any) -> None:
             forget_actor(actor_id)
     except Exception:
         logger.exception(
-            "Oversight could not forget deleted user {}; run "
-            "`manage.py oversight_forget_actor {}` to try again",
+            "Oversight could not forget deleted user %s; run "
+            "`manage.py oversight_forget_actor %s` to try again",
             actor_id,
             actor_id,
         )
@@ -97,7 +97,7 @@ def apply_dbos_schedule(sender: Any, **kwargs: Any) -> None:
     from django_ai_sdk.oversight.durable import sync_schedules
 
     if applied := sync_schedules():
-        logger.info("DBOS runs oversight jobs {}", applied)
+        logger.info("DBOS runs oversight jobs %s", applied)
 
 
 def drop_cached_policies(setting: str, **kwargs: Any) -> None:

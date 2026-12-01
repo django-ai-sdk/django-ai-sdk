@@ -7,7 +7,8 @@ from typing import TYPE_CHECKING, Any, Literal, NewType
 
 from pydantic import BaseModel, Field
 
-from .logger import get_logger
+from django_ai_sdk.logger import get_logger
+
 from .receipts import receipt
 
 if TYPE_CHECKING:

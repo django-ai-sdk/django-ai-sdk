@@ -161,7 +161,7 @@ async def release_reflect_claim(turn_id: str, lease: Any) -> None:
         )
         await released.aupdate(reflect_state=Turn.ReflectState.PENDING, reflect_lease_until=None)
     except Exception:
-        logger.exception("Reflect could not give back its claim on turn {}", turn_id)
+        logger.exception("Reflect could not give back its claim on turn %s", turn_id)
 
 
 def commit_reflection(turn: Turn, judgment: TurnJudgment, *, lease: Any) -> bool:
@@ -175,7 +175,7 @@ def commit_reflection(turn: Turn, judgment: TurnJudgment, *, lease: Any) -> bool
             .exists()
         )
         if not held:
-            logger.warning("Reflect lost its lease on turn {}; another run reflects it", turn.id)
+            logger.warning("Reflect lost its lease on turn %s; another run reflects it", turn.id)
             return False
         record_answers(
             turn,
@@ -231,7 +231,7 @@ async def judge_stored_turn(turn: Turn) -> TurnJudgment | None:
     context.answers = answers_from(existing, policy.lenses)
     has_text = content is not None and "input" in content and "output" in content
     if not has_text:
-        logger.info("Turn {} kept no text; reflect judges only what it kept", turn.id)
+        logger.info("Turn %s kept no text; reflect judges only what it kept", turn.id)
     retry = {
         row.lens
         for row in existing
@@ -389,7 +389,7 @@ def _update_stored_message(
     before = len(notices)
 
     if masks and result.get("content") != judged:
-        logger.warning("Turn {}: stored text differs from its content; not masked", turn.id)
+        logger.warning("Turn %s: stored text differs from its content; not masked", turn.id)
     elif masks:
         detail = {"rules": rules} if setting("CLIENT_DETAIL") == "full" else {}
         notices.append(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -462,16 +463,27 @@ def fail_open_mode(**extra: Any) -> Any:
     return override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open", **extra})
 
 
+class _LineCollector(logging.Handler):
+    def __init__(self, level: str) -> None:
+        super().__init__(level)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(self.format(record))
+
+
 @contextlib.contextmanager
 def log_lines(level: str = "ERROR"):
-    from loguru import logger
-
-    lines: list[str] = []
-    sink = logger.add(lambda m: lines.append(str(m)), level=level)
+    sdk = logging.getLogger("django_ai_sdk")
+    collector = _LineCollector(level)
+    previous = sdk.level
+    sdk.addHandler(collector)
+    sdk.setLevel(level)
     try:
-        yield lines
+        yield collector.lines
     finally:
-        logger.remove(sink)
+        sdk.removeHandler(collector)
+        sdk.setLevel(previous)
 
 
 def race(*works: Any) -> list[Any]:

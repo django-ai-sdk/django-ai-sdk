@@ -7,10 +7,6 @@ from functools import cache
 from io import BytesIO
 from typing import Any
 
-from django_ai_sdk.logger import get_logger
-
-logger = get_logger(__name__)
-
 __all__ = [
     "IMAGE_EXTENSIONS",
     "MAX_QUOTES",

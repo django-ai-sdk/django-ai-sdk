@@ -678,7 +678,7 @@ class Stream:
         except TimeoutError:
             logger.warning("Suggestion generation timed out, skipping")
         except Exception as e:
-            logger.opt(exception=e).error("Error generating suggestions: {}", e)
+            logger.error("Error generating suggestions: %s", e, exc_info=e)
         return None
 
     async def stream(
@@ -760,12 +760,13 @@ class Stream:
                 await self.get_pipeline_result(pipeline_task, stream_writer)
             except Exception as pipeline_error:
                 info = describe_error(pipeline_error)
-                logger.opt(exception=pipeline_error).error(
-                    "Pipeline task failed [{}] {}: {}: {}",
+                logger.error(
+                    "Pipeline task failed [%s] %s: %s: %s",
                     info.ref,
                     info.code,
                     type(pipeline_error).__name__,
                     pipeline_error,
+                    exc_info=pipeline_error,
                 )
                 turn_error = type(pipeline_error).__name__
                 if stream_writer:
@@ -808,12 +809,13 @@ class Stream:
         except Exception as critical_error:
             # Don't f-string `critical_error`: braces in its text would crash this log call.
             info = describe_error(critical_error)
-            logger.opt(exception=critical_error).error(
-                "Critical error in stream [{}] {}: {}: {}",
+            logger.error(
+                "Critical error in stream [%s] %s: %s: %s",
                 info.ref,
                 info.code,
                 type(critical_error).__name__,
                 critical_error,
+                exc_info=critical_error,
             )
             turn_error = type(critical_error).__name__
             if stream_writer and not _finalize_called:

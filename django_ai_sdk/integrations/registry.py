@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import logging
 from typing import TYPE_CHECKING
 
 from django.core.cache import cache
 
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.integrations.base import Integration
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _registry: dict[str, Integration] = {}
 

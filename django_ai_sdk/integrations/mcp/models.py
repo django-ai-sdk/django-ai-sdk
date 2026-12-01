@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import ipaddress
-import logging
 import socket
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -15,8 +14,9 @@ from django.db import models
 from django.utils import timezone as tz
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.logger import get_logger
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _BLOCKED_HOSTNAMES = {"localhost", "metadata.google.internal"}
 _BLOCKED_HOSTNAME_SUFFIXES = (".local", ".internal", ".localhost")

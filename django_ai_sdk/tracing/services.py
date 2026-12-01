@@ -6,7 +6,6 @@ from asgiref.sync import async_to_sync
 
 from django_ai_sdk.conversation.models import Message
 from django_ai_sdk.errors import NotFound
-from django_ai_sdk.logger import get_logger
 from django_ai_sdk.storage.services import ThreadService
 from django_ai_sdk.tracing.models import Trace
 from django_ai_sdk.tracing.schemas import TokenUsage, TraceOut
@@ -16,8 +15,6 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.tracing.managers import TraceQuerySet
     from django_ai_sdk.types import UserType
-
-logger = get_logger(__name__)
 
 
 class TraceService:

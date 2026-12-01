@@ -106,7 +106,7 @@ class LogNotifier(Notifier):
     """Write events to the SDK log at WARNING."""
 
     async def send(self, event: dict[str, Any]) -> None:
-        logger.warning("oversight {}", json.dumps(event, default=str, sort_keys=True))
+        logger.warning("oversight %s", json.dumps(event, default=str, sort_keys=True))
 
 
 class WebhookNotifier(Notifier):
@@ -196,7 +196,7 @@ def configured_notifiers(names: list[str] | None = None) -> list[Notifier]:
         try:
             notifier = build_notifier(spec)
         except Exception:
-            logger.exception("Oversight notifier {!r} could not be built", spec)
+            logger.exception("Oversight notifier %r could not be built", spec)
             continue
         if names and notifier.name not in names:
             continue
@@ -210,4 +210,4 @@ async def send_to_notifiers(event: dict[str, Any], *, names: list[str] | None = 
         try:
             await notifier.send(event)
         except Exception:
-            logger.exception("Oversight notifier {} failed", notifier.name)
+            logger.exception("Oversight notifier %s failed", notifier.name)

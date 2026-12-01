@@ -9,7 +9,7 @@ from haystack.tracing import Span, Tracer
 from haystack.tracing.utils import coerce_tag_value
 
 from django_ai_sdk.agents.subagent import SUBAGENT_ID_TAG, SUBAGENT_NAME_TAG
-from django_ai_sdk.logger import logger
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.pricing import token_counts
 from django_ai_sdk.tracing import context
 from django_ai_sdk.tracing.models import Trace
@@ -17,6 +17,8 @@ from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+logger = get_logger(__name__)
 
 
 def _write(rows: list[Trace]) -> None:
@@ -29,7 +31,7 @@ def _write(rows: list[Trace]) -> None:
         else:
             Trace.objects.bulk_create(rows)
     except Exception as exc:
-        logger.opt(exception=exc).error("Trace write failed: {}", exc)
+        logger.error("Trace write failed: %s", exc, exc_info=exc)
 
 
 def _reply_meta(value: dict[str, Any]) -> dict[str, Any]:

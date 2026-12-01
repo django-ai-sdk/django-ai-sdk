@@ -45,5 +45,5 @@ async def build_artifact(
             return None
         return data, await spec.artifact.store(data, thread_id, user)
     except (ValidationError, ValueError) as e:
-        logger.warning("No {} after tool call: {}", spec.artifact.tool_name(), e)
+        logger.warning("No %s after tool call: %s", spec.artifact.tool_name(), e)
         return None

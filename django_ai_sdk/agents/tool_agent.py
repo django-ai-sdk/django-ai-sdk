@@ -132,8 +132,8 @@ class LogToolCallsHook:
         if not messages or not messages[-1].tool_calls:
             return
         for tool_call in messages[-1].tool_calls:
-            self._log("Tool call: {}", tool_call.tool_name)
-            logger.debug("Tool call {} args={}", tool_call.tool_name, tool_call.arguments)
+            self._log("Tool call: %s", tool_call.tool_name)
+            logger.debug("Tool call %s args=%s", tool_call.tool_name, tool_call.arguments)
 
 
 class ToolOutputLimitHook:
@@ -156,7 +156,7 @@ class ToolOutputLimitHook:
                 continue
             original = len(result.result)
             logger.warning(
-                "Cutting tool result {} to {} of {} characters",
+                "Cutting tool result %s to %s of %s characters",
                 result.origin.tool_name,
                 self.max_chars,
                 original,

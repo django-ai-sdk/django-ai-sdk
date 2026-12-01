@@ -60,7 +60,7 @@ def register_policy[T: type[Policy]](cls: T) -> T:
         validate_policy(cls)
     except ImproperlyConfigured as exc:
         _invalid[cls.name or cls.__name__] = str(exc)
-        logger.warning("Oversight policy not registered: {}", exc)
+        logger.warning("Oversight policy not registered: %s", exc)
         return cls
 
     _invalid.pop(cls.name, None)
@@ -72,7 +72,7 @@ def register_policy[T: type[Policy]](cls: T) -> T:
         clash = _duplicates.setdefault(cls.name, [_path(existing)])
         if _path(cls) not in clash:
             clash.append(_path(cls))
-        logger.error("Oversight policy {!r} is declared by both {} and {}", cls.name, *clash[:2])
+        logger.error("Oversight policy %r is declared by both %s and %s", cls.name, *clash[:2])
         return cls
     _registry[cls.name] = cls
     invalidate_policy(cls.name)
@@ -253,7 +253,7 @@ async def run_policy_loaders() -> None:
             try:
                 await loader()
             except Exception:
-                logger.opt(exception=True).warning("An oversight policy loader failed")
+                logger.warning("An oversight policy loader failed", exc_info=True)
         _loaded_at = started
 
 
@@ -292,9 +292,9 @@ def _load_policy(name: str) -> ResolvedPolicy | None:
     except Exception as exc:
         _broken[name] = str(exc) or type(exc).__name__
         if isinstance(exc, LookupError) and find_policy_class(name) is None:
-            logger.info("Oversight policy {!r} is unknown", name)
+            logger.info("Oversight policy %r is unknown", name)
         else:
-            logger.exception("Oversight policy {!r} cannot be loaded: {}", name, exc)
+            logger.exception("Oversight policy %r cannot be loaded: %s", name, exc)
         return None
     _broken.pop(name, None)
     return resolved

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import logging
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from dbos import DBOS
 
 from django_ai_sdk.durable import runtime
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import serialize
 from django_ai_sdk.workflows.models import WorkflowRun
 from django_ai_sdk.workflows.steps import RunSuperseded, StepOutcome, WorkflowStopped
@@ -15,7 +15,7 @@ from django_ai_sdk.workflows.triggers import FIRE_CRON
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 RUN_WORKFLOW = "ai_sdk.workflow_run"
 QUEUE = "workflows"

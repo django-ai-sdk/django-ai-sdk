@@ -195,7 +195,7 @@ async def answer_lenses(
         try:
             answer = task.result()
         except Exception as exc:
-            logger.opt(exception=exc).warning("Lens {} failed", lens.name)
+            logger.warning("Lens %s failed", lens.name, exc_info=exc)
             answer = Answer(error=type(exc).__name__)
         if answer is not None:
             failed = _ended_unsure(lens, answer, progress)

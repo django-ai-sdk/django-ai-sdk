@@ -6,12 +6,14 @@ import contextvars
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from django_ai_sdk.logger import get_logger
+
 if TYPE_CHECKING:
     from collections.abc import Coroutine, Generator
 
     from haystack.tracing import Span
 
-from django_ai_sdk.logger import logger
+logger = get_logger(__name__)
 
 _correlation: contextvars.ContextVar[dict[str, uuid.UUID] | None] = contextvars.ContextVar(
     "django_ai_sdk_tracing_correlation", default=None
@@ -82,7 +84,7 @@ def schedule(write: Coroutine[Any, Any, Any]) -> None:
 
 def _log_write_failure(task: asyncio.Task[Any]) -> None:
     if not task.cancelled() and (exc := task.exception()):
-        logger.opt(exception=exc).error("Trace write failed: {}", exc)
+        logger.error("Trace write failed: %s", exc, exc_info=exc)
 
 
 async def aflush() -> None:

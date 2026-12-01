@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from django.core.exceptions import ImproperlyConfigured
 
-from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.judges.base import Judge, Unbuilt, build_judges
 from django_ai_sdk.oversight.lenses import Choice, Entities, Flag, Lens, changed_lens
 from django_ai_sdk.oversight.rules import USER_FACING, Block, Mask, Rule
@@ -14,8 +13,6 @@ from django_ai_sdk.oversight.types import Capture, Mode, Stage, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-
-logger = get_logger(__name__)
 
 
 class Policy:

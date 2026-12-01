@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import logging
-
 from django.apps import AppConfig
 from django.utils.module_loading import import_string
 
-logger = logging.getLogger(__name__)
+from django_ai_sdk.logger import get_logger
+
+logger = get_logger(__name__)
 
 
 class IntegrationAppConfig(AppConfig):

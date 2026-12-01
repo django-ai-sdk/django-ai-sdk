@@ -275,7 +275,7 @@ def load_in_background(model: str, file: str) -> str:
         try:
             load_local_classifier(model, file)
         except Exception as exc:
-            logger.opt(exception=exc).warning("Local model {} does not load", model)
+            logger.warning("Local model %s does not load", model, exc_info=exc)
         finally:
             with _state_lock:
                 _loading.discard(key)

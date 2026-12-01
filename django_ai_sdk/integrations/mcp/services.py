@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import secrets
 from typing import TYPE_CHECKING
 
@@ -18,6 +17,7 @@ from pydantic import AnyUrl
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
 from django_ai_sdk.integrations.mcp.discovery import OAuthDiscovery, discover
 from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     )
     from django_ai_sdk.types import UserType
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 async def _mcp_config(server_name: str) -> MCPIntegrationConfig | None:
