@@ -108,11 +108,11 @@ Failed streams persist with `finish_reason="error"`, cancelled ones with `"cance
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.storage.services import ThreadService
 
-thread_id = await ThreadService.create_thread(agent_id, title="Pirate Conversation", user=request.user)
+thread_id = await ThreadService.create_thread(agent_id, title="VPN setup", user=request.user)
 storage = await ThreadService.storage_for_thread(thread_id, user=request.user)
 
-user_id = await storage.store_chat_message(ChatMessage(role="user", content="Tell me a joke"))
-assistant_id = await storage.store_chat_message(ChatMessage(role="assistant", content="Why did the pirate go to the Apple store?"))
+user_id = await storage.store_chat_message(ChatMessage(role="user", content="Where is the VPN setup guide?"))
+assistant_id = await storage.store_chat_message(ChatMessage(role="assistant", content="It is in the IT handbook, under Remote access."))
 
 for msg in await storage.get_messages():
     print(f"{msg.role}: {msg.content}")

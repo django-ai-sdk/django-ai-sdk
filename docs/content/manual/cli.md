@@ -101,7 +101,7 @@ for aid, inst in agents.items():
 ## Manual testing
 
 ```bash
-python manage.py warmup_rag --agent PirateBasicAgent --memory <memory-uuid> --force-rebuild
+python manage.py warmup_rag --agent WorkspaceAssistantAgent --memory <memory-uuid> --force-rebuild
 python manage.py warmup_rag --memory not-a-uuid   # CommandError
 python manage.py warmup_rag --agent Nope          # CommandError
 ```

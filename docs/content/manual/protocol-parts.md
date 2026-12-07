@@ -42,10 +42,10 @@ A reasoning block opens on the first `reasoning_chunk` event and closes when tex
 
 | Part | When | JSON |
 | --- | --- | --- |
-| `ToolInputStartPart` | Tool call begins | `{"type":"tool-input-start","toolCallId":"tool-1","toolName":"weather"}` |
-| `ToolInputDeltaPart` | Incremental args | `{"type":"tool-input-delta","toolCallId":"tool-1","inputTextDelta":"{\"city\":\"Lon"}` |
-| `ToolInputAvailablePart` | Args complete | `{"type":"tool-input-available","toolCallId":"tool-1","toolName":"weather","input":{"city":"London"}}` |
-| `ToolOutputAvailablePart` | Tool result | `{"type":"tool-output-available","toolCallId":"tool-1","output":{"temp":"15C"}}` |
+| `ToolInputStartPart` | Tool call begins | `{"type":"tool-input-start","toolCallId":"tool-1","toolName":"search_tickets"}` |
+| `ToolInputDeltaPart` | Incremental args | `{"type":"tool-input-delta","toolCallId":"tool-1","inputTextDelta":"{\"query\":\"VP"}` |
+| `ToolInputAvailablePart` | Args complete | `{"type":"tool-input-available","toolCallId":"tool-1","toolName":"search_tickets","input":{"query":"VPN"}}` |
+| `ToolOutputAvailablePart` | Tool result | `{"type":"tool-output-available","toolCallId":"tool-1","output":{"tickets":["IT-142"]}}` |
 
 `ToolOutputAvailablePart.output` is unwrapped from Haystack's `{result, origin, error}` envelope so the frontend receives the actual return value.
 

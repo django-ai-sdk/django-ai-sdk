@@ -85,12 +85,12 @@ Inside the streaming response:
 from django_ai_sdk.common import ChatMessage
 
 # Input: simple
-user_msg = ChatMessage(role="user", content="Tell me a joke")
+user_msg = ChatMessage(role="user", content="How many vacation days do I get?")
 
 # After streaming: rich with metadata
 assistant_msg = ChatMessage(
     role="assistant",
-    content="Why don't pirates shower before a battle?",
+    content="You get 25 vacation days a year. See the HR handbook.",
     id="msg_abc123",
     model="openai/gpt-oss-120b",
     finish_reason="stop",
