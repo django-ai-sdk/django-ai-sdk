@@ -107,18 +107,18 @@ Use `prompt()` to build instructions. It wraps your text in a `Prompt` and strip
 
 ```python
 instructions = prompt("""\
-    You are a helpful AI agent who always responds like a pirate.
-    Use pirate language, expressions, and mannerisms in all your responses.
-    - Be creative with pirate slang but keep responses helpful and informative.
+    You are the team's workspace assistant.
+    Answer from the internal docs and cite the page you used.
+    - If the docs don't cover it, say so and suggest who to ask.
 """)
 ```
 
 With the indentation stripped, the model reads:
 
-:::prompt[Pirate instructions]{role="system"}
-You are a helpful AI agent who always responds like a pirate.
-Use pirate language, expressions, and mannerisms in all your responses.
-- Be creative with pirate slang but keep responses helpful and informative.
+:::prompt[Workspace assistant instructions]{role="system"}
+You are the team's workspace assistant.
+Answer from the internal docs and cite the page you used.
+- If the docs don't cover it, say so and suggest who to ask.
 :::
 
 ---
@@ -183,28 +183,28 @@ def get_memory_files(thread_id="", user_id="", **kwargs) -> Tool:
 A single agent can delegate sub-tasks to a team of subagent agents. Any `Agent` subclass can declare a crew with the `agents` class attribute:
 
 ```python
-class PirateBoatExpertAgent(Agent):
-    """Expert on pirate boats and seafaring lore."""
-    name = "Pirate Boat Expert"
+class CalendarAgent(Agent):
+    """Finds free slots in the team calendar."""
+    name = "Calendar"
     model = settings.AI_SDK_DEFAULT_MODEL
     hidden = True          # worker-only: never listed in the registry
-    tools = [pirate_boat_expert_tool]
-    instructions = prompt("You are the crew's pirate boat expert. ...")
+    tools = [find_free_slots_tool]
+    instructions = prompt("You manage the team calendar. ...")
 
 
-class TreasureHunterAgent(Agent):
-    name = "Treasure Hunter"
+class TicketLookupAgent(Agent):
+    name = "Ticket Lookup"
     model = settings.AI_SDK_DEFAULT_MODEL
     hidden = True
-    tools = [find_treasure_tool]
-    instructions = prompt("You are the crew's treasure hunter. ...")
+    tools = [search_tickets_tool]
+    instructions = prompt("You look up tickets in the issue tracker. ...")
 
 
-class PirateSwarmAgent(Agent):
-    name = "Pirate Agent Swarm"
+class WorkspaceCoordinatorAgent(Agent):
+    name = "Workspace Coordinator"
     model = settings.AI_SDK_DEFAULT_MODEL
-    agents = [PirateBoatExpertAgent, TreasureHunterAgent]  # the crew
-    instructions = prompt("You are a triage agent for a crew of pirate subagents. ...")
+    agents = [CalendarAgent, TicketLookupAgent]  # the crew
+    instructions = prompt("You are the team's workspace coordinator. Delegate calendar and ticket tasks. ...")
 ```
 
 When the coordinator builds its tools, each subagent becomes a native Haystack `ComponentTool` the coordinator can call to delegate a sub-task:
@@ -216,13 +216,13 @@ When the coordinator builds its tools, each subagent becomes a native Haystack `
 - The SDK detects cyclic crews (A delegates to B, B back to A) at build time and skips the back-edge.
 - The coordinator's `get_system_prompt()` appends an `Available subagents:` roster.
 
-The tool `PirateSwarmAgent` gets for `TreasureHunterAgent`, which sets no `description`:
+The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no `description`:
 
 :::tool
 ```json
 {
-  "name": "treasure_hunter",
-  "description": "Delegate this task to TreasureHunterAgent.",
+  "name": "ticket_lookup",
+  "description": "Delegate this task to TicketLookupAgent.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -251,7 +251,7 @@ class MySubagent(Agent):
     instructions = prompt("You are a subagent. Complete delegated tasks concisely.")
 ```
 
-Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/agent_swarm.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/agent_swarm.py) (pirate crew) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
 
 ### Observability
 
@@ -264,21 +264,21 @@ config = ToolAgentConfig(..., hooks={"before_tool": [LogToolCallsHook()]})
 The two swarm agents in the [studio demo](https://github.com/django-ai-sdk/studio) wire it into both the coordinator and (through `build_subagent`) each subagent, so you'll see lines like these:
 
 ::::trace[A delegation in the server console]
-:::step[Armed subagent tool 'treasure_hunter' ...]{icon="wrench"}
+:::step[Armed subagent tool 'ticket_lookup' ...]{icon="wrench"}
 :::
 
-:::step[Tool call: treasure_hunter args={...}]{icon="square-terminal"}
+:::step[Tool call: ticket_lookup args={...}]{icon="square-terminal"}
 The coordinator delegating.
 :::
 
-:::step[Tool call: find_treasure args={...}]{icon="square-terminal"}
+:::step[Tool call: search_tickets args={...}]{icon="square-terminal"}
 The subagent running its own tool.
 :::
 ::::
 
 Streaming clients receive `tool_call_start` / `tool_input` / `tool_output` SSE events for the coordinator's own calls and for the subagent's calls. The coordinator forwards its streaming callback into subagent tools (`stream_subagent_tools`, on by default). `SubagentStreamFilter` passes only tool-related chunks through and drops the subagent's raw text tokens, so the report isn't streamed twice. The SDK persists those forwarded chunks into the conversation history as they happen, in the order the calls start. So the stored history matches the streamed one, and subagent tool activity survives a page reload.
 
-Subagent loop limits are per-subagent class attributes, not only coordinator settings. `max_agent_steps` caps total loop iterations and `max_tool_calls` (through `ToolCallBudgetHook`) hard-caps tool calls, both defaulting to `6` on the subagent's own `Agent` class. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/agent_swarm.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/agent_swarm.py) (pirate crew) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+Subagent loop limits are per-subagent class attributes, not only coordinator settings. `max_agent_steps` caps total loop iterations and `max_tool_calls` (through `ToolCallBudgetHook`) hard-caps tool calls, both defaulting to `6` on the subagent's own `Agent` class. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
 
 ### Overriding `get_tools()`
 
@@ -582,7 +582,7 @@ class MyAgent(Agent):
     file_pipelines = [
         FilePipeline(
             TextFileProcessor(),
-            transforms=[DocumentExtractionTransform(ExtractionAgent())],
+            transforms=[DocumentExtractionTransform(DocumentExtractionAgent())],
         ),
     ]
 ```
@@ -610,12 +610,12 @@ The demo project ships seven agents in [`app/studio/agents/`](https://github.com
 
 | Agent | Pattern |
 | --- | --- |
-| `PirateBasicAgent` | Full-featured agent: RAG, tools, integrations, citations, suggestions, files |
-| `PirateSwarmAgent` | Coordinator and hidden pirate subagents (`agents = [...]`) |
+| `WorkspaceAssistantAgent` | Full-featured agent: RAG, tools, integrations, citations, suggestions, files |
+| `WorkspaceCoordinatorAgent` | Coordinator and hidden subagents (`agents = [...]`) |
 | `DeepResearchAgent` | Coordinator and hidden web-research subagent |
 | `DefaultRuntimeAgent` | Base for DB-configured runtime agents |
 | `WorkspaceAgent` | Artifact-based workspace workflows |
-| `PirateExtractionAgent` | Structured extraction used inside file pipelines |
+| `DocumentExtractionAgent` | Structured extraction used inside file pipelines |
 | `ResearchPlannerAgent` | Hidden web-research worker (search and fetch tools) |
 
 Browse them in the repository for working examples of everything in this guide.

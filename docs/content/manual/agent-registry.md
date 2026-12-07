@@ -16,7 +16,7 @@ Every concrete `Agent` subclass registers in `django_ai_sdk.agents.registry` whe
 
 ```python
 # settings.py
-AI_SDK_AGENTS = ["myapp.agents.PirateAgent"]
+AI_SDK_AGENTS = ["myapp.agents.WorkspaceAssistantAgent"]
 ```
 :::
 
@@ -27,7 +27,7 @@ AI_SDK_AGENTS = ["myapp.agents.PirateAgent"]
 from django_ai_sdk.agents import auto_register
 
 @auto_register
-class PirateAgent(Agent):
+class WorkspaceAssistantAgent(Agent):
     ...
 ```
 :::
@@ -40,7 +40,7 @@ Both mechanisms work together. The registry skips abstract shared bases (`abstra
 Each agent gets a deterministic UUID5 derived from `module.ClassName`, so its ID stays the same across restarts and deployments:
 
 ```python
-str(uuid.uuid5(NAMESPACE, "myapp.agents.PirateAgent"))
+str(uuid.uuid5(NAMESPACE, "myapp.agents.WorkspaceAssistantAgent"))
 ```
 
 ## Registry API

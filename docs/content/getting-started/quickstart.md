@@ -115,15 +115,15 @@ from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.db import DbStorageAdapter
 
 @auto_register
-class ShakespeareAgent(Agent):
-    """An agent that speaks like Shakespeare."""
+class PersonalAgent(Agent):
+    """A personal assistant for notes, reminders and drafts."""
 
-    name = "Shakespeare Bot"
+    name = "Personal Agent"
     model = settings.AI_SDK_DEFAULT_MODEL
     instructions = prompt(
-        "You are a helpful assistant who speaks in Shakespearean English. "
-        "Use thee, thou, and other Elizabethan expressions. "
-        "Be poetic but always answer the user's question."
+        "You are the user's personal assistant. "
+        "You help with notes, reminders and drafting messages. "
+        "Keep answers short and friendly."
     )
     protocol = VercelProtocolHandler
     storage_adapter = DbStorageAdapter
@@ -160,7 +160,7 @@ Your agent must be registered before it can be used. Add it to `AI_SDK_AGENTS` i
 ```python
 # settings.py
 AI_SDK_AGENTS = [
-    "your_app.agents.ShakespeareAgent",
+    "your_app.agents.PersonalAgent",
 ]
 ```
 
@@ -189,7 +189,7 @@ router = Router()
 
 @router.post("/chat")
 async def chat(request, payload: ChatRequest):
-    """Chat with Shakespeare Bot."""
+    """Chat with Personal Agent."""
     agent = await AgentService.get(payload.agent_id)
     return await agent.as_view(payload.messages, user=request.user)
 ```
@@ -241,11 +241,11 @@ You'll see a streaming response:
 ```
 data: {"type":"start","messageId":"msg_abc123"}
 data: {"type":"text-start","id":"text_001"}
-data: {"type":"text-delta","id":"text_001","delta":"Hark!"}
-data: {"type":"text-delta","id":"text_001","delta":" Good"}
-data: {"type":"text-delta","id":"text_001","delta":" morrow"}
-data: {"type":"text-delta","id":"text_001","delta":" to"}
-data: {"type":"text-delta","id":"text_001","delta":" thee!"}
+data: {"type":"text-delta","id":"text_001","delta":"Hi!"}
+data: {"type":"text-delta","id":"text_001","delta":" How"}
+data: {"type":"text-delta","id":"text_001","delta":" can"}
+data: {"type":"text-delta","id":"text_001","delta":" I"}
+data: {"type":"text-delta","id":"text_001","delta":" help?"}
 data: {"type":"text-end","id":"text_001"}
 data: {"type":"finish"}
 data: [DONE]
@@ -253,17 +253,17 @@ data: [DONE]
 
 Your agent now streams responses. Put together, the exchange reads:
 
-::::chat[Shakespeare Bot]
+::::chat[Personal Agent]
 :::system
-You are a helpful assistant who speaks in Shakespearean English. Use thee, thou, and other Elizabethan expressions. Be poetic but always answer the user's question.
+You are the user's personal assistant. You help with notes, reminders and drafting messages. Keep answers short and friendly.
 :::
 
 :::user
 Hello!
 :::
 
-:::assistant[Shakespeare Bot]
-Hark! Good morrow to thee!
+:::assistant[Personal Agent]
+Hi! How can I help?
 :::
 ::::
 

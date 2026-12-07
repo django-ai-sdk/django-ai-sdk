@@ -96,13 +96,13 @@ Expansion generates several phrasings of the user's query to improve recall. The
 The expander gets `{{context}}`, which says what the documents are about: their most common keywords and some file names (see `expander_context`). Without it, the expander guesses. In a set of CVs, it read "SABRE" as the airline booking system.
 
 ```
-User Query: "What is the pirate code?"
+User Query: "What is our expense policy?"
            ↓
 Query Expansion (via expander_model)
-├─ "What is the pirate code?"        ← original, verbatim
-├─ "Explain the pirate code rules"
-├─ "Pirate code of conduct"
-└─ "Pirate laws and regulations"
+├─ "What is our expense policy?"     ← original, verbatim
+├─ "Explain the expense policy rules"
+├─ "Expense reimbursement guidelines"
+└─ "Travel and expense claims"
            ↓
 Search All Variations (4 × top_k candidates each) → Fuse ranks → Return top-k
 ```
@@ -153,10 +153,10 @@ from django_ai_sdk.rags import RagDocument
 
 RagDocument(
     id="doc-1",
-    content="The Pirate Code includes: Every man has a vote...",
-    metadata={"topic": "rules"},
-    title="Pirate Code",
-    source="manual.pdf",
+    content="Expense policy: submit receipts within 30 days...",
+    metadata={"topic": "finance"},
+    title="Expense Policy",
+    source="handbook.pdf",
     score=0.95,   # optional
 )
 ```

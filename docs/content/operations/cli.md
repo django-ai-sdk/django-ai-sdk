@@ -18,7 +18,7 @@ Warms up every agent that has a `rag_provider` configured, across all memories. 
 
 | Option | Description |
 | --- | --- |
-| `--agent <class_name>` | Only warm up a specific agent by class name, for example `PirateBasicAgent` |
+| `--agent <class_name>` | Only warm up a specific agent by class name, for example `WorkspaceAssistantAgent` |
 | `--memory <memory_id>` | Only warm up a specific memory |
 | `--force-rebuild` | Rebuild indexes from scratch, deleting existing ones |
 
@@ -29,7 +29,7 @@ Warms up every agent that has a `rag_provider` configured, across all memories. 
 python manage.py warmup_rag
 
 # One agent
-python manage.py warmup_rag --agent PirateBasicAgent
+python manage.py warmup_rag --agent WorkspaceAssistantAgent
 
 # One memory
 python manage.py warmup_rag --memory <memory-uuid>
