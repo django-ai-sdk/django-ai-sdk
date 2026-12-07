@@ -2832,6 +2832,7 @@
         <a href="#in-action" class="hover:text-text transition">In action</a>
         <a href="#features" class="hover:text-text transition">Features</a>
         <a href="#studio" class="hover:text-text transition">Studio</a>
+        <a href="#gateway" class="hover:text-text transition">Gateway</a>
         <a href="docs/" class="hover:text-text transition">Docs</a>
         <a href="https://github.com/django-ai-sdk/django-ai-sdk" class="hover:text-text transition">GitHub</a>
         <a href="https://pypi.org/project/django-ai-sdk/" class="hover:text-text transition">PyPI</a>
@@ -3272,6 +3273,44 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
     </div>
   </section>
 
+  <!-- Gateway -->
+  <section id="gateway" class="relative max-w-6xl mx-auto px-6 py-24">
+    <div class="mb-14 flex items-center gap-3">
+      <span class="index-label">06 / Gateway</span>
+      <span class="font-mono text-[10px] uppercase tracking-widest text-accent border border-accent/30 rounded-full px-2 py-0.5">Alpha</span>
+    </div>
+
+    <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4">
+      A self-hosted LLM gateway, built in Django.
+    </p>
+    <p class="text-text-secondary max-w-2xl mb-10 leading-relaxed">
+      Each project gets one virtual key. Apps call one URL in the API style they already use (OpenAI, Anthropic or Ollama), and switching provider is one choice in the dashboard.
+    </p>
+
+    <div class="grid md:grid-cols-2 gap-4 mb-10">
+      <div class="feature-card bg-surface p-6 rounded-xl border border-border">
+        <div class="icon-box text-accent"><i class="ph-bold ph-arrows-split"></i></div>
+        <h3 class="font-display font-semibold mb-2">Proxy</h3>
+        <p class="text-sm text-text-secondary">Routes each call to the project's provider with its own key, streams the reply back unchanged, and maps model aliases per provider.</p>
+      </div>
+      <div class="feature-card bg-surface p-6 rounded-xl border border-border">
+        <div class="icon-box text-accent"><i class="ph-bold ph-gauge"></i></div>
+        <h3 class="font-display font-semibold mb-2">Limits and usage</h3>
+        <p class="text-sm text-text-secondary">Caps open streams, requests per minute and tokens per day and month, and records every call's model, tokens, status and duration. Staff sign in with a passkey or authenticator app.</p>
+      </div>
+    </div>
+
+    <p class="text-sm text-text-secondary max-w-2xl mb-6">
+      Alpha: expect breaking changes and reset migrations. Not for production yet.
+    </p>
+
+    <div class="flex flex-col sm:flex-row gap-3">
+      <a href="https://github.com/django-ai-sdk/django-ai-gateway" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center">
+        Gateway on GitHub ↗
+      </a>
+    </div>
+  </section>
+
   <!-- Footer -->
   <footer>
     <div class="max-w-6xl mx-auto px-6 py-10 flex flex-col md:flex-row justify-between items-center gap-4">
@@ -3291,6 +3330,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
       <a href="#in-action"><span class="drawer-label">In action</span><span class="drawer-arrow">→</span></a>
       <a href="#features"><span class="drawer-label">Features</span><span class="drawer-arrow">→</span></a>
       <a href="#studio"><span class="drawer-label">Studio</span><span class="drawer-arrow">→</span></a>
+      <a href="#gateway"><span class="drawer-label">Gateway</span><span class="drawer-arrow">→</span></a>
       <a href="docs/"><span class="drawer-label">Docs</span><span class="drawer-arrow">→</span></a>
       <a href="https://github.com/django-ai-sdk/django-ai-sdk"><span class="drawer-label">GitHub</span><span class="drawer-arrow">↗</span></a>
       <a href="https://pypi.org/project/django-ai-sdk/"><span class="drawer-label">PyPI</span><span class="drawer-arrow">↗</span></a>
