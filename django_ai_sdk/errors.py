@@ -43,6 +43,7 @@ class ErrorCode(StrEnum):
     CONFLICT = "conflict"
     INVALID_REQUEST = "invalid_request"
     BLOCKED = "blocked"
+    OVERSIGHT_UNAVAILABLE = "oversight_unavailable"
     UNKNOWN = "unknown"
 
 
@@ -134,6 +135,14 @@ register_error_code(
 register_error_code(ErrorCode.INVALID_REQUEST, message=_("The request was invalid."), status=400)
 register_error_code(
     ErrorCode.BLOCKED, message=_("This assistant's policy stopped this answer."), status=400
+)
+register_error_code(
+    ErrorCode.OVERSIGHT_UNAVAILABLE,
+    message=_(
+        "Safety checks are unavailable right now, so this wasn't answered. Try again shortly."
+    ),
+    status=503,
+    retryable=True,
 )
 register_error_code(
     ErrorCode.UNKNOWN,

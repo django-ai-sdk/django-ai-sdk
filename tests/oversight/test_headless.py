@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.oversight import (
     Block,
@@ -208,7 +209,7 @@ class TestHeadless:
             assert (finished.text, finished.blocked) == ("Ask jan@example.com.", False)
             assert opened.error == "finish failed"
             closed = await guard.finish("Ask jan@example.com.")
-        assert closed.blocked and closed.text == Block.DEFAULT_MESSAGE
+        assert closed.blocked and closed.text == unchecked_message()
 
     async def test_a_mask_template_must_only_name_the_label(self):
         with pytest.raises(ValueError, match="label"):

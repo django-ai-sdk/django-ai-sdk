@@ -29,7 +29,7 @@ A rule in report mode records what its actions would have done.
 `Mask()` masks the spans of the lenses the rule reads, or of `lenses=[...]`. It replaces each span with `template`, with the label in capitals: `[EMAIL]`. Every lens it masks must be an `Entities` lens on the question or the answer (subject question, answer or exchange). Otherwise the policy is refused when it registers. Sources cannot be masked, and neither can tool calls: arguments are judged and never rewritten, so block the call or take the tool away instead. The gate's mask rules also mask tool results.
 
 :::caution
-An enforced `Mask` that cannot point at what it should mask blocks instead, and shows its `message` (by default the block default). That happens when a lens it reads failed while the policy fails closed, or answered without spans.
+An enforced `Mask` that cannot point at what it should mask blocks instead. That happens when a lens it reads failed while the policy fails closed, which says the safety checks are unavailable ([When things fail](stages.md#when-things-fail)), or answered without spans, which shows its `message` (by default the block default).
 :::
 
 Reflect masks only the stored message, and only when the stored text is the text it judged. It appends a `reflect` notice to the message. [Masking](oversight.md#masking) says what is masked where.

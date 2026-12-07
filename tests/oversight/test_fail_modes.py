@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.oversight import (
     Block,
     Entities,
@@ -63,7 +64,7 @@ class TestClosedByDefault:
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 50}}):
             result = await gate(name)
         assert result.blocked
-        assert result.message == str(Block.DEFAULT_MESSAGE)
+        assert result.message == unchecked_message()
         assert "notes" not in (result.notice or {})
 
     async def test_a_question_too_long_for_the_judge_blocks(self):
@@ -128,7 +129,7 @@ class TestClosedByDefault:
 
     async def test_an_unknown_policy_refuses_with_the_generic_message(self):
         result = await gate("fc-nobody-registers-this")
-        assert result.blocked and result.message == str(Block.DEFAULT_MESSAGE)
+        assert result.blocked and result.message == unchecked_message()
         assert "fc-nobody" not in result.message
 
 
@@ -171,7 +172,7 @@ class TestFailModeAtEachStage:
         )
         messages = [ChatMessage(role="user", content="earlier"), ChatMessage(role="user")]
         checked = await (await start(history_rule)).gate_history(messages[:-1], messages[-1])
-        assert checked.blocked and checked.message == str(TOOL_UNAVAILABLE_MESSAGE)
+        assert checked.blocked and checked.message == unchecked_message()
         tool_rule = policy(
             "fx-tool-restrict-failed",
             [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
@@ -424,7 +425,7 @@ class TestBrokenHandlers:
                 result = await guard.gate_history(history[:-1], history[-1])
         assert "history check failed" in guard.error
         if mode == "closed":
-            assert result.blocked and result.message == str(Block.DEFAULT_MESSAGE)
+            assert result.blocked and result.message == unchecked_message()
         else:
             assert not result.blocked
 

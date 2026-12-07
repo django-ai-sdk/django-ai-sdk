@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.oversight import (
     Block,
     Choice,
@@ -53,7 +54,7 @@ class TestMasksThatCannotPoint:
     async def test_a_masking_lens_that_failed_blocks_unless_open(self):
         name = masking_policy("test-mask-broken", broken)
         gate = await (await start(name, "Jan asked")).gate()
-        assert gate.blocked and gate.message == str(Block.DEFAULT_MESSAGE)
+        assert gate.blocked and gate.message == unchecked_message()
         with override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open"}):
             guard = await start(name, "Jan asked")
         gate = await guard.gate()
@@ -78,7 +79,8 @@ class TestMasksThatCannotPoint:
         finished = await guard.finish("Call Jan Jansen at Dorpsstraat 5.")
         assert finished.blocked
         content = await kept(await closed_turn(guard))
-        assert content["output"] == str(Block.DEFAULT_MESSAGE)
+        shown = unchecked_message() if fn is broken else str(Block.DEFAULT_MESSAGE)
+        assert content["output"] == shown
         assert content["shown_output"] is None
 
     async def test_a_mask_with_nothing_to_mask_is_not_recorded_as_masking(self):

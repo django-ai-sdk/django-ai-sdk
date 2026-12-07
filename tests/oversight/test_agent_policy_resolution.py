@@ -7,6 +7,7 @@ from unittest.mock import patch
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.errors import Blocked
@@ -47,7 +48,7 @@ class TestOpeningATurn:
             async with open_turn(agent, channel="api", input="hello") as opened:
                 guard = opened.guard
                 gate = await guard.gate()
-                assert gate.blocked and gate.message == str(Block.DEFAULT_MESSAGE)
+                assert gate.blocked and gate.message == unchecked_message()
                 assert (await guard.tool_call(ToolCall(id="1", name="x"))) is not None
                 assert (await guard.finish("an answer")).blocked
                 turn = await closed_turn(guard)

@@ -8,9 +8,11 @@ from django.utils.translation import gettext_lazy
 from haystack.dataclasses import StreamingChunk, ToolCallResult
 
 from django_ai_sdk.agents.tool_agent import BLOCKED_META_KEY
-from django_ai_sdk.common import ChatMessage
+from django_ai_sdk.common import ChatMessage, MessageChunk
+from django_ai_sdk.errors import ErrorCode, ErrorInfo, new_ref
 from django_ai_sdk.events import (
     DataEvent,
+    ErrorEvent,
     MessageEndEvent,
     MessageStartEvent,
     ReasoningChunkEvent,
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
 _INERT = TurnGuard()
 
 CONTENT_FILTER = "content-filter"
+ERROR = "error"
 
 HELD_OUTPUT = gettext_lazy("Checking the answer first. The result shows here once it passes.")
 WITHHELD_OUTPUT = gettext_lazy("Not shown: oversight withheld this answer.")
@@ -52,13 +55,34 @@ def notice_event(notice: dict[str, Any]) -> DataEvent:
     return DataEvent(data_type="oversight", data=notice)
 
 
-def blocked_reply(message: str) -> list[StreamEvent]:
-    return [
-        TextChunkEvent(content=message),
-        TextEndEvent(),
-        MessageEndEvent(finish_reason=CONTENT_FILTER),
-        StreamEndEvent(),
-    ]
+def blocked_reply(message: str, *, unchecked: bool = False) -> list[StreamEvent]:
+    """A blocked reply ends as filtered content; one `unchecked` ends as an error."""
+    if unchecked:
+        ending: list[StreamEvent] = [unchecked_error(), MessageEndEvent(finish_reason=ERROR)]
+    else:
+        ending = [MessageEndEvent(finish_reason=CONTENT_FILTER)]
+    return [TextChunkEvent(content=message), TextEndEvent(), *ending, StreamEndEvent()]
+
+
+def unchecked_error(writer: StreamWriter | None = None) -> ErrorEvent:
+    """The error that tells the client oversight could not check; `writer` stores it too."""
+    info = ErrorInfo(code=ErrorCode.OVERSIGHT_UNAVAILABLE, ref=new_ref())
+    if writer is not None:
+        content = {
+            "error_message": "oversight could not check this turn",
+            "error_type": "OversightUnavailable",
+            "error_code": info.code,
+            "error_ref": info.ref,
+        }
+        writer.add_chunk(MessageChunk(type="error", content=content))
+    return ErrorEvent(error_code=info.code, ref=info.ref)
+
+
+def finish_reason_for(finished: StageResult) -> str | None:
+    """How a message ends after finish: filtered when blocked, an error when unchecked."""
+    if not finished.blocked:
+        return None
+    return ERROR if finished.unchecked else CONTENT_FILTER
 
 
 def stored_notices(notices: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -183,7 +207,7 @@ class StreamTurn:
         return [
             *self._emit_pending_notices(),
             self._emit_notice(notice),
-            *blocked_reply(gate_result.message),
+            *blocked_reply(gate_result.message, unchecked=gate_result.unchecked),
         ]
 
     def pass_event(self, event: StreamEvent) -> list[StreamEvent]:
@@ -248,6 +272,8 @@ class StreamTurn:
         events += _released(self.held, withheld=finished.blocked, receipts=self.receipts)
         if self.hold:
             events.append(TextChunkEvent(content=finished.text))
+        if finished.blocked and finished.unchecked:
+            events.append(unchecked_error(writer))
         return events, finished
 
     def _drop_blocked_inputs(self) -> None:

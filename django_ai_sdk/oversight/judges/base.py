@@ -53,7 +53,11 @@ def modules_installed(*modules: str) -> bool:
 
 
 def unavailable(exc: BaseException) -> str:
-    return f"{UNAVAILABLE}: {type(exc).__name__}"
+    """Names the error and the one it wraps, never their text: it may hold a URL or a key."""
+    cause = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+    if cause is None or type(cause) is type(exc):
+        return f"{UNAVAILABLE}: {type(exc).__name__}"
+    return f"{UNAVAILABLE}: {type(exc).__name__} ({type(cause).__name__})"
 
 
 def is_unavailable(error: str) -> bool:

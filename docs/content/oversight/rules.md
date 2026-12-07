@@ -96,4 +96,4 @@ So the policy that declares a rule wins. A parent that sets `rule_mode` keeps it
 
 ## Texts the person sees
 
-The text an action shows lives on the action: `Block("...")`, `RestrictTools([...], message="...")` and `Mask(message="...")` ([Actions](actions.md)). A rule that matches because a lens failed, rather than on an answer, shows the default text. `notice` is the rule's own note, shown when the rule acted and the turn went on.
+The text an action shows lives on the action: `Block("...")`, `RestrictTools([...], message="...")` and `Mask(message="...")` ([Actions](actions.md)). A rule that matches because a lens failed, rather than on an answer, says the safety checks are unavailable instead ([When things fail](stages.md#when-things-fail)). `notice` is the rule's own note, shown when the rule acted and the turn went on.
