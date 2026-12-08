@@ -332,6 +332,7 @@ class AgentDefaultPermission(BasePermission):
         {
             Operation.UPDATE_AGENT,
             Operation.DELETE_AGENT,
+            Operation.REINDEX,
         }
     )
 
