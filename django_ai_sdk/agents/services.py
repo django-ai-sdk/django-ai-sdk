@@ -17,6 +17,7 @@ from django_ai_sdk.permissions import (
     get_agent_permissions,
     has_perms,
 )
+from django_ai_sdk.utils import resolve_setting
 
 _logger = get_logger(__name__)
 
@@ -498,6 +499,7 @@ class AgentService(PermissionsMixin):
         from django_ai_sdk.agents.models import AgentSettings, AgentUser
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
+        _check_model_allowed(data.get("model", "gpt-4o"))
 
         config = AgentSettings(
             name=data["name"],
@@ -544,6 +546,8 @@ class AgentService(PermissionsMixin):
         # A TypedDict is not checked at runtime: never let a raw dict set slug, is_public, ...
         if unknown := set(data) - set(AgentUpdateData.__annotations__):
             raise TypeError(f"Cannot update agent fields: {sorted(unknown)}")
+        if data.get("model") is not None:
+            _check_model_allowed(data["model"])
 
         update_fields: list[str] = []
         for field, value in data.items():
@@ -572,6 +576,13 @@ class AgentService(PermissionsMixin):
 
         await config.adelete()
         return config
+
+
+def _check_model_allowed(model: str) -> None:
+    """Raises UserError unless `model` is on AI_SDK_ALLOWED_MODELS (empty allows all)."""
+    allowed = resolve_setting("AI_SDK_ALLOWED_MODELS", [])
+    if allowed and model not in allowed:
+        raise UserError(f"Model '{model}' is not allowed.")
 
 
 list_agents = async_to_sync(AgentService.list_agents)

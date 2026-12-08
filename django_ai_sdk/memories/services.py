@@ -1166,8 +1166,11 @@ class MemoryService(PermissionsMixin):
         """
         Raises:
             NotFound: No such document, or none with a preview.
-            PermissionDenied: `user` may not view the memory's documents.
+            PermissionDenied: `user` may not view the memory's documents, or
+                AI_SDK_SOURCE_FILE_DOWNLOAD is off.
         """
+        if not resolve_setting("AI_SDK_SOURCE_FILE_DOWNLOAD", True):
+            raise PermissionDenied("Opening documents is disabled")
         return await cls._get_source(id=doc_id, user=user)
 
     @classmethod
