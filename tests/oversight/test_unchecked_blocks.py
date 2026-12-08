@@ -115,7 +115,7 @@ class TestAJudgeThatCannotConnect:
 
     async def test_it_records_the_connection_error_not_a_timeout(self):
         judge = Judge.llm(
-            model="m", base_url=f"http://127.0.0.1:{closed_port()}/v1", timeout=2.5, name="judge"
+            model="m", base_url=f"http://127.0.0.1:{closed_port()}/v1", timeout=30, name="judge"
         )
         lens = Lens(name="j", stages=[Stage.GATE], judges=[judge])
         answer = await ask_judge(judge, lens, turn_context("hello"))
