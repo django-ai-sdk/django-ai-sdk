@@ -93,7 +93,7 @@ A system check validates every settings dict of the SDK, `AI_SDK_OVERSIGHT` and 
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | unset | Key for oversight's optional `Judge.typesafe()` (a hosted commercial service; `django-ai-sdk[typesafe]`). Without it that judge abstains. |
+| `TYPESAFE_API_KEY` | unset | Key for oversight's optional `Judge.typesafe()` (a hosted commercial service; `django-ai-sdk[typesafe]`). Without it that judge answers `not set up` and `FAIL_MODE` decides. |
 | `TYPESAFE_MODEL` | unset | A TypeSafe model to pin; unset leaves the choice to `typesafe-sdk`. |
 
 ## Durable runs (DBOS)

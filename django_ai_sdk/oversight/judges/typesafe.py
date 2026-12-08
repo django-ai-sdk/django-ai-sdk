@@ -61,8 +61,11 @@ class TypeSafe(Classifier):
         name: str = "",
         timeout: float | None = None,
         text_chars: int | None = None,
+        mask_personal: bool = True,
     ) -> None:
-        super().__init__(name=name, timeout=timeout, text_chars=text_chars)
+        super().__init__(
+            name=name, timeout=timeout, text_chars=text_chars, mask_personal=mask_personal
+        )
         self.model = model
 
     def describe(self) -> dict[str, Any]:

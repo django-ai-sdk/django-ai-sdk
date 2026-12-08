@@ -207,7 +207,7 @@ class Classifier(Judge):
         return {name: merged[name] for name in questions if name in merged}
 
     def text(self, text: str, limit: int) -> str:
-        return masked_clip(text, limit)
+        return masked_clip(text, limit, personal=self.masks_personal)
 
     def labelled_sources(
         self, context: TurnContext, *, earlier: bool = False
