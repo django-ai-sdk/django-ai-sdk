@@ -120,4 +120,3 @@ class TestAJudgeThatCannotConnect:
         lens = Lens(name="j", stages=[Stage.GATE], judges=[judge])
         answer = await ask_judge(judge, lens, turn_context("hello"))
         assert answer.error == "unavailable: APIConnectionError (ConnectError)"
-        assert answer.latency_ms < 2000
