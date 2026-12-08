@@ -272,7 +272,7 @@ async def reindex_agent(
     agent = await AgentService.get(agent_id)
     await AgentService.has_perms(
         request.user,
-        Operation.UPDATE_AGENT,
+        Operation.REINDEX,
         obj=agent.config if agent.is_runtime else None,
         agent=agent,
     )
