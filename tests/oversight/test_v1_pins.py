@@ -13,6 +13,7 @@ import pytest
 from django.core.checks import WARNING
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.oversight import (
     Block,
     Lens,
@@ -263,7 +264,7 @@ class TestRow08BlockTextInTheRecord:
     async def test_a_failed_match_shows_the_default_and_records_the_same_entry(self):
         rule = Rule("own", when=L("g").is_true, then=Block("Own text."), mode=ENFORCE)
         guard = await start(policy("pin-r8-failed", [gate_flag(broken)], [rule]))
-        assert (await guard.gate()).message == str(Block.DEFAULT_MESSAGE)
+        assert (await guard.gate()).message == unchecked_message()
         row = (await matches(guard))["own"]
         assert row.acted
         assert row.actions == [

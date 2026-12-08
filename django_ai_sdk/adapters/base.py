@@ -49,7 +49,7 @@ from django_ai_sdk.events import (
     ToolOutputEvent,
 )
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.oversight.stream import CONTENT_FILTER, StreamTurn
+from django_ai_sdk.oversight.stream import StreamTurn, finish_reason_for
 from django_ai_sdk.receipts import receipt_keys
 from django_ai_sdk.tracing import bind as bind_trace
 from django_ai_sdk.utils import resolve_setting
@@ -787,7 +787,7 @@ class Stream:
             events, finished = await turn.finish()
             for event in events:
                 yield event
-            finish_reason = CONTENT_FILTER if finished.blocked else None
+            ending = finish_reason_for(finished)
 
             yield TextEndEvent()
             if finished.blocked:
@@ -796,10 +796,10 @@ class Stream:
             else:
                 async for event in self.get_citations_artifact(stream_writer):
                     yield event
-            await self.get_final_message(stream_writer, finish_reason or "stop")
+            await self.get_final_message(stream_writer, ending or "stop")
             _finalize_called = True
 
-            yield MessageEndEvent(finish_reason=finish_reason)
+            yield MessageEndEvent(finish_reason=ending)
 
             if not finished.changed and (
                 suggestion := await self.get_suggestions(turn.as_gated(messages))

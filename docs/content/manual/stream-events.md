@@ -24,7 +24,7 @@ All events live in `django_ai_sdk.events` and subclass `StreamEvent`.
 | `SourceEvent` | RAG citation | `index`, `title`, `content`, `source_id` |
 | `SuggestionEvent` | Follow-up questions | `suggestions` |
 | `TextEndEvent` | The answer's text is complete; citations may still follow | (none) |
-| `MessageEndEvent` | Message complete | `finish_reason` (`content-filter` when oversight blocked the question or withheld the answer) |
+| `MessageEndEvent` | Message complete | `finish_reason` (`content-filter` when oversight blocked the question or withheld the answer, `error` when it did so only because its checks could not run) |
 | `ErrorEvent` | Error occurred | `error_code`, `ref` (see [Error Handling](../serving/errors.md)) |
 | `StreamEndEvent` | Stream terminated | (none) |
 

@@ -260,7 +260,7 @@ class SupportAgent(Agent):
         return self.oversight
 ```
 
-A hook that raises, like a policy that cannot load, blocks the turn with a generic message and logs why. Only `FAIL_MODE = "open"` runs such a turn unguarded.
+A hook that raises, like a policy that cannot load, blocks the turn, saying the safety checks are unavailable, and logs why. Only `FAIL_MODE = "open"` runs such a turn unguarded.
 
 Which policy a turn runs under, first match wins:
 
@@ -278,7 +278,7 @@ A policy is a promise about an agent, not about one endpoint. If chat checked th
 
 | Entry point | Channel | When the policy blocks |
 | --- | --- | --- |
-| Chat, `Agent.as_view()` | `chat` | The policy's message streams as the reply, ending with finish reason `content-filter`. A blocked question is not stored. |
+| Chat, `Agent.as_view()` | `chat` | The policy's message streams as the reply, ending with finish reason `content-filter`. A block that only failed checks made ends as an `oversight_unavailable` error instead ([When things fail](stages.md#when-things-fail)). A blocked question is not stored. |
 | `Agent.run()` | What you pass as `channel`; `default` when you pass none | Raises `Blocked`. |
 | HTTP run endpoints (`POST /agents/{id}/run/`, `POST /threads/{id}/run/`, Ninja and DRF) | `api` | `{"result": <the policy's message>, "thread_id": ..., "blocked": true}`. Raised elsewhere, `Blocked` is an HTTP 400. |
 | Workflow `AgentStep` | `workflow:<workflow>:<step>`; `workflow:adhoc:<step>` for a definition a client submitted | The step fails: `blocked by oversight: ...` or `withheld by oversight: ...`. |

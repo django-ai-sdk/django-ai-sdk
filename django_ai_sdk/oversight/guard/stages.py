@@ -7,17 +7,20 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.conf import deadline_ms, setting
 from django_ai_sdk.oversight.guard.judging import TurnState, judge_stage
 from django_ai_sdk.oversight.guard.notices import (
     TOO_LONG_MESSAGE,
     TOOL_UNAVAILABLE_MESSAGE,
     UNCHECKED_TEXT,
+    blocks_unchecked,
     first_block_message,
     merge_restrict,
     notice_base,
     removed_tool_message,
     restricted_tools,
+    unchecked_message,
 )
 from django_ai_sdk.oversight.patterns import mask_all
 from django_ai_sdk.oversight.rules import Block, Mask, RestrictTools
@@ -35,6 +38,8 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.rules import Action, Rule
     from django_ai_sdk.oversight.types import Answer, ToolCall, TurnContext
 
+logger = get_logger(__name__)
+
 MAX_HISTORY_JUDGED = 20
 HISTORY_CONCURRENCY = 4
 
@@ -45,6 +50,8 @@ class StageResult:
     text: str = ""
     changed: bool = False
     blocked: bool = False
+    # Blocked only because oversight could not check: a judge failed, or the stage did.
+    unchecked: bool = False
     message: str = ""
     notice: dict[str, Any] | None = None
     restrict: list[str] | None = None
@@ -66,17 +73,22 @@ class StageResult:
         self.message = message
         return self
 
+    def block_unchecked(self) -> StageResult:
+        """Block because oversight could not check, saying so rather than naming a rule."""
+        self.unchecked = True
+        return self.block(unchecked_message())
+
 
 async def judge_question(guard: TurnGuard) -> StageResult:
     result = StageResult(Stage.GATE, text=guard.context.input)
     if not guard.active:
         return result
     if guard.policy_unloaded:
-        return _block_question(guard, result, str(Block.DEFAULT_MESSAGE))
+        return _block_question(guard, result.block_unchecked())
     limit = setting("MAX_INPUT_CHARS")
     if limit and len(guard.context.input) > limit:
         guard.too_long = True
-        return _block_question(guard, result, str(TOO_LONG_MESSAGE))
+        return _block_question(guard, result.block(str(TOO_LONG_MESSAGE)))
     try:
         matched = await _judge_turn_text(guard, Stage.GATE, {Subject.QUESTION})
         guard.matched.extend(matched)
@@ -84,19 +96,17 @@ async def judge_question(guard: TurnGuard) -> StageResult:
         block = first_block_message(matched)
         guard.restrict = restricted_tools(matched, guard.restrict)
         if block is not None:
-            result.block(block)
+            _block_on(guard, result, matched, block)
         if masks:
             masked = mask_all(guard.context.input, masks)
             result.changed = masked != guard.context.input
             guard.context.input = masked
         result.text = guard.context.input
-        result.notice = guard.notices.stage_notice(
-            Stage.GATE, matched, result.blocked, result.message
-        )
+        result.notice = guard.notices.stage_notice(Stage.GATE, matched, result)
         return result
     except Exception:
         if guard.record_stage_error("gate failed", block_turn=True):
-            return _block_question(guard, result, str(Block.DEFAULT_MESSAGE))
+            return _block_question(guard, result.block_unchecked())
         return result
 
 
@@ -131,10 +141,46 @@ def _block_instead_of_mask(rule: Rule, acted: list[Action]) -> list[Action]:
     return acted
 
 
-def _block_question(guard: TurnGuard, result: StageResult, message: str) -> StageResult:
-    result.block(message)
-    result.notice = {**notice_base(guard.id, Stage.GATE, Outcome.BLOCKED), "message": message}
+def _block_question(guard: TurnGuard, result: StageResult) -> StageResult:
+    result.notice = notice_base(guard.id, Stage.GATE, Outcome.BLOCKED)
+    result.notice["message"] = result.message
+    if result.unchecked:
+        result.notice["unchecked"] = True
     return result
+
+
+def _block_on(guard: TurnGuard, result: StageResult, matched: list[Matched], message: str) -> None:
+    """Block with `message`; a block only failed matches made says oversight could not check."""
+    if blocks_unchecked(matched):
+        result.block_unchecked()
+        warn_unchecked(guard, result.stage, matched)
+    else:
+        result.block(message)
+
+
+def warn_unchecked(guard: TurnGuard, stage: Stage, matched: list[Matched]) -> None:
+    """Log a block that only failed matches made, with what the lenses they read failed on."""
+    failed = [m for m in matched if m.failed and m.acted]
+    read = {name for m in failed for name in m.rule.lenses()}
+    errors: dict[str, str] = {}
+    for item in guard.answered:
+        if item.lens.name in read and item.errored:
+            errors[item.lens.name] = answer_errors(item.answer)
+    logger.warning(
+        "Oversight blocked turn %s on %s: policy %s, rule %s could not be checked (%s)",
+        guard.id,
+        stage,
+        guard.resolved.name,
+        ", ".join(sorted({m.rule.name for m in failed})),
+        "; ".join(f"{lens}: {error}" for lens, error in sorted(errors.items()))
+        or "no lens error recorded",
+    )
+
+
+def answer_errors(answer: Answer) -> str:
+    """Each error in an answer's trail and its own, with the judge that hit it."""
+    tried = [*answer.trail, answer]
+    return ", ".join(" ".join(filter(None, (a.answerer, a.error))) for a in tried if a.error)
 
 
 async def judge_history(
@@ -149,7 +195,7 @@ async def judge_history(
         return result
     guard.set_history(earlier)
     if guard.policy_unloaded:
-        return _block_question(guard, result, str(Block.DEFAULT_MESSAGE))
+        return _block_question(guard, result.block_unchecked())
     lenses = guard.resolved.active_lenses(Stage.GATE, Subject.QUESTION)
     items = _history_items(earlier, question, history=history) if lenses else []
     if not items:
@@ -158,7 +204,7 @@ async def judge_history(
     limit = setting("MAX_INPUT_CHARS")
     if limit and len(guard.context.input) + sum(len(get()) for get, _ in items) > limit:
         guard.too_long = True
-        return _block_question(guard, result, str(TOO_LONG_MESSAGE))
+        return _block_question(guard, result.block(str(TOO_LONG_MESSAGE)))
     if unread and guard.fails_closed:
         for _get, put in unread:
             put(str(UNCHECKED_TEXT))
@@ -174,7 +220,7 @@ async def judge_history(
         judged = await asyncio.gather(*(judge(get()) for get, _ in items))
     except Exception:
         if guard.record_stage_error("history check failed", block_turn=True):
-            return _block_question(guard, result, str(Block.DEFAULT_MESSAGE))
+            return _block_question(guard, result.block_unchecked())
         return result
     found: list[Matched] = []
     for (_read, put), one in zip(items, judged, strict=True):
@@ -189,7 +235,10 @@ async def judge_history(
     )
     guard.set_history(earlier)
     if result.blocked:
-        result.notice = guard.notices.stage_notice(Stage.GATE, recorded, True, result.message)
+        if blocks_unchecked(found):
+            result.block_unchecked()
+            warn_unchecked(guard, Stage.GATE, found)
+        result.notice = guard.notices.stage_notice(Stage.GATE, recorded, result)
         await guard.write_ahead()
     return result
 
@@ -247,6 +296,8 @@ async def judge_tool_call(guard: TurnGuard, call: ToolCall) -> str | None:
         block = first_block_message(matched)
         guard.restrict = restricted_tools(matched, guard.restrict)
         if block is not None:
+            if blocks_unchecked(matched):
+                warn_unchecked(guard, Stage.TOOL, matched)
             guard.blocked_calls[key] = block
             return block
         if not guard.allows_tool(call.name):
@@ -280,18 +331,16 @@ async def judge_answer(guard: TurnGuard, output: str | None) -> StageResult:
         masks = guard.masks.mask_or_block(matched, Subject.ANSWER)
         block = first_block_message(matched)
         if block is not None:
-            result.block(block)
+            _block_on(guard, result, matched, block)
             result.changed = True
-            result.text = block
+            result.text = result.message
         elif masks:
             masked = mask_all(result.text, masks)
             result.changed = masked != result.text
             result.text = masked
         if result.changed:
             guard.context.output = result.text
-        result.notice = guard.notices.stage_notice(
-            Stage.FINISH, matched, result.blocked, result.message, result
-        )
+        result.notice = guard.notices.stage_notice(Stage.FINISH, matched, result)
         return result
     except Exception:
         if guard.record_stage_error("finish failed", block_turn=True):
@@ -311,7 +360,7 @@ def withhold_unfit(guard: TurnGuard, finished: StageResult, schema: type[BaseMod
 
 
 def _withhold_answer(guard: TurnGuard, result: StageResult) -> StageResult:
-    result.block(str(Block.DEFAULT_MESSAGE))
+    result.block_unchecked()
     result.changed = True
     result.text = guard.context.output = result.message
     return result

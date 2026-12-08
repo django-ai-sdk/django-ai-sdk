@@ -119,6 +119,15 @@ def parse_json_reply(text: str) -> dict[str, Any] | None:
     return verdict
 
 
+def without_retries(generator: Any) -> Any:
+    """Its client tries once: a judge has its own short timeout, and retrying a failing call
+    would spend it all and hide why the call failed. Set before the client is built.
+    """
+    if hasattr(generator, "max_retries"):
+        generator.max_retries = 0
+    return generator
+
+
 class LLMJudge(Judge):
     """`api_key_env` names the env var (or setting) with its key. Models without
     structured output are asked for JSON.
@@ -200,7 +209,7 @@ class LLMJudge(Judge):
             from django_ai_sdk.generators import openai_responses_chat
 
             factory = openai_responses_chat
-        return factory(**kwargs)
+        return without_retries(factory(**kwargs))
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         from haystack.dataclasses import ChatMessage as HaystackChatMessage

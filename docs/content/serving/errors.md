@@ -19,6 +19,7 @@ Branch on the code, not on the message. `retryable` tells the client whether try
 | `configuration_error` | 500 | no | Bad API key, unknown model, invalid tool schema, exhausted quota, missing setting |
 | `content_filtered` | 400 | no | The provider's content filter blocked the request |
 | `blocked` | 400 | no | The agent's [oversight](../oversight/oversight.md) policy blocked the question or withheld the answer (`django_ai_sdk.errors.Blocked`) |
+| `oversight_unavailable` | 503 | yes | Oversight's checks could not run (a judge failed, and the policy fails closed), so the policy blocked the turn. Sent on the stream only: `Agent.run()` still raises `Blocked` |
 | `knowledge_unavailable` | 503 | yes | A vector store (RAG) failed or is locked |
 | `tool_failed` | 500 | yes | A tool call failed (on tool parts only) |
 | `file_unsupported` | 400 | no | An uploaded file is empty or of a type no pipeline reads |
