@@ -36,6 +36,9 @@ class AgentSettings(models.Model):
     required_tools = models.JSONField(default=list, blank=True)
     active = models.BooleanField(default=True, db_index=True)
     is_public = models.BooleanField(default=False)
+    position = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="Sort position in agent lists; empty sorts last."
+    )
 
     agent_users: RelatedManager[AgentUser]
     agent_groups: RelatedManager[AgentGroup]
@@ -48,7 +51,7 @@ class AgentSettings(models.Model):
     class Meta:
         app_label = "django_ai_sdk"
         db_table = "django_ai_sdk_runtime_agents"
-        ordering = ["name"]
+        ordering = [models.F("position").asc(nulls_last=True), "name"]
         verbose_name = "Agent Settings"
         verbose_name_plural = "Agent Settings"
 

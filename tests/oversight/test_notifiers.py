@@ -96,6 +96,14 @@ class TestNotifierSettings:
         with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": notifiers}):
             assert [n.name for n in configured_notifiers()] == ["kept"]
 
+    def test_a_broken_entry_does_not_log_its_secret(self, caplog):
+        broken = {"class": "WebhookNotifier", "url": URL, "secret": "s3cr3t", "typo": 1}
+        with override_settings(AI_SDK_OVERSIGHT={"NOTIFIERS": [broken]}):
+            assert configured_notifiers() == []
+
+        assert "WebhookNotifier" in caplog.text
+        assert "s3cr3t" not in caplog.text
+
 
 @pytest.fixture
 def post():

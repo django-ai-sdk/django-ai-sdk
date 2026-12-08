@@ -39,6 +39,7 @@ UNAVAILABLE = "unavailable"
 
 TOO_LONG = "too long"
 NO_VERDICT = "no verdict"
+NOT_SET_UP = "not set up"
 
 UNSTATED_CONFIDENCE = 0.5
 MISS_CONFIDENCE = 0.5
@@ -78,9 +79,16 @@ class Judge(ABC):
     TEXT_CHARS: ClassVar[int] = 0
     # The `text_chars` this judge was built with, None when it keeps its class's limit.
     text_chars: int | None = None
+    # An external judge sees personal data masked unless built with mask_personal=False.
+    mask_personal: bool = True
 
     def __init__(
-        self, *, name: str = "", timeout: float | None = None, text_chars: int | None = None
+        self,
+        *,
+        name: str = "",
+        timeout: float | None = None,
+        text_chars: int | None = None,
+        mask_personal: bool = True,
     ) -> None:
         if name:
             self.name = name
@@ -88,6 +96,11 @@ class Judge(ABC):
             self.timeout = timeout
         if text_chars is not None:
             self.text_chars = text_chars
+        self.mask_personal = mask_personal
+
+    @property
+    def masks_personal(self) -> bool:
+        return bool(self.external) and self.mask_personal
 
     @property
     def text_limit(self) -> int:
@@ -114,7 +127,8 @@ class Judge(ABC):
         """A model asked the lens's question.
 
         Keywords: model, llm, base_url, api_key_env, generation_kwargs, timeout,
-        name, text_chars. `text_chars` None keeps the default limit.
+        name, text_chars, mask_personal. `text_chars` None keeps the default limit.
+        `mask_personal=False` sends personal data unmasked.
         """
         from django_ai_sdk.oversight.judges.llm import LLMJudge
 
@@ -137,7 +151,8 @@ class Judge(ABC):
     def typesafe(**options: Any) -> TypeSafe:
         """The TypeSafe classifier service.
 
-        Keywords: model, name, timeout, text_chars.
+        Keywords: model, name, timeout, text_chars, mask_personal.
+        `mask_personal=False` sends personal data unmasked.
         """
         from django_ai_sdk.oversight.judges.typesafe import TypeSafe
 
@@ -175,7 +190,14 @@ class Judge(ABC):
         return True
 
     def describe(self) -> dict[str, Any]:
-        return {"name": self.display_name, "external": self.external, "class": type(self).__name__}
+        described = {
+            "name": self.display_name,
+            "external": self.external,
+            "class": type(self).__name__,
+        }
+        if self.external:
+            described["mask_personal"] = self.mask_personal
+        return described
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.display_name!r}>"
@@ -209,10 +231,12 @@ async def ask_judge(
         return _unbuilt(label, lens, judge.error)
     try:
         judge = build_judge(judge)
-        if judge.missing():
-            return None
+        reason = judge.missing()
     except Exception as exc:
         return _unbuilt(label, lens, exc)
+    if reason:
+        # A failure, not an abstention: a closed policy must not pass on a missing key.
+        return Answer(answerer=judge.display_name, error=f"{NOT_SET_UP}: {reason}")
 
     def failed(error: str) -> Answer:
         return Answer(
@@ -301,7 +325,12 @@ def clip(text: str, limit: int) -> str:
     return text[:head] + marker.format(len(text) - keep) + text[len(text) - tail :]
 
 
-def masked_clip(text: str, limit: int) -> str:
+def masked_clip(text: str, limit: int, *, personal: bool = False) -> str:
+    """`text` with its secrets masked, and its personal data too when `personal`, then clipped."""
+    if personal:
+        from django_ai_sdk.oversight.content import build_masker
+
+        return clip(build_masker()(text or ""), limit)
     from django_ai_sdk.oversight.patterns import mask_secrets
 
     return clip(mask_secrets(text or ""), limit)
