@@ -9,6 +9,7 @@ from django_ai_sdk.errors import public_detail
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.oversight.calls import requires_turn
 from django_ai_sdk.oversight.guard import watching_turns
+from django_ai_sdk.utils import scoped
 from django_ai_sdk.workflows.steps import (
     OnError,
     RunSuperseded,
@@ -16,6 +17,7 @@ from django_ai_sdk.workflows.steps import (
     StepOutcome,
     WorkflowContext,
     WorkflowStopped,
+    workflow_step_running,
 )
 
 if TYPE_CHECKING:
@@ -146,7 +148,11 @@ class _StepRunner:
 
         opened: list[str] = []
         try:
-            with watching_turns() as opened, requires_turn(step.channel(ctx)):
+            with (
+                watching_turns() as opened,
+                requires_turn(step.channel(ctx)),
+                scoped(workflow_step_running, True),
+            ):
                 outcome = await step.run(ctx)
         except Exception as exc:
             logger.warning("Step %s failed: %s", step.name, exc)
