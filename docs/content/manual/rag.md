@@ -55,34 +55,19 @@ class MyAgent(Agent):
         )
 ```
 
-Wire the retrieval tools into the `ToolAgent` inside `get_pipeline_adapter()`:
+That is all the wiring. The default `get_pipeline_adapter()` adds `get_rag_tools()` for the thread's connected memories, with this turn's citation registry and formatter, next to the agent's own tools. A turn without a thread gets no RAG tools.
+
+To change the tools, override `get_rag_tools()` and call `super()`:
 
 ```python
-async def get_pipeline_adapter(self, thread_id=None, user=None):
-    generator = self.get_llm()
-    citation_registry = self.get_citation_registry()
-
-    rag_tools = await self.get_rag_tools(
-        thread_id=thread_id,
-        citation_registry=citation_registry,
-        citation_formatter=self.get_citation_formatter(),
-        user=user,
-    )
-    tool_agent = ToolAgent(
-        config=ToolAgentConfig(
-            model=self.get_model(),
-            system_prompt=await self.get_turn_prompt(thread_id or "", user),
-            tools=[*await self.get_tools(thread_id=thread_id, user=user), *rag_tools],
-        ),
-        generator=generator,
-    )
-    return Stream(
-        pipeline=tool_agent.pipeline(),
-        generator=generator,
-        storage_adapter=await self.get_storage_adapter(thread_id),
-        citation_registry=citation_registry,
-    )
+async def get_rag_tools(self, thread_id, **kwargs):
+    tools = await super().get_rag_tools(thread_id, **kwargs)
+    for tool in tools:
+        tool.description += " Search returns passages, not a list of files."
+    return tools
 ```
+
+An agent that adds RAG tools in its own `get_tools()` now gets them twice: move that code to a `get_rag_tools()` override.
 
 ## RAGProvider
 
@@ -135,7 +120,7 @@ The parameters every retrieval tool takes. The name and description come from th
 
 The model sees retrieved sources as numbered citations, and the frontend receives them in the stream:
 
-- `get_citation_registry()` returns a new `CitationRegistry` for each turn, so indices reset between turns.
+- `get_citation_registry()` returns a new `CitationRegistry` for each turn, so indices reset between turns. Return `None` to turn citations off for the agent.
 - `get_citation_formatter()` and `citation_formatter_class` decide how sources render for the model. `DefaultCitationFormatter` numbers sources so the model can reference them inline.
 - `Stream` emits a `SourceEvent(index, title, content, source_id, ...)` per source after a retrieval tool runs, in cumulative-index order.
 - Protocol handlers translate these into the frontend's citation format. Vercel `source-document` parts carry the citation index in `providerMetadata`.
