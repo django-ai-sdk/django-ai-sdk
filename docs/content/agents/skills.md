@@ -1,0 +1,77 @@
+---
+title: Skills
+sidebar:
+  order: 3
+---
+
+A skill is a set of instructions an agent loads when a task needs them, in Anthropic's SKILL.md format. Only each skill's name and description are in the model's context up front. When a task fits, the model calls `load_skill` for the full instructions, and `read_skill_file` for a file the skill bundles. So an agent can have many detailed skills without a long system prompt.
+
+The SDK delivers skills with Haystack's `SkillToolset`. It adds no system prompt text: the catalog lives in the `load_skill` tool's description.
+
+## Installing
+
+Skills are a Django app. Add it to `INSTALLED_APPS`:
+
+```python
+INSTALLED_APPS = [
+    ...,
+    "django_ai_sdk",
+    "django_ai_sdk.skills",
+]
+```
+
+An agent that declares skills without the app fails the `ai_sdk.E030` system check.
+
+## Declaring skills
+
+```python
+from django_ai_sdk import Agent
+from django_ai_sdk.common import prompt
+from django_ai_sdk.skills import Skill, SkillPack
+
+release_notes = Skill(
+    name="release-notes",
+    description="Use when the user asks for release notes or a changelog.",
+    instructions=prompt("""
+        Group the changes by type: added, changed, fixed.
+        One line per change, user-facing words, no ticket numbers.
+    """),
+    files={"template.md": "## Added\n\n## Changed\n\n## Fixed\n"},
+)
+
+writing = SkillPack.from_folder("myapp/skills", name="writing", description="House style")
+
+class SupportAgent(Agent):
+    skills = [writing, release_notes]
+```
+
+| Source | What it is |
+| --- | --- |
+| `Skill(...)` | A skill in code. `name` is lowercase letters, digits and dashes (at most 64); `description` says when to use it (at most 1024); `instructions` at most 40,000 characters; `files` maps a path to text, an `ImageContent` or a `FileContent`. |
+| `Skill.from_markdown(text)` | A skill from SKILL.md text: `name` and `description` from the YAML frontmatter, the body as `instructions`. Keyword arguments fill or override fields. Frontmatter that is not closed, not valid YAML or not a mapping raises `ValueError`. |
+| `SkillPack(name, description, skills)` | Skills that belong together, added at once. A pack holds skills, never tools. |
+| `SkillPack.from_folder(path, name=...)` | Every `<path>/<skill>/SKILL.md`, read by Haystack's `FileSystemSkillStore`: its path-traversal checks and its image and PDF handling apply. |
+| Any Haystack `SkillStore` | Accepted wherever a skill is, for skills from somewhere else. |
+
+A `Skill` in code that breaks the name, description or instructions limits raises `ValueError` when you define it. A skill from a folder or store that breaks them is logged and left out of the catalog; one whose instructions are too long is refused when the model loads it.
+
+## What the model sees
+
+An agent with skills gets two tools next to its own: `load_skill` and `read_skill_file`. Skills are listed in order, and the first skill of a name wins; a repeated name is logged. The `load_skill` description lists at most 50 skills; `load_skill` still finds the rest by name. A bundled file over 5 MB is refused. Both tools count toward `max_tool_calls`, and oversight sees them as normal tool calls. `GET /agents/{id}/tools/` lists the agent's own tools, without these two.
+
+`get_turn_tools(thread_id, user)` returns `get_tools()` plus the skill tools; a pipeline you build yourself calls it to keep skills.
+
+Skills only teach. The SDK ships no tool that runs commands or scripts: a bundled script comes back from `read_skill_file` as text. If you add a tool that runs commands, gate it with Haystack's `ConfirmationHook`.
+
+## Per user or per thread
+
+`get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. Override it to choose skills per user:
+
+```python
+class SupportAgent(Agent):
+    async def get_skills(self, thread_id="", user=None):
+        skills = await super().get_skills(thread_id, user)
+        if user is not None and user.is_staff:
+            skills.append(internal_runbooks)
+        return skills
+```

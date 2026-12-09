@@ -22,11 +22,13 @@ class DjangoAISDKConfig(AppConfig):
         from django_ai_sdk.checks import (
             check_durable_streams,
             check_oversight_installed,
+            check_skills_installed,
             check_webhook_dedup_cache,
         )
 
         register_check(check_durable_streams)
         register_check(check_oversight_installed)
+        register_check(check_skills_installed)
         register_check(check_webhook_dedup_cache)
 
         from django.db.models.signals import post_delete, post_save

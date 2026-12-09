@@ -78,7 +78,7 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     generator = self.get_llm()
     citation_registry = self.get_citation_registry()
     tools = [
-        *await self.get_tools(thread_id=thread_id or "", user=user),
+        *await self.get_turn_tools(thread_id=thread_id or "", user=user),
         *await self.get_rag_tools(
             thread_id or "",
             citation_registry=citation_registry,
@@ -118,6 +118,8 @@ The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get
 2. Integration tools from the `integrations` list
 3. Artifact submission tools from `artifacts`
 4. Subagent tools from the `agents` list, one `ComponentTool` per subagent
+
+`get_turn_tools(thread_id, user)` is what a turn hands the model: `get_tools()`, then `load_skill` and `read_skill_file` when the agent has [skills](../agents/skills.md).
 
 `get_rag_tools(thread_id, user)` appends one retrieval tool per active memory when `rag_provider` is set. See [RAG](rag.md).
 

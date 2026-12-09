@@ -13,4 +13,8 @@ Agents, tools, RAG, storage
 :::card[Integrations]{href="integrations.md"}
 GitHub, Linear, weather, MCP
 :::
+
+:::card[Skills]{href="skills.md"}
+Instructions an agent loads when a task needs them
+:::
 ::::
