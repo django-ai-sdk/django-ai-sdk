@@ -42,6 +42,8 @@ dependencies = [
   "puremagic>=2.3.0",
   "pydantic>=2.14.4",
   "tenacity>=9.2.1",
+  "python-frontmatter>=1.3.0",
+  "pyyaml>=6.0.3",
 ]
 description = "Build AI agents in Django. Batteries included."
 name = "django-ai-sdk"
