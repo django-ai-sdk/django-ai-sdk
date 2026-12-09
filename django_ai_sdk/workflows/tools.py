@@ -31,10 +31,12 @@ FINISHED_STATUSES = frozenset(
     {WorkflowRun.Status.COMPLETED, WorkflowRun.Status.FAILED, WorkflowRun.Status.CANCELLED}
 )
 
-NOT_ALLOWED = "You may not start workflows."
+NOT_ALLOWED = "You may not run workflows."
+NOT_ALLOWED_TO_DECIDE = "You may not decide this step."
 NO_RUN = "No run with that id."
 INPUTS_NOT_AN_OBJECT = "inputs must be an object of name: value."
 IN_A_RUN = "Not available inside a workflow run."
+NOTHING_WAITING = "That run is not waiting for a decision."
 
 
 def no_such_workflow(workflow: str) -> str:
@@ -161,6 +163,61 @@ async def check_workflow_run(run_id: str, *, user: User) -> str:
     return f"{run.workflow_key} is {run.status}."
 
 
+async def stop_workflow_run(run_id: str, *, user: User) -> str:
+    try:
+        run = await WorkflowService.cancel(run_id, user=user)
+    except PermissionDenied:
+        return NOT_ALLOWED
+    except UserError as exc:
+        return f"Not stopped: {exc}"
+    except (WorkflowRun.DoesNotExist, ValidationError, ValueError):
+        return NO_RUN
+    return f"Stopped {run.workflow_key} (run {run.id}). The step in flight finishes first."
+
+
+async def resume_workflow_run(run_id: str, *, user: User) -> str:
+    if is_in_workflow_run():
+        return IN_A_RUN
+    try:
+        run = await WorkflowService.resume(run_id, user=user)
+    except PermissionDenied:
+        return NOT_ALLOWED
+    except UserError as exc:
+        return f"Not resumed: {exc}"
+    except (WorkflowRun.DoesNotExist, ValidationError, ValueError):
+        return NO_RUN
+    return (
+        f"Resumed {run.workflow_key} (run {run.id}); it continues after the steps that "
+        "completed. Call check_workflow_run with that id for its status."
+    )
+
+
+async def decide_workflow_step(run_id: str, approved: bool, note: str = "", *, user: User) -> str:
+    if is_in_workflow_run():
+        return IN_A_RUN
+    try:
+        run = await WorkflowService.get_run(run_id, user=user)
+    except (ValidationError, ValueError):
+        run = None
+    if run is None:
+        return NO_RUN
+    waiting = await StepRun.objects.filter(run=run, status=StepRun.Status.WAITING).afirst()
+    if waiting is None:
+        return NOTHING_WAITING
+    try:
+        await WorkflowService.decide(
+            str(run.id), waiting.step_name, approved=approved, note=note, user=user
+        )
+    except PermissionDenied:
+        return NOT_ALLOWED_TO_DECIDE
+    except UserError as exc:
+        return f"Not decided: {exc}"
+    except WorkflowRun.DoesNotExist:
+        return NO_RUN
+    verdict = "Approved" if approved else "Rejected"
+    return f"{verdict} {waiting.step_name} of {run.workflow_key} (run {run.id})."
+
+
 def find_workflows_tool(*, thread_id: str = "", user: User = None, **kwargs: Any) -> list[Tool]:
     if not is_signed_in(user):
         return []
@@ -227,6 +284,69 @@ def check_workflow_run_tool(*, thread_id: str = "", user: User = None, **kwargs:
     ]
 
 
+def stop_workflow_run_tool(*, thread_id: str = "", user: User = None, **kwargs: Any) -> list[Tool]:
+    """Opt-in: not in `workflow_tools()`."""
+    if not is_signed_in(user):
+        return []
+    return [
+        Tool(
+            name="stop_workflow_run",
+            description="Stop a pending or running workflow run the user started.",
+            parameters=run_id_parameters("The run to stop."),
+            async_function=partial(stop_workflow_run, user=user),
+        )
+    ]
+
+
+def resume_workflow_run_tool(
+    *, thread_id: str = "", user: User = None, **kwargs: Any
+) -> list[Tool]:
+    """Opt-in: not in `workflow_tools()`."""
+    if not is_signed_in(user):
+        return []
+    return [
+        Tool(
+            name="resume_workflow_run",
+            description=(
+                "Run a failed or cancelled workflow run again, continuing after the steps that "
+                "completed."
+            ),
+            parameters=run_id_parameters("The run to resume."),
+            async_function=partial(resume_workflow_run, user=user),
+        )
+    ]
+
+
+def decide_workflow_step_tool(
+    *, thread_id: str = "", user: User = None, **kwargs: Any
+) -> list[Tool]:
+    """Opt-in: not in `workflow_tools()`."""
+    if not is_signed_in(user):
+        return []
+    return [
+        Tool(
+            name="decide_workflow_step",
+            description=(
+                "Approve or reject the step a workflow run is waiting on. Only for a run someone "
+                "else started, and only when the user has said which way to decide."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "run_id": {"type": "string", "description": "The run waiting for a decision."},
+                    "approved": {
+                        "type": "boolean",
+                        "description": "True to approve the step, false to reject it.",
+                    },
+                    "note": {"type": "string", "description": "Why, kept with the decision."},
+                },
+                "required": ["run_id", "approved"],
+            },
+            async_function=partial(decide_workflow_step, user=user),
+        )
+    ]
+
+
 def workflow_tools(*, on_started: OnStarted | None = None) -> list[Callable[..., list[Tool]]]:
     """The default set for an agent's `tools`: find_workflows, start_workflow, check_workflow_run.
 
@@ -245,12 +365,18 @@ __all__ = [
     "check_workflow_run",
     "check_workflow_run_tool",
     "check_workflow_start",
+    "decide_workflow_step",
+    "decide_workflow_step_tool",
     "describe_inputs",
     "find_workflows",
     "find_workflows_tool",
     "format_output",
+    "resume_workflow_run",
+    "resume_workflow_run_tool",
     "start_workflow",
     "start_workflow_tool",
+    "stop_workflow_run",
+    "stop_workflow_run_tool",
     "summarize_run",
     "workflow_tools",
 ]

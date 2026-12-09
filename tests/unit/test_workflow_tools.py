@@ -86,7 +86,7 @@ class TestFindWorkflows:
 
     async def test_a_user_who_may_not_run_workflows_is_told_so(self, user):
         with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
-            assert await call(find_workflows_tool, user) == "You may not start workflows."
+            assert await call(find_workflows_tool, user) == "You may not run workflows."
 
 
 @pytest.mark.django_db(transaction=True)
@@ -148,7 +148,7 @@ class TestCheckWorkflowStart:
         with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
             refusal = await check_workflow_start("x", {}, user=user)
 
-        assert refusal == "You may not start workflows."
+        assert refusal == "You may not run workflows."
 
 
 @pytest.mark.django_db(transaction=True)
@@ -243,3 +243,206 @@ class TestInsideAWorkflowRun:
 
         with scoped(workflow_step_running, True):
             assert slug in await call(find_workflows_tool, user)
+
+
+def test_stop_and_resume_are_not_in_the_default_set(django_user_model):
+    from django_ai_sdk.workflows.tools import resume_workflow_run_tool, stop_workflow_run_tool
+
+    signed_in = django_user_model(email="a@example.com")
+    defaults = [tool.name for factory in workflow_tools() for tool in factory(user=signed_in)]
+
+    assert stop_workflow_run_tool(user=signed_in)[0].name == "stop_workflow_run"
+    assert resume_workflow_run_tool(user=signed_in)[0].name == "resume_workflow_run"
+    assert not {"stop_workflow_run", "resume_workflow_run"} & set(defaults)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestStopAndResume:
+    async def test_a_running_run_stops(self, user):
+        from django_ai_sdk.workflows.tools import stop_workflow_run_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="running")
+
+        text = await call(stop_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text.startswith(f"Stopped {run.workflow_key} (run {run.id}).")
+
+    async def test_a_finished_run_does_not_stop(self, user):
+        from django_ai_sdk.workflows.tools import stop_workflow_run_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="completed")
+
+        text = await call(stop_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text.startswith("Not stopped:")
+
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    async def test_an_unknown_run_is_no_run(self, user, run_id):
+        from django_ai_sdk.workflows.tools import resume_workflow_run_tool, stop_workflow_run_tool
+
+        assert await call(stop_workflow_run_tool, user, run_id=run_id) == "No run with that id."
+        assert await call(resume_workflow_run_tool, user, run_id=run_id) == "No run with that id."
+
+    async def test_someone_elses_run_is_no_run(self, user):
+        from django_ai_sdk.workflows.tools import stop_workflow_run_tool
+
+        from tests.factories.db import UserFactory
+
+        run = await a_run(user, await a_stored_workflow(user), status="running")
+        other = await UserFactory.acreate()
+
+        assert await call(stop_workflow_run_tool, other, run_id=str(run.id)) == (
+            "No run with that id."
+        )
+
+    async def test_a_failed_run_resumes(self, user):
+        from django_ai_sdk.workflows.tools import resume_workflow_run_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="failed")
+
+        with patch(ENQUEUE) as enqueue:
+            text = await call(resume_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text.startswith(f"Resumed {run.workflow_key} (run {run.id});")
+        enqueue.assert_called_once()
+
+    async def test_a_completed_run_does_not_resume(self, user):
+        from django_ai_sdk.workflows.tools import resume_workflow_run_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="completed")
+
+        with patch(ENQUEUE) as enqueue:
+            text = await call(resume_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text.startswith("Not resumed:")
+        enqueue.assert_not_called()
+
+    async def test_resume_refuses_inside_a_run(self, user):
+        from django_ai_sdk.workflows.steps import workflow_step_running
+        from django_ai_sdk.workflows.tools import resume_workflow_run_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="failed")
+
+        with patch(ENQUEUE) as enqueue, scoped(workflow_step_running, True):
+            text = await call(resume_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text == "Not available inside a workflow run."
+        enqueue.assert_not_called()
+
+
+def test_decide_is_not_in_the_default_set(django_user_model):
+    from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+    signed_in = django_user_model(email="a@example.com")
+    defaults = [tool.name for factory in workflow_tools() for tool in factory(user=signed_in)]
+
+    assert decide_workflow_step_tool(user=signed_in)[0].name == "decide_workflow_step"
+    assert "decide_workflow_step" not in defaults
+
+
+SEND = "django_ai_sdk.workflows.services.runtime.send"
+
+
+@pytest.fixture
+async def approver():
+    from tests.factories.db import VIEW_WORKFLOW_RUNS, UserFactory, agrant
+
+    return await agrant(
+        await UserFactory.acreate(), "django_ai_sdk_workflows.approve_steprun", VIEW_WORKFLOW_RUNS
+    )
+
+
+async def a_waiting_run(user):
+    from django_ai_sdk.workflows.models import StepRun
+
+    run = await a_run(user, await a_stored_workflow(user), status="running", task_id="task-1")
+    await StepRun.objects.acreate(
+        run=run, sequence=1, step_name="gate", status=StepRun.Status.WAITING
+    )
+    return run
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestDecideWorkflowStep:
+    @pytest.mark.parametrize(("approved", "verdict"), [(True, "Approved"), (False, "Rejected")])
+    async def test_the_waiting_step_is_decided(self, user, approver, approved, verdict):
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        run = await a_waiting_run(user)
+
+        with patch(SEND, AsyncMock()) as send:
+            text = await call(
+                decide_workflow_step_tool,
+                approver,
+                run_id=str(run.id),
+                approved=approved,
+                note="ok",
+            )
+
+        assert text == f"{verdict} gate of {run.workflow_key} (run {run.id})."
+        assert send.await_args.args[1]["approved"] is approved
+        assert send.await_args.args[1]["note"] == "ok"
+
+    async def test_a_run_with_nothing_waiting_is_refused(self, user, approver):
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        run = await a_run(user, await a_stored_workflow(user), status="running", task_id="t")
+
+        with patch(SEND, AsyncMock()) as send:
+            text = await call(
+                decide_workflow_step_tool, approver, run_id=str(run.id), approved=True
+            )
+
+        assert text == "That run is not waiting for a decision."
+        send.assert_not_awaited()
+
+    async def test_nobody_decides_their_own_run(self, user):
+        from django_ai_sdk.workflows.models import StepRun
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        from tests.factories.db import agrant
+
+        owner = await agrant(user, "django_ai_sdk_workflows.approve_steprun")
+        run = await a_waiting_run(owner)
+
+        with patch(SEND, AsyncMock()) as send:
+            text = await call(decide_workflow_step_tool, owner, run_id=str(run.id), approved=True)
+
+        assert text == "You may not decide this step."
+        send.assert_not_awaited()
+        assert (await StepRun.objects.aget(run=run)).status == StepRun.Status.WAITING
+
+    async def test_a_run_not_queued_yet_is_not_decided(self, user, approver):
+        from django_ai_sdk.workflows.models import WorkflowRun
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        run = await a_waiting_run(user)
+        await WorkflowRun.objects.filter(pk=run.pk).aupdate(task_id="")
+
+        text = await call(decide_workflow_step_tool, approver, run_id=str(run.id), approved=True)
+
+        assert text.startswith("Not decided:")
+
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    async def test_an_unknown_run_is_no_run(self, approver, run_id):
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        text = await call(decide_workflow_step_tool, approver, run_id=run_id, approved=True)
+
+        assert text == "No run with that id."
+
+    async def test_refuses_inside_a_run(self, user, approver):
+        from django_ai_sdk.workflows.steps import workflow_step_running
+        from django_ai_sdk.workflows.tools import decide_workflow_step_tool
+
+        run = await a_waiting_run(user)
+
+        with patch(SEND, AsyncMock()) as send, scoped(workflow_step_running, True):
+            text = await call(
+                decide_workflow_step_tool, approver, run_id=str(run.id), approved=True
+            )
+
+        assert text == "Not available inside a workflow run."
+        send.assert_not_awaited()
