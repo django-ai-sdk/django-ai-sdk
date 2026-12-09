@@ -28,6 +28,7 @@ from django_ai_sdk.workflows.registry import (
     ADHOC,
     afind,
     definition_of,
+    get_declared_workflows,
     is_registered,
     validate_definition,
 )
@@ -506,6 +507,31 @@ class WorkflowService(PermissionsMixin):
         return [r async for r in qs[offset : offset + limit if limit is not None else None]]
 
     @classmethod
+    async def list_runnable(
+        cls,
+        *,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> dict[str, WorkflowDefinition]:
+        """The workflows `start` would run for `user`, by name: declared ones first, then the
+        active stored ones the user may run. A stored row that cannot be parsed is logged and
+        left out.
+        """
+        from django_ai_sdk.workflows.models import Workflow
+
+        await cls.has_perms(user, Operation.RUN_WORKFLOW, raise_on_deny=True)
+        runnable = get_declared_workflows()
+        async for record in Workflow.objects.filter(active=True).exclude(slug__in=runnable):
+            if not await cls.has_perms(
+                user, Operation.RUN_WORKFLOW, obj=record, raise_on_deny=False
+            ):
+                continue
+            try:
+                runnable[record.slug] = definition_of(record)
+            except (ImproperlyConfigured, ValidationError) as exc:
+                logger.warning("Stored workflow %r cannot run: %s", record.slug, exc)
+        return runnable
+
+    @classmethod
     async def list_runs(
         cls,
         workflow_id: str,
@@ -582,6 +608,7 @@ update_workflow = async_to_sync(WorkflowService.update)
 delete_workflow = async_to_sync(WorkflowService.delete)
 get_workflow = async_to_sync(WorkflowService.get)
 list_workflows = async_to_sync(WorkflowService.list_workflows)
+list_runnable_workflows = async_to_sync(WorkflowService.list_runnable)
 list_workflow_runs = async_to_sync(WorkflowService.list_runs)
 get_workflow_run = async_to_sync(WorkflowService.get_run)
 
