@@ -56,7 +56,7 @@ from django_ai_sdk.agents import ToolAgent, ToolAgentConfig
 tool_agent = ToolAgent(
     config=ToolAgentConfig(
         model=self.get_model(),
-        system_prompt=self.get_system_prompt(),
+        system_prompt=await self.get_turn_prompt(thread_id or "", user),
         tools=tools,  # list[haystack.Tool]
     ),
     generator=generator,

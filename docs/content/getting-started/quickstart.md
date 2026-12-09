@@ -109,6 +109,7 @@ from django.conf import settings
 from django_ai_sdk import Agent
 from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.agents import ToolAgent, ToolAgentConfig, auto_register
+from django_ai_sdk.agents.tool_agent import default_hooks
 from django_ai_sdk.common import prompt
 from django_ai_sdk.generators import openai_responses_chat
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
@@ -134,8 +135,10 @@ class PersonalAgent(Agent):
         tool_agent = ToolAgent(
             config=ToolAgentConfig(
                 model=self.get_model(),
-                system_prompt=self.get_system_prompt(),
+                system_prompt=await self.get_turn_prompt(thread_id or "", user),
                 tools=await self.get_tools(thread_id=thread_id or "", user=user),
+                max_agent_steps=self.max_agent_steps,
+                hooks=default_hooks(self),
             ),
             generator=generator,
         )

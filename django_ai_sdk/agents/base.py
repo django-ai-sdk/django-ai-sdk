@@ -285,6 +285,26 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             return base
         return f"{base}\n\nAvailable subagents:\n{delgators}"
 
+    async def get_turn_instructions(
+        self,
+        thread_id: str = "",
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> str:
+        """Instructions for this turn only, such as what is known about the user. Default none."""
+        return ""
+
+    async def get_turn_prompt(
+        self,
+        thread_id: str = "",
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> str:
+        """The system prompt a turn sends: `get_system_prompt()` plus the turn's instructions."""
+        system_prompt = self.get_system_prompt()
+        turn = (await self.get_turn_instructions(thread_id, user)).strip()
+        if not turn:
+            return system_prompt
+        return f"{system_prompt.rstrip()}\n\n{turn}" if system_prompt.strip() else turn
+
     def get_title_generation_prompt(self) -> Prompt:
         return build_title_generation_prompt(get_title_sanity_limit())
 
@@ -591,7 +611,11 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.oversight.plugin import mask_stored_question
 
         resolved = self.response_format if response_format is self._UNSET else response_format
-        rendered_prompt = system_prompt if system_prompt is not None else self.get_system_prompt()
+        rendered_prompt = (
+            system_prompt
+            if system_prompt is not None
+            else await self.get_turn_prompt(thread_id or "", user)
+        )
         given = as_chat_messages(messages)
 
         async def admit(request: TurnRequest) -> None:
@@ -720,7 +744,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         tool_agent = ToolAgent(
             config=ToolAgentConfig(
                 model=self.get_model(),
-                system_prompt=self.get_system_prompt(),
+                system_prompt=await self.get_turn_prompt(thread_id or "", user),
                 tools=await self.get_tools(thread_id=thread_id or "", user=user),
                 max_agent_steps=self.max_agent_steps,
                 hooks=default_hooks(self),
