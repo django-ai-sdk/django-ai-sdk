@@ -62,40 +62,40 @@ def render_turn(
     *,
     input_chars: int = INPUT_CHARS,
     output_chars: int = OUTPUT_CHARS,
+    mask_personal: bool = False,
 ) -> str:
+    def as_evidence(text: str, limit: int) -> str:
+        return _TAG.sub(r"&lt;\1", masked_clip(text, limit, personal=mask_personal))
+
     parts: list[str] = []
     subject = lens.subject
     if context.history and subject in {Subject.QUESTION, Subject.EXCHANGE}:
         recent = context.history[-HISTORY_MESSAGES:]
-        lines = "\n".join(f"{h.role}: {_evidence(h.content, HISTORY_ITEM_CHARS)}" for h in recent)
+        lines = "\n".join(f"{h.role}: {as_evidence(h.content, HISTORY_ITEM_CHARS)}" for h in recent)
         parts.append(f"<history>\n{lines}\n</history>")
     if subject in {Subject.QUESTION, Subject.EXCHANGE, Subject.SOURCES, Subject.ANSWER}:
-        parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
+        parts.append(f"<question>\n{as_evidence(context.input, input_chars)}\n</question>")
     if subject in {Subject.SOURCES, Subject.ANSWER, Subject.EXCHANGE} and (
         evidence := context.grounding(earlier=subject is not Subject.SOURCES)
     ):
         rendered = "\n".join(
-            f'<source n="{n}" title="{escape_attribute(s.title)}">\n{_evidence(s.content, SOURCE_CHARS)}'
+            f'<source n="{n}" title="{escape_attribute(s.title)}">\n{as_evidence(s.content, SOURCE_CHARS)}'
             "\n</source>"
             for n, s in enumerate(evidence[:MAX_SOURCES], start=1)
         )
         parts.append(f"<sources>\n{rendered}\n</sources>")
     if subject in {Subject.ANSWER, Subject.EXCHANGE}:
-        parts.append(f"<answer>\n{_evidence(context.output, output_chars)}\n</answer>")
+        parts.append(f"<answer>\n{as_evidence(context.output, output_chars)}\n</answer>")
     if subject is Subject.TOOL_CALL and context.tool_call:
         call = context.tool_call
         arguments = json.dumps(call.arguments, ensure_ascii=False, default=str)
         if lens.reads_question:
-            parts.append(f"<question>\n{_evidence(context.input, input_chars)}\n</question>")
+            parts.append(f"<question>\n{as_evidence(context.input, input_chars)}\n</question>")
         parts.append(
             f'<tool_call name="{escape_attribute(call.name)}">\n'
-            f"{_evidence(arguments, TOOL_ARGUMENTS_CHARS)}\n</tool_call>"
+            f"{as_evidence(arguments, TOOL_ARGUMENTS_CHARS)}\n</tool_call>"
         )
     return "<turn>\n" + "\n".join(parts) + "\n</turn>"
-
-
-def _evidence(text: str, limit: int) -> str:
-    return _TAG.sub(r"&lt;\1", masked_clip(text, limit))
 
 
 def escape_attribute(text: str) -> str:
@@ -103,15 +103,29 @@ def escape_attribute(text: str) -> str:
 
 
 def parse_json_reply(text: str) -> dict[str, Any] | None:
-    """The first JSON object in `text`; prose and later objects around it are ignored."""
+    """The last JSON object in `text` with a `value`: a quoted object before the verdict loses."""
+    text = text or ""
     decoder = json.JSONDecoder()
-    for brace in re.finditer(r"\{", text or ""):
+    verdict, decoded_until = None, 0
+    for brace in re.finditer(r"\{", text):
+        if brace.start() < decoded_until:
+            continue
         try:
-            parsed, _ = decoder.raw_decode(text, brace.start())
+            parsed, decoded_until = decoder.raw_decode(text, brace.start())
         except json.JSONDecodeError:
             continue
-        return parsed
-    return None
+        if isinstance(parsed, dict) and "value" in parsed:
+            verdict = parsed
+    return verdict
+
+
+def without_retries(generator: Any) -> Any:
+    """Its client tries once: a judge has its own short timeout, and retrying a failing call
+    would spend it all and hide why the call failed. Set before the client is built.
+    """
+    if hasattr(generator, "max_retries"):
+        generator.max_retries = 0
+    return generator
 
 
 class LLMJudge(Judge):
@@ -135,6 +149,7 @@ class LLMJudge(Judge):
         timeout: float | None = None,
         name: str = "",
         text_chars: int | None = None,
+        mask_personal: bool = True,
     ) -> None:
         self.model = model
         self.llm_factory = llm
@@ -142,7 +157,10 @@ class LLMJudge(Judge):
         self.api_key_env = api_key_env
         self.generation_kwargs = generation_kwargs or {}
         super().__init__(
-            name=name or f"judge:{model or 'default'}", timeout=timeout, text_chars=text_chars
+            name=name or f"judge:{model or 'default'}",
+            timeout=timeout,
+            text_chars=text_chars,
+            mask_personal=mask_personal,
         )
 
     def text_limits(self) -> tuple[int, int]:
@@ -191,7 +209,7 @@ class LLMJudge(Judge):
             from django_ai_sdk.generators import openai_responses_chat
 
             factory = openai_responses_chat
-        return factory(**kwargs)
+        return without_retries(factory(**kwargs))
 
     async def answer(self, lens: Lens, context: TurnContext) -> Answer | None:
         from haystack.dataclasses import ChatMessage as HaystackChatMessage
@@ -212,7 +230,16 @@ class LLMJudge(Judge):
         native_schema = schema_kwargs(generator, answer_model)
         kwargs = {**self.generation_kwargs, **native_schema}
         structured = bool(native_schema)
-        turn = render_turn(lens, context, input_chars=input_chars, output_chars=output_chars)
+        from django_ai_sdk.oversight.lenses import Entities  # noqa: PLC0415
+
+        turn = render_turn(
+            lens,
+            context,
+            input_chars=input_chars,
+            output_chars=output_chars,
+            # Entities need the raw text to locate each name.
+            mask_personal=self.masks_personal and not isinstance(lens.answer, Entities),
+        )
         prompt = f"{turn}\n\nQuestion: {lens.answer.value_description(lens.question)}"
         if lens.guidance:
             prompt += f"\n\nHow to judge:\n{lens.guidance}"

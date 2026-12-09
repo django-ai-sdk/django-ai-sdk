@@ -19,7 +19,7 @@ from django_ai_sdk.oversight import (
     Score,
 )
 from django_ai_sdk.oversight.judges import local
-from django_ai_sdk.oversight.judges.base import ask_judge
+from django_ai_sdk.oversight.judges.base import NOT_SET_UP, ask_judge
 from django_ai_sdk.oversight.judges.classifier import Classifier, batched, certainty
 from django_ai_sdk.oversight.judges.llm import LLMJudge
 from django_ai_sdk.oversight.policy import ResolvedPolicy
@@ -277,7 +277,8 @@ class TestALocalClassifierSaysWhatItCannotRead:
         assert "no label 'entailment'" not in Judge.local().missing()
         wrong = Judge.local(positive="JAILBREAK")
         assert "no label 'jailbreak'" in wrong.missing()
-        assert await ask_judge(wrong, Lens(name="f", question="?"), TurnContext(input="x")) is None
+        answer = await ask_judge(wrong, Lens(name="f", question="?"), TurnContext(input="x"))
+        assert answer.error.startswith(NOT_SET_UP) and "no label 'jailbreak'" in answer.error
 
 
 class TestLocalClassifierLoading:
@@ -335,13 +336,12 @@ class TestConfigurationsDoNotShareABatch:
 
 
 class TestAJudgeWithoutItsServerStepsAside:
-    async def test_an_unset_key_abstains_instead_of_failing_as_an_outage(self, monkeypatch):
+    async def test_an_unset_key_fails_as_not_set_up_not_as_an_outage(self, monkeypatch):
         monkeypatch.delenv("NO_SUCH_KEY", raising=False)
         judge = Judge.llm(model="m", base_url="http://x/v1", api_key_env="NO_SUCH_KEY")
         with patch.object(LLMJudge, "get_generator", side_effect=AssertionError("not built")):
-            assert (
-                await ask_judge(judge, Lens(name="f", question="?"), TurnContext(input="x")) is None
-            )
+            answer = await ask_judge(judge, Lens(name="f", question="?"), TurnContext(input="x"))
+        assert answer.error.startswith(NOT_SET_UP)
 
 
 class TestTheSecurityPack:

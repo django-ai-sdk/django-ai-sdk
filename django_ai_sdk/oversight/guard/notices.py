@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any
 
 from django.utils.translation import gettext_lazy as _
 
+from django_ai_sdk.errors import ErrorCode, get_error_spec
 from django_ai_sdk.oversight.conf import setting
 from django_ai_sdk.oversight.content import stored_value
 from django_ai_sdk.oversight.rules import (
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.oversight.guard import TurnGuard
     from django_ai_sdk.oversight.guard.judging import Matched
     from django_ai_sdk.oversight.guard.stages import StageResult
+    from django_ai_sdk.oversight.rules import Action
 
 TOO_LONG_MESSAGE = _("This message is too long to check. Shorten it and try again.")
 UNCHECKED_TEXT = _("[withheld: could not be checked]")
@@ -59,13 +61,9 @@ class TurnNotices:
         self.told: set[str] = set()
 
     def stage_notice(
-        self,
-        stage: Stage,
-        matched: list[Matched],
-        blocked: bool,
-        message: str,
-        finished: StageResult | None = None,
+        self, stage: Stage, matched: list[Matched], result: StageResult
     ) -> dict[str, Any] | None:
+        """`unchecked` says a block came only from checks that could not run."""
         acted = [m for m in matched if m.acted]
         level = setting("CLIENT_DETAIL")
         detail = level == "full"
@@ -82,12 +80,14 @@ class TurnNotices:
         notice = notice_base(self.guard.id, stage, worst_outcome(*(m.outcome() for m in shown)))
         if notes:
             notice["notes"] = notes
-        if blocked:
-            notice["message"] = message
-        if finished is not None and finished.changed:
-            notice["replace"] = finished.text
+        if result.blocked:
+            notice["message"] = result.message
+        if result.unchecked:
+            notice["unchecked"] = True
+        if stage is Stage.FINISH and result.changed:
+            notice["replace"] = result.text
         masked = any(isinstance(a, Mask) for m in acted for a in m.acted)
-        if stage is Stage.GATE and masked and not blocked:
+        if stage is Stage.GATE and masked and not result.blocked:
             notice["input"] = self.guard.context.input
         if detail:
             notice["rules"] = [m.rule.name for m in acted]
@@ -122,6 +122,7 @@ class TurnNotices:
                 {
                     "rule": m.rule.name,
                     "mode": str(m.rule.mode),
+                    "failed": m.failed,
                     "acted": [a.kind for a in m.acted],
                     "would": [a.kind for a in m.rule.then],
                     "notice": str(m.rule.notice),
@@ -137,11 +138,29 @@ class TurnNotices:
 
 
 def first_block_message(matched: Iterable[Matched]) -> str | None:
-    for match in matched:
-        for action in match.acted:
-            if isinstance(action, Block):
-                return block_message(match, action)
-    return None
+    """The first matched block's message; a match on what was checked goes before a failed one."""
+    blocks = [(m, a) for m in matched for a in m.acted if isinstance(a, Block)]
+    if not blocks:
+        return None
+    return block_message(*next(((m, a) for m, a in blocks if not m.failed), blocks[0]))
+
+
+def blocks_unchecked(matched: Iterable[Matched]) -> bool:
+    """True when the matches that block all failed: oversight could not check, it found nothing.
+
+    A match blocks with a Block, or a RestrictTools that takes every tool away.
+    """
+    blocking = [m for m in matched if any(_blocks(a) for a in m.acted)]
+    return bool(blocking) and all(m.failed for m in blocking)
+
+
+def _blocks(action: Action) -> bool:
+    return isinstance(action, Block) or (isinstance(action, RestrictTools) and not action.names)
+
+
+def unchecked_message() -> str:
+    """What a person sees when a block comes only from checks that could not run."""
+    return str(get_error_spec(ErrorCode.OVERSIGHT_UNAVAILABLE).message)
 
 
 def restricted_tools(matched: Iterable[Matched], restrict: list[str] | None) -> list[str] | None:
@@ -159,9 +178,9 @@ def merge_restrict(restrict: list[str] | None, names: list[str]) -> list[str]:
 
 
 def block_message(match: Matched, block: Block) -> str:
-    """A failed match shows the default text, never the rule's own."""
+    """A failed match says the checks are unavailable, never the rule's own text."""
     if match.failed:
-        return str(Block.DEFAULT_MESSAGE)
+        return unchecked_message()
     return block.shown
 
 

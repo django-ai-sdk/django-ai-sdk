@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.oversight import (
     Block,
     Entities,
@@ -63,7 +64,7 @@ class TestClosedByDefault:
         with override_settings(AI_SDK_OVERSIGHT={"DEADLINE_MS": {"gate": 50}}):
             result = await gate(name)
         assert result.blocked
-        assert result.message == str(Block.DEFAULT_MESSAGE)
+        assert result.message == unchecked_message()
         assert "notes" not in (result.notice or {})
 
     async def test_a_question_too_long_for_the_judge_blocks(self):
@@ -92,6 +93,31 @@ class TestClosedByDefault:
             [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
         )
         assert (await gate(name)).blocked
+
+    @pytest.mark.parametrize(("fail_mode", "blocked"), [("closed", True), ("open", False)])
+    async def test_an_unsure_miss_then_a_judge_without_its_key_fails(self, fail_mode, blocked):
+        class UnsureNo(Judge):
+            name = "unsure"
+
+            async def answer(self, lens, context):
+                return Answer(value=False, confidence=0.5)
+
+        class Unkeyed(Judge):
+            name = "unkeyed"
+
+            def missing(self) -> str:
+                return "no API key"
+
+            async def answer(self, lens, context):
+                pytest.fail("a missing judge is never asked")
+
+        name = policy(
+            f"fc-unkeyed-{fail_mode}",
+            [Lens(name="j", stages=[Stage.GATE], judges=[UnsureNo(), Unkeyed()])],
+            [Rule("r", when=L("j").is_true, then=Block(), mode=ENFORCE)],
+            fail_mode=fail_mode,
+        )
+        assert (await gate(name)).blocked is blocked
 
     async def test_a_rule_that_only_alerts_is_not_raised_by_a_failure(self):
         name = policy(
@@ -128,7 +154,7 @@ class TestClosedByDefault:
 
     async def test_an_unknown_policy_refuses_with_the_generic_message(self):
         result = await gate("fc-nobody-registers-this")
-        assert result.blocked and result.message == str(Block.DEFAULT_MESSAGE)
+        assert result.blocked and result.message == unchecked_message()
         assert "fc-nobody" not in result.message
 
 
@@ -171,7 +197,7 @@ class TestFailModeAtEachStage:
         )
         messages = [ChatMessage(role="user", content="earlier"), ChatMessage(role="user")]
         checked = await (await start(history_rule)).gate_history(messages[:-1], messages[-1])
-        assert checked.blocked and checked.message == str(TOOL_UNAVAILABLE_MESSAGE)
+        assert checked.blocked and checked.message == unchecked_message()
         tool_rule = policy(
             "fx-tool-restrict-failed",
             [fn_lens(name="t", subject=Subject.TOOL_CALL, stages=[Stage.TOOL], fn=broken)],
@@ -424,7 +450,7 @@ class TestBrokenHandlers:
                 result = await guard.gate_history(history[:-1], history[-1])
         assert "history check failed" in guard.error
         if mode == "closed":
-            assert result.blocked and result.message == str(Block.DEFAULT_MESSAGE)
+            assert result.blocked and result.message == unchecked_message()
         else:
             assert not result.blocked
 

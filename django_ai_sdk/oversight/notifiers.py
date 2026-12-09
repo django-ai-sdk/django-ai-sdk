@@ -195,8 +195,10 @@ def configured_notifiers(names: list[str] | None = None) -> list[Notifier]:
     for spec in setting("NOTIFIERS") or []:
         try:
             notifier = build_notifier(spec)
-        except Exception:
-            logger.exception("Oversight notifier %r could not be built", spec)
+        except Exception as exc:
+            # The spec holds the webhook secret: name its class only.
+            name = spec.get("class") if isinstance(spec, dict) else type(spec).__name__
+            logger.error("Oversight notifier %r could not be built: %s", name, type(exc).__name__)
             continue
         if names and notifier.name not in names:
             continue

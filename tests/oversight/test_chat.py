@@ -8,6 +8,7 @@ import pytest
 from django.test import override_settings
 from haystack.components.generators.chat import MockChatGenerator
 
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
@@ -84,7 +85,7 @@ class TestChat:
         )
         with broken:
             parts = await chat(make_agent(["Fine."], Storage()), "hello")
-        assert text_of(parts) == str(Block.DEFAULT_MESSAGE)
+        assert text_of(parts) == unchecked_message()
         with broken, override_settings(AI_SDK_OVERSIGHT={"FAIL_MODE": "open"}):
             parts = await chat(make_agent(["Fine."], Storage()), "hello")
         assert text_of(parts) == "Fine."
@@ -248,6 +249,7 @@ class TestChat:
         assert {
             "rule": "would_block_hr",
             "mode": "report",
+            "failed": False,
             "acted": [],
             "would": ["block"],
             "notice": "",

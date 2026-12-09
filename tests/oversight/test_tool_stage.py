@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from django.test import override_settings
 
+from django_ai_sdk.oversight.guard.notices import unchecked_message
 from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.oversight import (
@@ -435,7 +436,7 @@ class TestToolStage:
             await guard.gate()
             refused = await guard.tool_call(ToolCall(name="lookup", arguments={"q": "hi"}))
         if mode == "closed":
-            assert refused == str(Block.DEFAULT_MESSAGE)
+            assert refused == unchecked_message()
             [match] = guard.matched
             assert match.failed and [a.kind for a in match.acted] == ["block"]
         else:

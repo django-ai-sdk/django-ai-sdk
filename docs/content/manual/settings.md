@@ -22,6 +22,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 | --- | --- | --- |
 | `AI_SDK_DEFAULT_MODEL` | `"gpt-4o-mini"` | Fallback model identifier for `llm_generator()`, and the usual value for an agent's `model` attribute. The [generator factories](generators.md) never read it: an agent always passes its own model. |
 | `AI_SDK_EXTRACTION_MODEL` | `None` | Model used by the document-extraction generator (`agents/utils.py`). Falls back to `AI_SDK_DEFAULT_MODEL` when unset. |
+| `AI_SDK_ALLOWED_MODELS` | `[]` | Models a runtime agent may be created with or switched to; any other gets a 400. Empty allows every model. |
 | `AI_SDK_MODEL_PRICES` | `{}` | Per-million-token prices by model or model prefix: `{"gpt-4.1-mini": {"input": 0.4, "output": 1.6}}`. Fills the cost of traces, turns and judges. |
 
 ## RAG and vector stores
@@ -39,6 +40,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 | --- | --- | --- |
 | `AI_SDK_ALLOWED_FILES` | `{}` | Extra file-extension → MIME mapping used as a fallback when magic-byte detection fails (`files/processors.py`). |
 | `AI_SDK_MAX_UPLOAD_SIZE` | `10 MB` | Largest file a document or thread upload accepts (larger ones get a 400); surfaced to the frontend by `get_upload_settings()`. |
+| `AI_SDK_SOURCE_FILE_DOWNLOAD` | `True` | Whether the original file of a cited knowledge-base document may be opened (`MemoryService.get_source_file()`, the contrib `/source/document/{doc_id}/file` views). `False` refuses with a 403. |
 | `AI_SDK_MEMORY_FILE_PIPELINE` | `None` | Dotted path (or list of paths) to a zero-argument callable returning a `FilePipeline`: the default pipeline for uploads without agent context. The first pipeline whose `accepts(file)` matches is used. See [Files](files.md). |
 | `AI_SDK_VISION_AGENT` | `None` | Dotted path to your own `Agent` subclass that answers every image question: captions for uploaded images and the `ask_image` tool. Choose its model, instructions and generator; make it `hidden = True`. Unset means images are not captioned and there is no `ask_image`. An agent sees images as pixels with `vision = True`. See [Images and vision](files.md#images-and-vision). |
 | `AI_SDK_MAX_INLINE_IMAGE_BYTES` | `5 MB` | Largest image sent as pixels to a vision-capable agent; bigger ones get their description instead. `None` disables the cap. |
@@ -93,7 +95,7 @@ A system check validates every settings dict of the SDK, `AI_SDK_OVERSIGHT` and 
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `TYPESAFE_API_KEY` | unset | Key for oversight's optional `Judge.typesafe()` (a hosted commercial service; `django-ai-sdk[typesafe]`). Without it that judge abstains. |
+| `TYPESAFE_API_KEY` | unset | Key for oversight's optional `Judge.typesafe()` (a hosted commercial service; `django-ai-sdk[typesafe]`). Without it that judge answers `not set up` and `FAIL_MODE` decides. |
 | `TYPESAFE_MODEL` | unset | A TypeSafe model to pin; unset leaves the choice to `typesafe-sdk`. |
 
 ## Durable runs (DBOS)

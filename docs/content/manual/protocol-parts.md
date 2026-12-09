@@ -86,7 +86,7 @@ When an [oversight](../oversight/oversight.md) rule acts on a turn, the stream s
 {"type":"finish","finishReason":"content-filter"}
 ```
 
-`input` is the question as the gate masked it. `replace` is the text to show instead of the streamed answer. `message` is the policy's text when it blocked. A blocked question or withheld answer ends with finish reason `content-filter`. The stream sends rule names only with `CLIENT_DETAIL` `full`. See [Client notices](oversight.md#client-notices).
+`input` is the question as the gate masked it. `replace` is the text to show instead of the streamed answer. `message` is the policy's text when it blocked. A blocked question or withheld answer ends with finish reason `content-filter`. When the checks could not run, the notice has `"unchecked": true` and the message ends as an `oversight_unavailable` error: `data-error`, `error`, then finish reason `error`. The stream sends rule names only with `CLIENT_DETAIL` `full`. See [Client notices](oversight.md#client-notices).
 
 ## Warmup parts
 

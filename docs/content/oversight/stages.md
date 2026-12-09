@@ -47,6 +47,14 @@ The same holds for a tool-call lens against `DEADLINE_MS["tool"]`. `manage.py ch
 
 A lens has failed when its judge raised, timed out, missed the stage's deadline, or was handed more text than it reads. Under `FAIL_MODE` `"closed"`, the default, an enforced rule that blocks, masks or takes tools away counts as matched when a lens it reads failed. A judge's outage then blocks the turns its rules guard rather than let them through unjudged. `"open"` lets them through and records the failure. A policy may set its own `fail_mode`. Anything but `"open"` is closed.
 
+A block that only failed lenses made does not look like a content block. The person reads "Safety checks are unavailable right now, so this wasn't answered. Try again shortly." (the `oversight_unavailable` [error code](../serving/errors.md)), and in chat the message ends as an error: an `error` part with that code and finish reason `error`, not `content-filter`. The `data-oversight` notice says `"unchecked": true`. The same holds when a stage itself raised or the policy could not load. A block on what a lens did answer stays a content block, also when another rule failed beside it. Each such block logs one warning naming the turn, stage, policy, rules and what their lenses failed on:
+
+```text
+Oversight blocked turn 3f2c... on gate: policy studio, rule injection_in_question could not be checked (injection_question: classifier unavailable: APIConnectionError (ConnectError))
+```
+
+An external judge's failure is recorded as `unavailable: <error> (<the error it wraps>)`, never with the error's text, which may hold a URL or a key. A model judge's client does not retry: retries inside a judge's short timeout would only end in `timeout` and hide the cause.
+
 `manage.py check` reports a broken policy, an unknown judge name or a deadline a judge cannot meet before a turn does. The [manual](../manual/oversight.md#system-checks) lists every check.
 
 ## When a turn breaks
