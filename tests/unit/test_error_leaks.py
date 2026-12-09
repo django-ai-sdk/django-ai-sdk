@@ -11,7 +11,7 @@ from django_ai_sdk.common import ChatMessage
 from django_ai_sdk.events import ErrorEvent
 from django_ai_sdk.protocols.openai import OpenAIProtocolHandler
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
-from django_ai_sdk.responses import _FailedStream, stream_response
+from django_ai_sdk.responses import FailedStream, stream_response
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
 
 SECRET = "/var/www/SECRET/stores/qdrant is already accessed"
@@ -104,7 +104,7 @@ def test_a_reloaded_failure_shows_codes_only():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("protocol", PROTOCOLS)
 async def test_an_unregistered_code_streams_as_unknown(protocol):
-    stream = _FailedStream(ErrorEvent(error_code="made_up", ref="abcd1234"), "m1")
+    stream = FailedStream(ErrorEvent(error_code="made_up", ref="abcd1234"), "m1")
 
     text = "".join([c.decode() async for c in protocol().sse(stream, [])])
 

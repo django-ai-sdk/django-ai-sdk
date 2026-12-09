@@ -14,6 +14,7 @@ from django_ai_sdk.permissions import (
     PermissionsMixin,
 )
 from django_ai_sdk.storage.base import StorageAdapterRegistry
+from django_ai_sdk.utils import get_user_id
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
@@ -263,7 +264,7 @@ get_thread_history = async_to_sync(aget_thread_history)
 
 
 def keep_own_feedback(history: dict[str, Any], user: UserType) -> None:
-    user_pk = str(user.pk) if user and user.is_authenticated else None
+    user_pk = get_user_id(user)
     for message in history.get("messages", []):
         feedbacks = message.pop("feedbacks", [])
         message["feedback"] = next((fb for fb in feedbacks if fb.get("user_id") == user_pk), None)

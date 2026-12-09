@@ -40,3 +40,41 @@ class ChatView(View):
         """A coded error body (see :mod:`django_ai_sdk.errors`); never the exception text."""
         status, body = error_response(exc)
         return JsonResponse(body, status=status)
+
+
+def get_resume_offset(request: HttpRequest) -> int:
+    try:
+        if "offset" in request.GET:
+            return max(int(request.GET["offset"]), 0)
+        if last := request.headers.get("Last-Event-ID"):
+            return int(last) + 1
+    except ValueError:
+        pass
+    return 0
+
+
+class ResumeChat(View):
+    http_method_names = ["get"]
+
+    async def get(self, request: HttpRequest, thread_id: str) -> HttpResponse:
+        user = await request.auser()
+        try:
+            agent = await AgentService.get_agent(thread_id, user=user)
+            return await agent.resume_view(thread_id, get_resume_offset(request), user=user)
+        except Exception as exc:
+            status, body = error_response(exc)
+            return JsonResponse(body, status=status)
+
+
+class StopChat(View):
+    http_method_names = ["post"]
+
+    async def post(self, request: HttpRequest, thread_id: str) -> HttpResponse:
+        user = await request.auser()
+        try:
+            agent = await AgentService.get_agent(thread_id, user=user)
+            await agent.stop_turn(thread_id, user=user)
+        except Exception as exc:
+            status, body = error_response(exc)
+            return JsonResponse(body, status=status)
+        return HttpResponse(status=204)

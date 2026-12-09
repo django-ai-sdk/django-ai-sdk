@@ -900,6 +900,7 @@ all = [
     { name = "authlib" },
     { name = "chroma-haystack" },
     { name = "dbos" },
+    { name = "durastream" },
     { name = "fastembed-haystack" },
     { name = "firecrawl-anydoc" },
     { name = "haystack-ai" },
@@ -935,6 +936,10 @@ dbos = [
 ]
 drf = [
     { name = "djangorestframework" },
+]
+durable-streams = [
+    { name = "dbos" },
+    { name = "durastream" },
 ]
 embeddings = [
     { name = "fastembed-haystack" },
@@ -1035,13 +1040,15 @@ requires-dist = [
     { name = "django", specifier = ">=5.2.6,<6.2" },
     { name = "django-ai-sdk", extras = ["anthropic", "huggingface", "mistral", "ollama", "openrouter"], marker = "extra == 'providers'" },
     { name = "django-ai-sdk", extras = ["chroma", "qdrant"], marker = "extra == 'rag'" },
-    { name = "django-ai-sdk", extras = ["dbos", "files", "haystack", "local", "mcp", "providers", "rag", "transformers"], marker = "extra == 'all'" },
+    { name = "django-ai-sdk", extras = ["dbos"], marker = "extra == 'durable-streams'" },
+    { name = "django-ai-sdk", extras = ["dbos", "durable-streams", "files", "haystack", "local", "mcp", "providers", "rag", "transformers"], marker = "extra == 'all'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'chroma'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'qdrant'" },
     { name = "django-ai-sdk", extras = ["haystack"], marker = "extra == 'embeddings'" },
     { name = "django-ninja", marker = "extra == 'ninja'", specifier = ">=1.8.0" },
     { name = "django-tasks", specifier = ">=0.12.0" },
     { name = "djangorestframework", marker = "extra == 'drf'", specifier = ">=3.18.3" },
+    { name = "durastream", marker = "extra == 'durable-streams'", specifier = ">=0.0.1a5" },
     { name = "fastembed-haystack", marker = "extra == 'embeddings'", specifier = ">=3.0.1" },
     { name = "firecrawl-anydoc", marker = "extra == 'files'", specifier = ">=0.2.5" },
     { name = "haystack-ai", specifier = ">=3.5.0" },
@@ -1072,7 +1079,7 @@ requires-dist = [
     { name = "transformers-haystack", marker = "extra == 'transformers'", specifier = ">=2.0.1" },
     { name = "typesafe-sdk", marker = "extra == 'typesafe'", specifier = ">=0.5.7" },
 ]
-provides-extras = ["all", "providers", "rag", "haystack", "mcp", "ninja", "drf", "files", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos"]
+provides-extras = ["all", "providers", "rag", "haystack", "mcp", "ninja", "drf", "files", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos", "durable-streams"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1201,6 +1208,15 @@ search = [
 ]
 serve = [
     { name = "watchfiles" },
+]
+
+[[package]]
+name = "durastream"
+version = "0.0.1a5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ea/b4/6ed50f6105e0984468ea4991dcea2c25afd697a0703da93acd4d60e6abe6/durastream-0.0.1a5.tar.gz", hash = "sha256:f52b9c088b50fffb6c22f67ce1e0e1a7ca55838122dcd9fbd884c4737bf2e000", size = 52684, upload-time = "2026-12-09T20:06:19.078Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ab/81/1bc769a1e917cbd5dd70135007e5e55dcb01ebf4ead0d3f329a78c083621/durastream-0.0.1a5-py3-none-any.whl", hash = "sha256:47834138a9e38781c2306775aaf98dea9b5a97e12eba790652c6d44b208831dd", size = 19881, upload-time = "2026-12-09T20:06:18.07Z" },
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from django_ai_sdk.common import Attachment, ChatMessage
 from django_ai_sdk.errors import ErrorCode, get_error_spec
+from django_ai_sdk.events import CANCELLED
 from django_ai_sdk.protocols.base import BaseProtocolHandler
 from django_ai_sdk.protocols.utils import format_sse
 
@@ -277,7 +278,6 @@ class AbortPart(Schema):
     """Indicates the stream was aborted."""
 
     type: Literal["abort"] = "abort"
-    reason: str
 
 
 class DonePart(Schema):
@@ -561,8 +561,10 @@ class VercelProtocolHandler(BaseProtocolHandler):
                     for part in self._close_blocks():
                         yield part
                     end_event = cast("MessageEndEvent", event)
-                    finish_reason = end_event.finish_reason or "stop"
-                    yield FinishPart(finishReason=finish_reason)
+                    if end_event.finish_reason == CANCELLED:
+                        yield AbortPart()
+                    else:
+                        yield FinishPart(finishReason=end_event.finish_reason or "stop")
 
                 case "stream_end":
                     yield DonePart()

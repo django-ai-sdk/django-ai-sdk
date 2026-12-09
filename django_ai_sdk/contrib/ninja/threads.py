@@ -33,6 +33,7 @@ from django_ai_sdk.storage.services import (
 )
 from django_ai_sdk.tracing.schemas import TokenUsage
 from django_ai_sdk.tracing.services import TraceService
+from django_ai_sdk.views.chat import get_resume_offset
 from django_ai_sdk.views.permissions import athread_permissions
 from django_ai_sdk.views.schemas import (
     ChatRequest,
@@ -86,6 +87,21 @@ async def add_message_to_thread(request: HttpRequest, thread_id: str, payload: C
     """The chat endpoint: streams the agent's reply (SSE)."""
     agent = await AgentService.get_agent(thread_id, user=request.user)
     return await agent.as_view(payload.messages, thread_id=thread_id, user=request.user)
+
+
+@routes.get("/threads/{thread_id}/stream/")
+async def resume_thread_stream(request: HttpRequest, thread_id: str) -> Any:
+    """Follow the running turn from `?offset=` (durable streams): SSE, or 204 if none."""
+    agent = await AgentService.get_agent(thread_id, user=request.user)
+    return await agent.resume_view(thread_id, get_resume_offset(request), user=request.user)
+
+
+@routes.post("/threads/{thread_id}/stop/", response={204: None})
+async def stop_thread_turn(request: HttpRequest, thread_id: str) -> Any:
+    """Cancel the running turn (durable streams)."""
+    agent = await AgentService.get_agent(thread_id, user=request.user)
+    await agent.stop_turn(thread_id, user=request.user)
+    return 204, None
 
 
 @routes.patch("/threads/{thread_id}/", response=Success)

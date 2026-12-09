@@ -15,7 +15,7 @@ from django_ai_sdk.protocols.utils import format_sse
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Coroutine
+    from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
 
     from django_ai_sdk.adapters.interfaces import Streamable
     from django_ai_sdk.adapters.suggestions import SuggestionGenerator
@@ -27,19 +27,56 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-class _FailedStream:
+class FixedEvents:
     model: str | None = None
     instructions: str | None = None
     suggestion_generator: SuggestionGenerator | None = None
 
-    def __init__(self, event: StreamEvent, message_id: str) -> None:
-        self.event = event
-        self.message_id = message_id
+    def __init__(self, events: Sequence[StreamEvent]) -> None:
+        self.events = list(events)
 
     async def stream(self, messages: list[ChatMessage]) -> AsyncGenerator[StreamEvent, None]:
-        yield MessageStartEvent(message_id=self.message_id)
-        yield self.event
-        yield StreamEndEvent()
+        for event in self.events:
+            yield event
+
+
+class FailedStream(FixedEvents):
+    def __init__(self, event: StreamEvent, message_id: str) -> None:
+        super().__init__([MessageStartEvent(message_id=message_id), event, StreamEndEvent()])
+
+
+def events_sse(
+    protocol_handler: BaseProtocolHandler, events: Sequence[StreamEvent]
+) -> AsyncGenerator[bytes, None]:
+    return protocol_handler.sse(FixedEvents(events), [])
+
+
+def failure_sse(
+    protocol_handler: BaseProtocolHandler, exc: BaseException
+) -> AsyncGenerator[bytes, None]:
+    return events_sse(
+        protocol_handler,
+        [
+            MessageStartEvent(message_id=str(uuid.uuid4())),
+            get_error_event(describe_error(exc)),
+            StreamEndEvent(),
+        ],
+    )
+
+
+def set_stream_headers(
+    response: StreamingHttpResponse,
+    protocol_handler: BaseProtocolHandler,
+    extra_headers: dict[str, str] | None = None,
+) -> StreamingHttpResponse:
+    response["Cache-Control"] = "no-cache"
+    cors_origin = resolve_setting("AI_SDK_STREAM_CORS_ORIGIN")
+    if cors_origin:
+        response["Access-Control-Allow-Origin"] = cors_origin
+    response["Access-Control-Allow-Headers"] = "Cache-Control"
+    for key, value in {**protocol_handler.response_headers, **(extra_headers or {})}.items():
+        response[key] = value
+    return response
 
 
 async def _ensure_adapter(
@@ -78,7 +115,7 @@ async def _ensure_adapter(
             await writer.finalize("error")
         yield format_sse({"type": "data-warmup", "data": {"status": "failed"}, "transient": True})
         async for chunk in protocol_handler.sse(
-            _FailedStream(get_error_event(info), message_id), messages
+            FailedStream(get_error_event(info), message_id), messages
         ):
             yield chunk
         return
@@ -104,24 +141,7 @@ async def stream_response(
 
     sse_stream = _ensure_adapter(adapter, messages, protocol_handler, storage_adapter, warmup)
 
-    response = StreamingHttpResponse(
-        sse_stream,
-        content_type="text/event-stream",
-    )
-
-    response["Cache-Control"] = "no-cache"
-    cors_origin = resolve_setting("AI_SDK_STREAM_CORS_ORIGIN")
-    if cors_origin:
-        response["Access-Control-Allow-Origin"] = cors_origin
-    response["Access-Control-Allow-Headers"] = "Cache-Control"
-
-    for key, value in protocol_handler.response_headers.items():
-        response[key] = value
-
-    if extra_headers:
-        logger.debug(f"Adding {len(extra_headers)} extra headers")
-        for key, value in extra_headers.items():
-            response[key] = value
-
+    response = StreamingHttpResponse(sse_stream, content_type="text/event-stream")
+    set_stream_headers(response, protocol_handler, extra_headers)
     logger.debug("Stream response configured and ready")
     return response

@@ -19,6 +19,7 @@ from django_ai_sdk.storage.base import (
     StorageType,
 )
 from django_ai_sdk.storage.schemas import ThreadInfo
+from django_ai_sdk.utils import get_user_id
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -43,7 +44,7 @@ class DbStorageAdapter(BaseStorageAdapter):
         thread_id: str | None = None,
     ) -> str:
         thread_id = thread_id or str(uuid.uuid4())
-        user_id = str(user.pk) if user and user.is_authenticated else None
+        user_id = get_user_id(user)
 
         thread = await Thread.objects.acreate(
             id=thread_id, title=title, metadata=metadata or {}, user_id=user_id
@@ -82,7 +83,7 @@ class DbStorageAdapter(BaseStorageAdapter):
         offset: int = 0,
     ) -> list[ThreadInfo]:
         queryset = Thread.objects.all()
-        user_id = str(user.pk) if user and user.is_authenticated else None
+        user_id = get_user_id(user)
         if user_id:
             queryset = queryset.filter(user_id=user_id)
 

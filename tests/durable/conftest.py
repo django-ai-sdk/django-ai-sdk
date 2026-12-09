@@ -31,7 +31,11 @@ def dbos(tmp_path, settings):
             else {"DATABASE_URL": f"sqlite:///{tmp_path}/dbos.sqlite3"}
         ),
         "USE_LISTEN_NOTIFY": False,
-        "QUEUES": {"workflows": {"polling_interval_sec": 0.1}, "default": {"polling_interval_sec": 0.1}},
+        "QUEUES": {
+            "workflows": {"polling_interval_sec": 0.1},
+            "default": {"polling_interval_sec": 0.1},
+            "chat": {"polling_interval_sec": 0.1},
+        },
     }
     settings.AI_SDK_WORKFLOWS = {"STEPS": STEPS}
     runtime.launch()

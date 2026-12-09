@@ -5,6 +5,7 @@ import dataclasses
 from abc import ABC
 from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
+from django.http import HttpResponse
 from pydantic import BaseModel
 
 from django_ai_sdk.adapters.citations import (
@@ -24,6 +25,7 @@ from django_ai_sdk.common import (
 from django_ai_sdk.conversation.utils import (
     get_title_sanity_limit,
 )
+from django_ai_sdk.durable import streams
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
 from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.registry import get_integrations
@@ -800,6 +802,11 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 user, Operation.CHAT, thread, get_agent_permissions(self), agent=self
             )
 
+        if thread and streams.should_queue_turn(thread_id):
+            from django_ai_sdk.durable.chat import queue_permitted_turn
+
+            return await queue_permitted_turn(self, protocol_messages, thread.id, user)
+
         messages = self.protocol_handler.to_chat_messages(protocol_messages)
         logger.debug(
             f"Protocol handler converted {len(protocol_messages) if protocol_messages else 0} "
@@ -813,6 +820,49 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.agents.chat import chat_turn
 
         return await chat_turn(self, messages, thread, thread_id, storage_adapter, user)
+
+    async def resume_view(
+        self,
+        thread_id: str,
+        offset: int = 0,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> Any:
+        """Follow the thread's running turn from `offset`; 204 when none is running."""
+        thread = await self.get_chat_thread(thread_id, user)
+        if stream_id := self.get_active_stream_id(thread):
+            from django_ai_sdk.durable.chat import resume_turn
+
+            return await resume_turn(self, stream_id, offset)
+        return HttpResponse(status=204)
+
+    async def stop_turn(
+        self, thread_id: str, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> bool:
+        """Cancel the thread's running turn on the worker; False when none is running."""
+        thread = await self.get_chat_thread(thread_id, user)
+        if stream_id := self.get_active_stream_id(thread):
+            await streams.request_stop(stream_id)
+            return True
+        return False
+
+    async def get_chat_thread(
+        self, thread_id: str, user: AbstractBaseUser | AnonymousUser | None
+    ) -> ThreadInfo:
+        """Raises PermissionDenied without CHAT on the thread, NotFound without the thread."""
+        await check_permissions(user, Operation.CHAT, get_agent_permissions(self), agent=self)
+        thread = await ThreadService.get_thread(thread_id, user=user)
+        if thread is None:
+            raise NotFound(f"Thread not found: {thread_id}")
+        await check_object_permissions(
+            user, Operation.CHAT, thread, get_agent_permissions(self), agent=self
+        )
+        return thread
+
+    @staticmethod
+    def get_active_stream_id(thread: ThreadInfo) -> str | None:
+        if not streams.is_enabled():
+            return None
+        return thread.metadata.get(streams.ACTIVE_STREAM_KEY) or None
 
     async def _resolve_attachments(
         self,
