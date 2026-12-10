@@ -899,6 +899,7 @@ all = [
     { name = "anthropic-haystack" },
     { name = "authlib" },
     { name = "chroma-haystack" },
+    { name = "cryptography" },
     { name = "dbos" },
     { name = "fastembed-haystack" },
     { name = "firecrawl-anydoc" },
@@ -918,6 +919,7 @@ all = [
     { name = "pillow" },
     { name = "python-docx" },
     { name = "python-pptx" },
+    { name = "pyyaml" },
     { name = "qdrant-haystack" },
     { name = "tokenizers" },
     { name = "transformers-haystack" },
@@ -975,6 +977,10 @@ ninja = [
 ollama = [
     { name = "ollama-haystack" },
 ]
+openapi = [
+    { name = "cryptography" },
+    { name = "pyyaml" },
+]
 openrouter = [
     { name = "openrouter-haystack" },
 ]
@@ -1031,11 +1037,12 @@ requires-dist = [
     { name = "authlib", marker = "extra == 'mcp'", specifier = ">=1.9.10" },
     { name = "cashews", specifier = ">=7.6.0,<9" },
     { name = "chroma-haystack", marker = "extra == 'chroma'", specifier = ">=5.1.1" },
+    { name = "cryptography", marker = "extra == 'openapi'", specifier = ">=44.0.0" },
     { name = "dbos", marker = "extra == 'dbos'", specifier = ">=3.5.0,<4" },
     { name = "django", specifier = ">=5.2.6,<6.2" },
     { name = "django-ai-sdk", extras = ["anthropic", "huggingface", "mistral", "ollama", "openrouter"], marker = "extra == 'providers'" },
     { name = "django-ai-sdk", extras = ["chroma", "qdrant"], marker = "extra == 'rag'" },
-    { name = "django-ai-sdk", extras = ["dbos", "files", "haystack", "local", "mcp", "providers", "rag", "transformers"], marker = "extra == 'all'" },
+    { name = "django-ai-sdk", extras = ["dbos", "files", "haystack", "local", "mcp", "openapi", "providers", "rag", "transformers"], marker = "extra == 'all'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'chroma'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'qdrant'" },
     { name = "django-ai-sdk", extras = ["haystack"], marker = "extra == 'embeddings'" },
@@ -1066,13 +1073,14 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "python-docx", marker = "extra == 'files'", specifier = ">=1.2.0" },
     { name = "python-pptx", marker = "extra == 'files'", specifier = ">=1.0.2" },
+    { name = "pyyaml", marker = "extra == 'openapi'", specifier = ">=6.0.2" },
     { name = "qdrant-haystack", marker = "extra == 'qdrant'", specifier = ">=13.2.0" },
     { name = "tenacity", specifier = ">=9.2.1" },
     { name = "tokenizers", marker = "extra == 'local'", specifier = ">=0.23.3" },
     { name = "transformers-haystack", marker = "extra == 'transformers'", specifier = ">=2.0.1" },
     { name = "typesafe-sdk", marker = "extra == 'typesafe'", specifier = ">=0.5.7" },
 ]
-provides-extras = ["all", "providers", "rag", "haystack", "mcp", "ninja", "drf", "files", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos"]
+provides-extras = ["all", "providers", "rag", "haystack", "mcp", "openapi", "ninja", "drf", "files", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos"]
 
 [package.metadata.requires-dev]
 dev = [

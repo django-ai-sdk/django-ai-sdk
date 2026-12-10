@@ -288,10 +288,18 @@ class DetailOut(Schema):
     detail: str
 
 
-class ConnectOut(Schema):
-    """Where the client should go to complete a connection (e.g. an OAuth redirect)."""
+class ConnectIn(Schema):
+    """The person's own key, for an integration with connect_kind="api_key"."""
 
-    redirect_url: str
+    key: str | None = None
+
+
+class ConnectOut(Schema):
+    """Where the client should go to complete a connection (an OAuth redirect),
+    or connected=True when a key was stored."""
+
+    redirect_url: str | None = None
+    connected: bool = False
 
 
 class StatusOut(Schema):

@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from django.core.cache import cache
+from django.db.models.signals import post_delete, post_save
 
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from django.db.models import Model
 
     from django_ai_sdk.integrations.base import Integration
 
@@ -63,43 +66,67 @@ def _warn_orphaned_config() -> None:
         )
 
 
+# Models whose enabled rows are integrations, with fields the registry doesn't
+# need. Each row has a unique `name`, `enabled`, `updated_at` and `to_integration()`.
+_db_sources: list[tuple[type[Model], tuple[str, ...]]] = []
+
+
+def register_db_source(model: type[Model], *, defer: tuple[str, ...] = ()) -> None:
+    """Make model's enabled rows integrations; call from AppConfig.ready()."""
+    if any(source is model for source, _ in _db_sources):
+        return
+    _db_sources.append((model, defer))
+    post_save.connect(
+        _invalidate, sender=model, dispatch_uid=f"ai_sdk_db_source_save_{model._meta.label}"
+    )
+    post_delete.connect(
+        _invalidate, sender=model, dispatch_uid=f"ai_sdk_db_source_delete_{model._meta.label}"
+    )
+
+
+def _invalidate(**kwargs: object) -> None:
+    invalidate_db_rows_cache()
+
+
+async def _db_rows() -> list[Any]:
+    rows: list[Any] = []
+    for model, defer in _db_sources:
+        try:
+            rows.extend([row async for row in model.objects.filter(enabled=True).defer(*defer)])
+        except Exception:
+            logger.exception(
+                "Failed to load DB-declared %s rows; skipping for this call", model.__name__
+            )
+    return rows
+
+
 async def _db_integrations() -> dict[str, Integration]:
-    from django.apps import apps as django_apps
-
-    if not django_apps.is_installed("django_ai_sdk.integrations.mcp"):
-        return {}
-
-    from django_ai_sdk.integrations.mcp.models import MCPServerConfig
-
     ttl = resolve_setting("AI_SDK_MCP_SERVER_LIST_CACHE_TTL", 30)
     rows = await cache.aget(_ROWS_CACHE_KEY)
     if rows is None:
-        try:
-            rows = [row async for row in MCPServerConfig.objects.filter(enabled=True)]
-        except Exception:
-            logger.exception("Failed to load DB-declared MCP servers; skipping for this call")
-            return {}
+        rows = await _db_rows()
         await cache.aset(_ROWS_CACHE_KEY, rows, timeout=ttl)
 
     result: dict[str, Integration] = {}
     for row in rows:
-        if row.name in _registry:
-            if row.enabled and row.name not in _warned_shadowed:
-                _warned_shadowed.add(row.name)
+        key = f"{type(row).__name__}:{row.name}"
+        if row.name in _registry or row.name in result:
+            if key not in _warned_shadowed:
+                _warned_shadowed.add(key)
                 logger.warning(
-                    "MCPServerConfig %r is enabled, but an installed app already "
-                    "registers an integration under that name -- the installed app "
-                    "always wins, so this row is never used. Rename the row (or "
-                    "resolve the collision on the code side) if that's not intended.",
+                    "%s %r is enabled, but %s already registers an integration under that "
+                    "name, so this row is never used. Rename one of them.",
+                    type(row).__name__,
                     row.name,
+                    "an installed app" if row.name in _registry else "an earlier database row",
                 )
             continue
-        cached = _db_cache.get(row.name)
+        cached = _db_cache.get(key)
         if cached is not None and cached[0] == row.updated_at:
             result[row.name] = cached[1]
             continue
         integration = row.to_integration()
-        _db_cache[row.name] = (row.updated_at, integration)
+        _db_cache[key] = (row.updated_at, integration)
         result[row.name] = integration
     return result
 

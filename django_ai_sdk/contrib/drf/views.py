@@ -4,7 +4,6 @@ import contextlib
 from typing import TYPE_CHECKING, Any, cast
 
 from asgiref.sync import async_to_sync
-from django.urls import reverse
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -871,15 +870,23 @@ class IntegrationViewSet(ApiViewSet):
 
     @action(detail=True, methods=["post"])
     def connect(self, request: Request, name: str) -> Response:
-        redirect_uri = request.build_absolute_uri(
-            reverse("integrations_mcp:oauth-callback", kwargs={"server_name": name})
-        )
+        """OAuth returns the URL to navigate to; an api_key integration stores
+        the `key` in the body and returns connected=True."""
         result = integration_services.connect_integration(
-            name, request.user, request=request._request, redirect_uri=redirect_uri
+            name,
+            request.user,
+            request=request._request,
+            redirect_uri=integration_services.get_oauth_callback_url(request._request, name),
+            credential=request.data.get("key"),
         )
         if result is None:
             raise NotFound("Unknown integration")
-        return Response({"redirect_url": result["redirect_url"]})
+        return Response(
+            {
+                "redirect_url": result.get("redirect_url"),
+                "connected": bool(result.get("connected")),
+            }
+        )
 
     @action(detail=True, methods=["post"])
     def disconnect(self, request: Request, name: str) -> Response:

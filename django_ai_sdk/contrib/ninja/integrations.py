@@ -4,18 +4,18 @@ from collections.abc import Collection
 from typing import Any
 
 from django.http import HttpRequest
-from django.urls import reverse
 from ninja import Router
 
 from django_ai_sdk.contrib.ninja.routing import ApiRouter
 from django_ai_sdk.contrib.ninja.schemas import (
+    ConnectIn,
     ConnectOut,
     DetailOut,
     StatusOut,
 )
 from django_ai_sdk.errors import NotFound
 from django_ai_sdk.integrations.schemas import IntegrationOut
-from django_ai_sdk.integrations.services import IntegrationService
+from django_ai_sdk.integrations.services import IntegrationService, get_oauth_callback_url
 
 routes = ApiRouter()
 
@@ -27,17 +27,23 @@ async def list_integrations(request: HttpRequest) -> Any:
 
 
 @routes.post("/{name}/connect", response=ConnectOut)
-async def connect_integration(request: HttpRequest, name: str) -> Any:
-    """Begin connecting (OAuth); returns the URL the client should navigate to."""
-    redirect_uri = request.build_absolute_uri(
-        reverse("integrations_mcp:oauth-callback", kwargs={"server_name": name})
-    )
+async def connect_integration(
+    request: HttpRequest, name: str, data: ConnectIn | None = None
+) -> Any:
+    """Connect: OAuth returns the URL to navigate to; an api_key integration
+    stores the key in the body and returns connected=True."""
     result = await IntegrationService.connect(
-        name, request.user, request=request, redirect_uri=redirect_uri
+        name,
+        request.user,
+        request=request,
+        redirect_uri=get_oauth_callback_url(request, name),
+        credential=data.key if data else None,
     )
     if result is None:
         raise NotFound("Unknown integration")
-    return ConnectOut(redirect_url=result["redirect_url"])
+    return ConnectOut(
+        redirect_url=result.get("redirect_url"), connected=bool(result.get("connected"))
+    )
 
 
 @routes.post("/{name}/disconnect", response=DetailOut)

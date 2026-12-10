@@ -56,13 +56,16 @@ Changelog = "https://github.com/django-ai-sdk/django-ai-sdk/releases"
 
 [project.optional-dependencies]
 # Leaves out typesafe: it is a paid hosted service, so a host opts in on purpose.
-all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos]"]
+all = ["django-ai-sdk[haystack,rag,mcp,openapi,files,providers,transformers,local,dbos]"]
 providers = ["django-ai-sdk[anthropic,huggingface,mistral,ollama,openrouter]"]
 rag = ["django-ai-sdk[chroma,qdrant]"]
 # Kept so the documented `django-ai-sdk[haystack]` keeps working; it is a core
 # dependency now.
 haystack = ["haystack-ai>=3.5.0"]
 mcp = ["mcp-haystack>=2.1.2", "mcp>=2.3.0,<3", "authlib>=1.9.10"]
+# REST APIs as integrations by their OpenAPI spec (django_ai_sdk.integrations.openapi):
+# keys are stored encrypted, specs may be YAML.
+openapi = ["cryptography>=44.0.0", "pyyaml>=6.0.2"]
 # Ready-made HTTP layers (django_ai_sdk.contrib.*); bring the framework you use.
 ninja = ["django-ninja>=1.8.0"]
 drf = ["djangorestframework>=3.18.3"]

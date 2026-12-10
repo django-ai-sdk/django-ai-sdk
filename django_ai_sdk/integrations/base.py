@@ -49,7 +49,8 @@ class Integration(ABC):
     supports_connect: bool = False
     supports_test: bool = True
 
-    #: "oauth" or None.
+    #: "oauth" (connect() returns a redirect_url), "api_key" (connect() takes the
+    #: person's own key as `credential`), or None.
     connect_kind: str | None = None
 
     #: Why this integration can't run yet, or None.
@@ -109,8 +110,13 @@ class Integration(ABC):
         *,
         request: Any = None,
         redirect_uri: str = "",
+        credential: str | None = None,
     ) -> dict[str, Any]:
-        """Raises IntegrationNotConnectable unless supports_connect."""
+        """Raises IntegrationNotConnectable unless supports_connect.
+
+        `credential` is the key a person pasted, for connect_kind="api_key"; an
+        OAuth integration returns {"redirect_url": ...} instead.
+        """
         raise IntegrationNotConnectable(f"{self.name!r} does not support connect()")
 
     async def disconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> bool:

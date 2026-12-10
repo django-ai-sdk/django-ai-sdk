@@ -159,6 +159,39 @@ python manage.py refresh_integrations --integration linear
 
 For every registered integration it calls `refresh()` (a no-op without credentials; an OAuth token refresh for the rest), then warms the cached tool list through `get_status()`, so the first message after a deploy doesn't pay for a live MCP connect. Schedule it with cron or celery beat. The command reports a single failed integration without stopping the others. The command exits non-zero if any refresh fails.
 
+## REST APIs by their OpenAPI spec
+
+An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` (with the `openapi` extra: `pip install "django-ai-sdk[openapi]"`) and create `OpenAPIIntegrationConfig` rows, from the admin or your own staff screens. Enabled rows join the registry like database MCP servers, without a restart.
+
+```python
+from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+
+wiki = OpenAPIIntegrationConfig(
+    name="wiki",
+    label="Team wiki",
+    hint="Processes and how-tos of the team.",
+    spec=open("wiki-openapi.json").read(),  # JSON or YAML
+    operations=["searchPages", "getPage"],   # empty: every operation
+    headers={"X-Api-Version": "2"},          # sent with every call
+)
+wiki.set_shared_key("…")                     # stored encrypted
+wiki.save()
+```
+
+The key goes along with every call as a header (`key_name`, default `Authorization`, after `key_prefix`, default `Bearer `) or as a query parameter (`key_location="query"`). `key_mode` decides whose key:
+
+| `key_mode` | Key | Connect |
+| --- | --- | --- |
+| `none` | No key | Not needed |
+| `shared` | One key for everyone, set by staff | Not needed |
+| `per_user` | Each person's own key | `connect_kind = "api_key"`: the client asks for the key and posts it as `{"key": "…"}` to `/integrations/{name}/connect`; `disconnect` removes it |
+
+The spec is read once, when the row is saved: its operations are stored on the row as `tools`, and the address calls go to as `server` (`base_url`, or the spec's first server when it is empty). The admin shows both, so staff see what the model gets. A spec that can't work (it doesn't parse, has none of the chosen operations, or has no public https address) is refused there, as a form error in the admin and a `UserError` from `save()`. Nothing is fetched at run time; paste a new spec and save to change the tools. An API that changes under a saved spec answers with errors the model can read, so paste the new spec when the vendor moves on.
+
+Without the key it needs, an integration reports `disconnected` and contributes no tools, the same as an OAuth server nobody connected yet.
+
+The API's address must be public https; local and internal hosts are refused, so a key can't be sent into your own network.
+
 ---
 
 ## Resilience

@@ -163,8 +163,12 @@ class DynamicMCPIntegration(Integration):
         *,
         request: HttpRequest | None = None,
         redirect_uri: str = "",
+        credential: str | None = None,
     ) -> dict[str, Any]:
-        """Begin the OAuth 2.1 + PKCE flow; returns {"redirect_url": ...}."""
+        """Begin the OAuth 2.1 + PKCE flow; returns {"redirect_url": ...}.
+
+        `credential` is for connect_kind="api_key" integrations; OAuth takes none.
+        """
         if not isinstance(self.config, OAuthMCPIntegrationConfig):
             raise IntegrationNotConnectable(f"{self.name!r} is not an OAuth integration")
         if self.detail:
