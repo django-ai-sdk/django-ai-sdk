@@ -57,12 +57,20 @@ _build_chain: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
 )
 
 
-def subagent_tool_name(subagent_cls: type[Agent]) -> str:
-    base = getattr(subagent_cls, "name", "") or ""
+def subagent_key(agent: type[Agent] | Agent) -> str:
+    """A class by its path, an instance by its agent_id (a RuntimeAgent: its row)."""
+    if isinstance(agent, type):
+        return f"{agent.__module__}.{agent.__qualname__}"
+    return agent.agent_id
+
+
+def subagent_tool_name(agent: type[Agent] | Agent) -> str:
+    base = getattr(agent, "name", "") or ""
     slug = slugify(base).replace("-", "_")
     if slug:
         return slug
-    return re.sub(r"(?<!^)(?=[A-Z])", "_", subagent_cls.__name__).lower()
+    cls = agent if isinstance(agent, type) else type(agent)
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", cls.__name__).lower()
 
 
 FINAL_PROMPT = prompt("""\
@@ -379,26 +387,26 @@ class SubagentStreamFilter:
 
 
 async def build_subagent(
-    subagent_cls: type[Agent],
+    entry: type[Agent] | Agent,
     thread_id: str = "",
     user: AbstractBaseUser | AnonymousUser | None = None,
 ) -> tuple[HaystackAgent, Agent] | None:
-    """Build a bare Haystack Agent from an SDK Agent subclass, and return both.
+    """Build a bare Haystack Agent from an SDK Agent class or instance, and return both.
 
     None for a cyclic graph.
     """
-    path = f"{subagent_cls.__module__}.{subagent_cls.__qualname__}"
+    path = subagent_key(entry)
     chain = _build_chain.get()
     if path in chain:
         logger.error(
             f"Cyclic subagent delegation detected: {' -> '.join(chain)} -> {path}. "
-            f"Skipping {subagent_cls.__name__!r}."
+            f"Skipping {subagent_tool_name(entry)!r}."
         )
         return None
 
     token = _build_chain.set((*chain, path))
     try:
-        subagent = subagent_cls()
+        subagent = entry() if isinstance(entry, type) else entry
         tools = await subagent.get_tools(thread_id=thread_id, user=user)
         llm = subagent.get_llm()
         agent = ToolAgent.build_agent(
