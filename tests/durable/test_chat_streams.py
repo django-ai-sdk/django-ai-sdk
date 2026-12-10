@@ -11,7 +11,7 @@ from django.http import StreamingHttpResponse
 from django_ai_sdk import Agent
 from django_ai_sdk.agents.services import AgentService
 from django_ai_sdk.checks import can_lock_files
-from django_ai_sdk.durable import streams
+from django_ai_sdk.durable import runtime, streams
 from django_ai_sdk.permissions import AllowAll
 from django_ai_sdk.protocols.utils import format_sse
 from django_ai_sdk.views.schemas import Message
@@ -19,6 +19,12 @@ from django_ai_sdk.views.schemas import Message
 
 # Without flock (Windows) a reader never sees another store's appends: it waits forever.
 needs_flock = pytest.mark.skipif(not can_lock_files(), reason="durable streams need flock")
+
+
+def is_postgres() -> bool:
+    from django.db import connection
+
+    return connection.vendor == "postgresql"
 
 
 class StreamAgent(Agent):
@@ -60,6 +66,7 @@ def durable_chat(dbos, settings, tmp_path, monkeypatch):
         return agent
 
     monkeypatch.setattr(AgentService, "get_agent", get_agent)
+    monkeypatch.setattr(runtime, "is_worker_missing", lambda: False)
     return agent
 
 
@@ -253,6 +260,119 @@ class TestDurableChat:
         assert turn.calls == 0
         assert deltas(found) == "half"
         assert any('"type":"error"' in data.replace(" ", "") for _, data in found)
+
+    async def test_a_turn_that_ended_without_closing_its_stream_ends_with_an_error(
+        self, durable_chat, user, monkeypatch
+    ):
+        from django_ai_sdk.durable import chat
+
+        checked = []
+
+        async def ended(stream_id):
+            checked.append(stream_id)
+            return False
+
+        monkeypatch.setattr(chat, "is_turn_alive", ended)
+        monkeypatch.setattr(streams, "TURN_CHECK_SECONDS", 0.05)
+        thread_id = await a_thread(user)
+        stream_id = await half_written_stream("half")
+        await chat.set_active_stream(thread_id, stream_id)
+
+        found = events(await read_all(await durable_chat.resume_view(thread_id, 0, user=user)))
+
+        assert deltas(found) == "half"
+        assert any('"type":"error"' in data.replace(" ", "") for _, data in found)
+        assert checked
+        assert await active_stream(thread_id) is None
+
+    async def test_a_turn_that_closes_its_stream_as_it_ends_finishes_normally(
+        self, durable_chat, monkeypatch
+    ):
+        from django_ai_sdk.durable import chat
+        from durastream import AsyncStore
+
+        store = AsyncStore(str(streams.get_root()))
+        stream_id = streams.generate_stream_id()
+        stream = await store.create(stream_id, streams.CONTENT_TYPE)
+        await stream.append(format_sse({"type": "text-delta", "id": "t", "delta": "done"}))
+
+        async def ended_and_closed(stream_id):
+            await stream.close()
+            return False
+
+        monkeypatch.setattr(chat, "is_turn_alive", ended_and_closed)
+        monkeypatch.setattr(streams, "TURN_CHECK_SECONDS", 0.05)
+
+        found = events(await read_all(await resume(durable_chat, stream_id)))
+        await store.close()
+
+        assert deltas(found) == "done"
+        assert not any('"type":"error"' in data.replace(" ", "") for _, data in found)
+
+    async def test_a_busy_stream_does_not_check_the_turn(self, durable_chat, monkeypatch):
+        from django_ai_sdk.durable import chat
+
+        checked = []
+
+        async def alive(stream_id):
+            checked.append(stream_id)
+            return True
+
+        monkeypatch.setattr(chat, "is_turn_alive", alive)
+        stream_id = await half_written_stream("busy")
+        async with streams.open_store() as store:
+            stream = await streams.open_stream(store, stream_id)
+            chunks = chat.follow_turn(durable_chat, stream, 0, None)
+            first = await anext(chunks)
+            await chunks.aclose()
+
+        assert deltas(events(first)) == "busy"
+        assert checked == []
+
+    async def test_without_a_worker_the_turn_fails_at_once_and_is_not_queued(
+        self, durable_chat, user, monkeypatch
+    ):
+        from django_ai_sdk.durable import runtime
+
+        enqueued = []
+
+        async def enqueue(*args, **kwargs):
+            enqueued.append(kwargs["workflow_id"])
+
+        monkeypatch.setattr(runtime, "enqueue", enqueue)
+        monkeypatch.setattr(runtime, "is_worker_missing", lambda: True)
+        thread_id = await a_thread(user)
+
+        found = events(await read_all(await durable_chat.as_view(ask(), thread_id=thread_id, user=user)))
+
+        assert enqueued == []
+        assert await active_stream(thread_id) is None
+        assert any('"type":"error"' in data.replace(" ", "") for _, data in found)
+
+
+@pytest.mark.django_db(transaction=True)
+class TestWorkerPresence:
+    @pytest.mark.skipif("is_postgres()", reason="off Postgres only")
+    def test_off_postgres_the_worker_is_never_called_missing(self):
+        assert runtime.is_worker_missing() is False
+
+    @pytest.mark.skipif("not is_postgres()", reason="Postgres only")
+    def test_without_a_worker_holding_the_lock_the_worker_is_missing(self):
+        assert runtime.is_worker_missing() is True
+
+    @pytest.mark.skipif("not is_postgres()", reason="Postgres only")
+    def test_a_worker_holding_the_lock_is_seen(self):
+        from django.db import DEFAULT_DB_ALIAS, connections
+
+        worker_connection = connections.create_connection(DEFAULT_DB_ALIAS)
+        try:
+            with worker_connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT pg_advisory_lock(hashtext(%s))", [runtime.get_worker_lock_key()]
+                )
+            assert runtime.is_worker_missing() is False
+        finally:
+            worker_connection.close()
 
 
 async def resume(agent, stream_id):

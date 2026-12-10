@@ -891,7 +891,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         if stream_id := self.get_active_stream_id(thread):
             from django_ai_sdk.durable.chat import resume_turn
 
-            return await resume_turn(self, stream_id, offset)
+            return await resume_turn(self, stream_id, offset, thread_id)
         return HttpResponse(status=204)
 
     async def stop_turn(

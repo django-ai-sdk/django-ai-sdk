@@ -427,7 +427,9 @@ AI_SDK_DURABLE_STREAMS_PATH = BASE_DIR / "var" / "streams"  # shared by web and 
 
 Run `python manage.py ai_sdk_worker` next to the web server. Only chats on a thread go through the worker; a chat without a thread streams in the request as before.
 
-Turns wait in the `chat` queue, which runs 64 at a time per worker by default. A turn no worker starts within two minutes, because every slot is busy or no worker runs, is withdrawn: it leaves the queue, the thread's `active_stream_id` is cleared and the client gets an error. Resending the question then never gets two answers. The system checks cannot see whether a worker runs, only whether the apps are installed.
+Turns wait in the `chat` queue, which runs 64 at a time per worker by default. A turn no worker starts within two minutes, because every slot is busy or no worker runs, is withdrawn: it leaves the queue, the thread's `active_stream_id` is cleared and the client gets an error. Resending the question then never gets two answers.
+
+The system checks cannot see whether a worker runs, only whether the apps are installed. On PostgreSQL the chat request checks before it queues the turn: a running worker holds an advisory lock while it runs, so without one the turn fails at once with an error, and logs it, instead of after two minutes. Nothing is queued then. Other databases have no such lock and keep the two-minute wait.
 
 :::caution
 Durable chat streams need Linux or macOS. On Windows a request following a turn never sees the worker's events. With the setting on, the check `ai_sdk.E023` fails on Windows.
@@ -449,6 +451,6 @@ A client that comes back:
 3. On `204`, reloads the thread: the turn ended while it was away.
 
 :::note
-A turn cut off by a stopped worker is not run again: the restarted worker ends its stream with an error, so the model is never asked twice. Closed logs are deleted a minute after the turn ends.
+A turn cut off by a stopped worker is not run again: the restarted worker ends its stream with an error, so the model is never asked twice. A request following a turn that ended in DBOS (failed, cancelled or unknown) while its log stays open ends with that error too, and clears `active_stream_id`: it checks the turn about once a second, and only while no new event arrives. A turn DBOS still lists as running, because no worker recovers it, is not detected. Closed logs are deleted a minute after the turn ends.
 :::
 

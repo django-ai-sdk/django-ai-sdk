@@ -92,11 +92,11 @@ class Command(BaseCommand):
 
     def take_worker_lock(self, stop: threading.Event) -> bool:
         """DBOS recovers every unfinished run at launch, so two workers would both run them."""
-        from django_ai_sdk.durable.conf import setting
+        from django_ai_sdk.durable.runtime import get_worker_lock_key
 
         if connections[DEFAULT_DB_ALIAS].vendor != "postgresql":
             return True
-        key = f"ai_sdk_worker:{setting('APP_NAME')}"
+        key = get_worker_lock_key()
         lock = connections.create_connection(DEFAULT_DB_ALIAS)
         waiting = False
         while not stop.is_set():
