@@ -69,6 +69,19 @@ A user message that starts with `/name` of one of the agent's skills loads that 
 
 `GET /agents/{agent_id}/skills/` (django-ninja agents router and DRF `AgentViewSet`) lists every skill the agent has for the caller, name and description, for a `/name` menu: `{"skills": [{"name": ..., "description": ...}]}`. It needs `VIEW_AGENT`, like `/agents/{agent_id}/tools/`, and is a 404 without the skills app.
 
+## Runtime agents
+
+A runtime agent (configured in the database) picks skills by key from `AI_SDK_SKILLS`, the way it picks tools from `AI_SDK_RUNTIME_AGENT_TOOLS`:
+
+```python
+AI_SDK_SKILLS = {
+    "writing": "myapp.skills.writing",            # a SkillPack
+    "release-notes": "myapp.skills.release_notes",  # a Skill
+}
+```
+
+The `skills` key of the runtime agent endpoints holds the keys it picks, stored by the skills app. They come after any skills its class declares. Creating or updating an agent with a key that is not in `AI_SDK_SKILLS` is a 400 that names the unknown keys; a key later removed from `AI_SDK_SKILLS` is skipped. Without the app, picking a skill is refused, and setting `AI_SDK_SKILLS` fails the `ai_sdk.E030` check. `GET /agents/runtimes/skills/` (ninja) and `GET runtime-agents/skills/` (DRF) list the catalog for a form, as the tool endpoints do.
+
 ## Per user or per thread
 
 `get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. Override it to choose skills per user:

@@ -53,14 +53,20 @@ def check_skills_installed(app_configs: Any = None, **kwargs: Any) -> list[Any]:
         return []
     from django_ai_sdk.agents.registry import registered_agent_classes
 
+    skill_owners = [
+        f"Agent {cls.__qualname__}"
+        for cls in registered_agent_classes()
+        if getattr(cls, "skills", None)
+    ]
+    if skills_conf.get_skill_registry():
+        skill_owners.append("AI_SDK_SKILLS")
     return [
         Error(
-            f"Agent {cls.__qualname__} has skills, but {SKILLS_APP} is not installed.",
+            f"{owner} has skills, but {SKILLS_APP} is not installed.",
             hint=f"Add {SKILLS_APP!r} to INSTALLED_APPS.",
             id=f"{PREFIX}.E030",
         )
-        for cls in registered_agent_classes()
-        if getattr(cls, "skills", None)
+        for owner in skill_owners
     ]
 
 

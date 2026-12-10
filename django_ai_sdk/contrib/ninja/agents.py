@@ -34,6 +34,7 @@ from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied
 from django_ai_sdk.skills import AgentSkillStore
 from django_ai_sdk.skills import conf as skills_conf
+from django_ai_sdk.skills.services import aget_skill_keys, aget_skill_keys_by_agent
 from django_ai_sdk.views.permissions import aagent_permissions
 from django_ai_sdk.views.schemas import (
     AddAgentGroupIn,
@@ -92,8 +93,22 @@ def list_runtime_agent_tools(request: HttpRequest) -> Any:
     return [RuntimeAgentToolItem(key=key, path=path) for key, path in get_tool_registry().items()]
 
 
-async def _runtime_out(request: HttpRequest, config: Any) -> AgentSettingsOut:
+@routes.get("/agents/runtimes/skills/", response=list[RuntimeAgentToolItem])
+def list_runtime_agent_skills(request: HttpRequest) -> Any:
+    """The AI_SDK_SKILLS entries a runtime agent can pick."""
+    if not skills_conf.is_installed():
+        raise NotFound("Skills are not installed")
+    return [
+        RuntimeAgentToolItem(key=key, path=path)
+        for key, path in skills_conf.get_skill_registry().items()
+    ]
+
+
+async def _runtime_out(
+    request: HttpRequest, config: Any, skill_keys: list[str]
+) -> AgentSettingsOut:
     out = AgentSettingsOut.model_validate(config)
+    out.skills = skill_keys
     out.permissions = await AgentService.get_object_permissions(request.user, config)
     return out
 
@@ -101,7 +116,10 @@ async def _runtime_out(request: HttpRequest, config: Any) -> AgentSettingsOut:
 @routes.get("/agents/runtimes/", response=list[AgentSettingsOut])
 async def list_runtime_agents(request: HttpRequest) -> Any:
     configs = await AgentService.list_runtime_agents(user=request.user)
-    return [await _runtime_out(request, config) for config in configs]
+    skill_keys = await aget_skill_keys_by_agent(config.id for config in configs)
+    return [
+        await _runtime_out(request, config, skill_keys.get(config.id, [])) for config in configs
+    ]
 
 
 @routes.post("/agents/runtimes/", response=AgentSettingsOut)
@@ -120,13 +138,13 @@ async def create_runtime_agent(request: HttpRequest, payload: AgentSettingsCreat
             await AgentService.add_agent_group(
                 str(config.id), group.group_id, group.can_manage, user=request.user
             )
-    return await _runtime_out(request, config)
+    return await _runtime_out(request, config, await aget_skill_keys(config))
 
 
 @routes.get("/agents/runtimes/{runtime_id}/", response=AgentSettingsOut)
 async def get_runtime_agent(request: HttpRequest, runtime_id: UUID) -> Any:
     config = await AgentService.get_runtime_agent(str(runtime_id), user=request.user)
-    return await _runtime_out(request, config)
+    return await _runtime_out(request, config, await aget_skill_keys(config))
 
 
 @routes.patch("/agents/runtimes/{runtime_id}/", response=AgentSettingsOut)
@@ -135,7 +153,7 @@ async def update_runtime_agent(
 ) -> Any:
     data = cast("AgentUpdateData", payload.model_dump(exclude_unset=True))
     config = await AgentService.update_runtime_agent(str(runtime_id), data, user=request.user)
-    return await _runtime_out(request, config)
+    return await _runtime_out(request, config, await aget_skill_keys(config))
 
 
 @routes.delete("/agents/runtimes/{runtime_id}/", response=Success)

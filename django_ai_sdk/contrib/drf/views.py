@@ -4,6 +4,7 @@ import contextlib
 from typing import TYPE_CHECKING, Any, cast
 
 from asgiref.sync import async_to_sync
+from django.http import Http404
 from django.urls import reverse
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -21,6 +22,7 @@ from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
 from django_ai_sdk.skills import AgentSkillStore
 from django_ai_sdk.skills import conf as skills_conf
+from django_ai_sdk.skills.services import get_skill_keys_by_agent
 from django_ai_sdk.storage import services as thread_services
 from django_ai_sdk.tracing import services as trace_services
 from django_ai_sdk.views import permissions as object_permissions
@@ -33,6 +35,8 @@ from django_ai_sdk.views.schemas import Message
 from django_ai_sdk.workflows import services as workflow_services
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from django.http import FileResponse, HttpResponse
     from rest_framework.request import Request
 
@@ -384,7 +388,8 @@ class RuntimeAgentViewSet(ApiViewSet):
 
     def list(self, request: Request) -> Response:
         configs = agent_services.list_runtime_agents(user=request.user)
-        return Response([self._with_permissions(request, config) for config in configs])
+        skill_keys = get_skill_keys_by_agent(config.id for config in configs)
+        return Response([self._with_permissions(request, config, skill_keys) for config in configs])
 
     def create(self, request: Request) -> Response:
         serializer = self.get_serializer(data=request.data)
@@ -444,6 +449,14 @@ class RuntimeAgentViewSet(ApiViewSet):
     def available_tools(self, request: Request) -> Response:
         return Response([{"key": k, "path": p} for k, p in get_tool_registry().items()])
 
+    @action(detail=False, methods=["get"], url_path="skills")
+    def available_skills(self, request: Request) -> Response:
+        if not skills_conf.is_installed():
+            raise Http404("Skills are not installed")
+        return Response(
+            [{"key": k, "path": p} for k, p in skills_conf.get_skill_registry().items()]
+        )
+
     @action(detail=True, methods=["get"])
     def users(self, request: Request, runtime_id: str) -> Response:
         users = agent_services.list_agent_users(runtime_id, user=request.user)
@@ -500,10 +513,16 @@ class RuntimeAgentViewSet(ApiViewSet):
         agent_services.remove_agent_group(runtime_id, int(group_id), user=request.user)
         return Response(status=NO_CONTENT)
 
-    def _with_permissions(self, request: Request, config: Any) -> dict[str, Any]:
+    def _with_permissions(
+        self,
+        request: Request,
+        config: Any,
+        skill_keys_by_agent: Mapping[Any, Sequence[str]] | None = None,
+    ) -> dict[str, Any]:
         perms = async_to_sync(AgentService.get_object_permissions)(request.user, config)
+        context = {"skill_keys_by_agent": skill_keys_by_agent}
         return {
-            **s.AgentSettingsSerializer(config).data,
+            **s.AgentSettingsSerializer(config, context=context).data,
             "permissions": s.ObjectPermissionsSerializer(perms).data,
         }
 
