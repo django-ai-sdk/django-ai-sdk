@@ -44,9 +44,7 @@ Then run `python manage.py migrate`.
 ```python
 # agents.py
 from django_ai_sdk import Agent
-from django_ai_sdk.adapters.base import Stream
 from django_ai_sdk.generators import openai_responses_chat
-from haystack import Pipeline
 
 
 class HelpDeskAgent(Agent):
@@ -54,25 +52,9 @@ class HelpDeskAgent(Agent):
     model = "gpt-5-mini"
     instructions = "You are a helpful support agent."
     llm = openai_responses_chat
-
-    async def get_pipeline_adapter(self, thread_id=None, user=None):
-        storage_adapter = await self.get_storage_adapter(thread_id)
-        generator = self.get_llm()
-        return Stream(
-            pipeline=Pipeline(),
-            generator=generator,
-            storage_adapter=storage_adapter,
-        )
 ```
 
-For non-streaming tasks (title generation, structured output), use `Run` instead:
-
-```python
-from django_ai_sdk.adapters.base import Run
-
-    async def get_run_adapter(self, thread_id=None, user=None):
-        return Run(generator=self.get_llm())
-```
+The agent streams chat and runs non-streaming tasks (title generation, structured output) out of the box. Override `get_pipeline_adapter()` or `get_run_adapter()` only to change how a turn runs.
 
 ### 3. Return a streaming response
 

@@ -115,13 +115,15 @@ Chat is the one endpoint that is awkward to write in any framework, so the SDK s
 ```python
 from django_ai_sdk.views.chat import ChatView
 
+from myapp.agents import SupportAgent
+
 urlpatterns = [
     path("api/threads/<str:thread_id>/chat/", ChatView.as_view()),  # the thread's agent
-    path("api/chat/", ChatView.as_view(agent="support-bot")),  # no thread: stores nothing
+    path("api/chat/", ChatView.as_view(agent=SupportAgent().agent_id)),  # no thread: stores nothing
 ]
 ```
 
-Without a thread the conversation isn't persisted and the client sends the whole history every turn. That suits a help widget or a one-off question. The agent comes from the view (`agent=`), never from the request body, so a client can't switch agents through that URL. The view checks the `CHAT` permission either way.
+Without a thread the conversation isn't persisted and the client sends the whole history every turn. That suits a help widget or a one-off question. The agent comes from the view (`agent=`, the agent's id: `agent_id` of a code agent, the settings id of a runtime agent, never its name or slug), never from the request body, so a client can't switch agents through that URL. The view checks the `CHAT` permission either way.
 
 Subclass it and override `get_agent()` or `error_response(exc)` to change how the agent is picked or how failures look. For everything else, call the services as shown in the rest of this page. They raise typed errors (`NotFound`, `PermissionDenied`, ...), and `django_ai_sdk.errors.error_response(exc)` turns any exception into the status and body both contrib layers send. See [Error Handling](errors.md) for the codes.
 
