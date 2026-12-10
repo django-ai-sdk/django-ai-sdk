@@ -140,6 +140,37 @@ class TestSpec:
         assert "x-internal" not in body
         assert json.dumps(body).count('"title"') < 10
 
+    def test_only_json_schema_formats_are_kept(self):
+        body = {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "format": "uuid"},
+                "size": {"type": "integer", "format": "int32"},
+                "meta": {"type": "string", "format": "json"},
+                "format": {"type": "string"},
+            },
+        }
+        spec = {
+            "openapi": "3.0.0",
+            "paths": {
+                "/pages": {
+                    "post": {
+                        "operationId": "createPage",
+                        "requestBody": {"content": {"application/json": {"schema": body}}},
+                    }
+                }
+            },
+        }
+
+        [op] = operations(spec)
+
+        assert op.input_schema()["properties"]["body"]["properties"] == {
+            "id": {"type": "string", "format": "uuid"},
+            "size": {"type": "integer"},
+            "meta": {"type": "string"},
+            "format": {"type": "string"},
+        }
+
     def test_allowed_operations(self):
         assert [op.tool_name for op in operations(SPEC, ["createPage"])] == ["create_page"]
         assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
@@ -194,6 +225,7 @@ class TestSave:
             assert message in integration.detail
             assert await integration.get_status() == IntegrationStatus.DISCONNECTED
             assert await integration.get_tools() == []
+
 
 class TestCalls:
     async def test_builds_the_request(self, requests):

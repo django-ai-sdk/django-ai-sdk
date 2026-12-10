@@ -22,6 +22,20 @@ METHODS = ("get", "post", "put", "patch", "delete")
 MAX_REF_DEPTH = 6
 # Longer descriptions only cost tokens on every request.
 MAX_DESCRIPTION = 600
+# JSON Schema's own formats. Others (OpenAPI's "int32", a vendor's "json") make
+# providers that compile tool schemas into a grammar, such as vLLM, refuse the call.
+FORMATS = {
+    "date",
+    "date-time",
+    "duration",
+    "email",
+    "hostname",
+    "ipv4",
+    "ipv6",
+    "time",
+    "uri",
+    "uuid",
+}
 
 
 @dataclass
@@ -208,7 +222,10 @@ def _resolve(spec: dict[str, Any], node: Any, depth: int) -> Any:
         key: _resolve(spec, value, depth)
         for key, value in node.items()
         # Examples and vendor keys only make the schema longer.
-        if key not in ("example", "examples") and not key.startswith("x-")
+        if key not in ("example", "examples")
+        and not key.startswith("x-")
+        # A property may be called "format": only the keyword is a string.
+        and not (key == "format" and isinstance(value, str) and value not in FORMATS)
     }
 
 
