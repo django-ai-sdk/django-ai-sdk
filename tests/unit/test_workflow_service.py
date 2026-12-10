@@ -247,6 +247,70 @@ class TestWorkflowServiceStart:
 
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
+class TestWorkflowServiceListRunnable:
+    async def test_declared_and_active_stored_workflows_are_listed_by_name(self, author):
+        from django_ai_sdk.workflows.registry import register_workflow, reset_registry
+
+        stored = await WorkflowService.create("Stored", make_definition(), user=author)
+        inactive = await WorkflowService.create("Off", make_definition(), user=author)
+        await WorkflowService.update(str(inactive.id), user=author, active=False)
+        register_workflow(WorkflowDefinition(name="declared", steps=make_definition().steps))
+        try:
+            runnable = await WorkflowService.list_runnable(user=author)
+        finally:
+            reset_registry()
+
+        assert sorted(runnable) == sorted(["declared", stored.slug])
+        assert runnable[stored.slug].name == stored.slug
+
+    async def test_a_declared_name_wins_over_a_stored_one_as_in_start(self, author):
+        from django_ai_sdk.workflows.registry import register_workflow, reset_registry
+
+        await WorkflowService.create("Test workflow", make_definition(), user=author)
+        register_workflow(make_definition(step_name="declared"))
+        try:
+            runnable = await WorkflowService.list_runnable(user=author)
+        finally:
+            reset_registry()
+
+        assert runnable["test-workflow"].steps[0].name == "declared"
+
+    async def test_a_stored_workflow_that_no_longer_compiles_is_logged_and_left_out(
+        self, author, caplog
+    ):
+        from django_ai_sdk.workflows.models import Workflow
+
+        record = await WorkflowService.create("WF", make_definition(), user=author)
+        broken = {**record.definition, "steps": [{"name": "x", "type": "gone"}]}
+        await Workflow.objects.filter(pk=record.pk).aupdate(definition=broken)
+
+        assert await WorkflowService.list_runnable(user=author) == {}
+        assert record.slug in caplog.text
+
+    async def test_a_row_the_user_may_not_run_is_left_out(self, author):
+        kept = await WorkflowService.create("Kept", make_definition(), user=author)
+        hidden = await WorkflowService.create("Hidden", make_definition(), user=author)
+        original = WorkflowService.has_perms.__func__
+
+        async def deny_hidden(cls, user, operation, *, obj=None, raise_on_deny=True):
+            if obj is not None and obj.slug == hidden.slug:
+                return False
+            return await original(cls, user, operation, obj=obj, raise_on_deny=raise_on_deny)
+
+        with patch.object(WorkflowService, "has_perms", classmethod(deny_hidden)):
+            runnable = await WorkflowService.list_runnable(user=author)
+
+        assert list(runnable) == [kept.slug]
+
+    async def test_a_user_who_may_not_run_workflows_is_refused(self):
+        from django.contrib.auth.models import AnonymousUser
+
+        with pytest.raises(PermissionDenied):
+            await WorkflowService.list_runnable(user=AnonymousUser())
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
 class TestWorkflowServiceResume:
     async def _run(self, author, status):
         from django_ai_sdk.workflows.models import WorkflowRun

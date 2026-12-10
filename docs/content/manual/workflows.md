@@ -206,6 +206,10 @@ await WorkflowService.list_workflows(user=request.user, active_only=True)
 # active stored workflow's slug.
 run = await WorkflowService.start("process-document", inputs={"file": ref}, user=request.user)
 
+# What start would run for this user, by key: registered workflows, then the active
+# stored ones the user may run. A stored row that no longer parses is logged and left out.
+runnable = await WorkflowService.list_runnable(user=request.user)
+
 # Queue a failed or cancelled run again. It reuses the run's own
 # definition and inputs, and continues past the steps that completed.
 run = await WorkflowService.resume(run_id, user=request.user)
