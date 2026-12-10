@@ -93,6 +93,22 @@ def _claim_tool_name(name: str, used_names: set[str], suffix: str) -> str:
     return name
 
 
+def drop_duplicate_tools(agent_name: str, tools: Sequence[Any]) -> list[Any]:
+    """The first tool of each name; a later one with the same name is left out, with a warning."""
+    tools_by_name: dict[str, Any] = {}
+    for tool in tools:
+        if tool.name in tools_by_name:
+            logger.warning(
+                "Agent %r has more than one tool named %r: only the first is offered. "
+                "Rename one of them.",
+                agent_name,
+                tool.name,
+            )
+            continue
+        tools_by_name[tool.name] = tool
+    return list(tools_by_name.values())
+
+
 def _namespaced(integration_name: str, tool: Any, hint: str = "") -> Any:
     """Haystack needs unique tool names per agent, and two MCP servers may both define one."""
     try:
@@ -760,6 +776,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 user=user,
             ),
         ]
+        tools = drop_duplicate_tools(self.__class__.__name__, tools)
         tool_agent = ToolAgent(
             config=ToolAgentConfig(
                 model=self.get_model(),

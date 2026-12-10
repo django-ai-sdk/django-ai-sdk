@@ -1,13 +1,19 @@
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from haystack.tools import Tool
 
 from django_ai_sdk.adapters.citations import SourceRegistry
 from django_ai_sdk.agents import Agent
 from django_ai_sdk.common import ChatMessage
+from django_ai_sdk.conversation.models import Thread
+from django_ai_sdk.memories.models import Entry, ThreadMemory
 from django_ai_sdk.permissions import AllowAll
 from django_ai_sdk.testing import FakeLLM
+from tests.factories.db import MemoryFactory
+from tests.mocks.permissions import memory_permissions
 
 
 def a_tool(name: str) -> Tool:
@@ -42,7 +48,7 @@ class WithRag(Plain):
         return [a_tool("search_memory")] if thread_id else []
 
 
-class OwnToolNamedLikeRag(WithRag):
+class OwnToolNamedLikeRag(Plain):
     name = "own-tool-named-like-rag"
     shared_tools = [a_tool("search_memory")]
 
@@ -50,6 +56,10 @@ class OwnToolNamedLikeRag(WithRag):
 class ToolListedTwice(Plain):
     name = "tool-listed-twice"
     shared_tools = [a_tool("lookup"), a_tool("lookup")]
+
+
+async def build_spec_tool(_agent, _memory_id, *, spec, **kwargs) -> Tool:
+    return a_tool(spec.name)
 
 
 def tool_names(adapter) -> list[str]:
@@ -97,31 +107,25 @@ class TestDefaultPipeline:
 
         assert [tool.name for tool in Plain.shared_tools] == ["lookup"]
 
-    async def test_an_own_tool_named_like_a_rag_tool_is_kept_twice(self):
-        adapter = await OwnToolNamedLikeRag().get_pipeline_adapter(thread_id="t1")
+    async def test_a_rag_tool_named_like_an_own_tool_is_left_out_with_a_warning(self, caplog):
+        memory = await MemoryFactory.acreate(name="Memory")
+        await Entry.objects.acreate(memory=memory, content="doc")
+        thread = await Thread.objects.acreate()
+        await ThreadMemory.objects.acreate(thread=thread, memory=memory, active=True)
+        agent = OwnToolNamedLikeRag()
+        agent.rag_provider = MagicMock(get_tool=AsyncMock(side_effect=build_spec_tool))
 
-        assert tool_names(adapter) == ["search_memory", "search_memory"]
-
-    async def test_a_tool_listed_twice_is_kept_twice(self):
-        adapter = await ToolListedTwice().get_pipeline_adapter(thread_id="t1")
-
-        assert tool_names(adapter) == ["lookup", "lookup"]
-
-    @pytest.mark.parametrize(
-        ("agent_class", "duplicate"),
-        [(OwnToolNamedLikeRag, "search_memory"), (ToolListedTwice, "lookup")],
-    )
-    async def test_duplicate_tool_names_fail_the_turn_with_an_unknown_error(
-        self, agent_class, duplicate, caplog
-    ):
-        adapter = await agent_class().get_pipeline_adapter(thread_id="t1")
-
+        with memory_permissions("django_ai_sdk.permissions.AllowAll"):
+            adapter = await agent.get_pipeline_adapter(thread_id=str(thread.id))
         events = await stream_a_turn(adapter)
 
-        assert [type(event).__name__ for event in events] == [
-            "MessageStartEvent",
-            "ErrorEvent",
-            "StreamEndEvent",
-        ]
-        assert events[1].error_code == "unknown"
-        assert f"Duplicate tool names found: {{'{duplicate}'}}" in caplog.text
+        assert tool_names(adapter) == ["search_memory"]
+        assert adapter.agent_component.tools[0] is OwnToolNamedLikeRag.shared_tools[0]
+        assert "ErrorEvent" not in [type(event).__name__ for event in events]
+        assert "more than one tool named 'search_memory'" in caplog.text
+
+    async def test_a_tool_listed_twice_is_offered_once_with_a_warning(self, caplog):
+        adapter = await ToolListedTwice().get_pipeline_adapter(thread_id="t1")
+
+        assert tool_names(adapter) == ["lookup"]
+        assert "'ToolListedTwice' has more than one tool named 'lookup'" in caplog.text
