@@ -115,7 +115,7 @@ class TelegramIntegration(WebhookIntegration, MessengerIntegration):
             return await self.send_markdown(client, to, text, last=keyboard)
 
     async def reply(self, event: InboundEvent, text: str) -> None:
-        await self.send(event.conversation_id, text, reply_to=event.thread_ref or None)
+        await self.send(self.get_recipient(event), text)
 
     async def send_markdown(
         self,
