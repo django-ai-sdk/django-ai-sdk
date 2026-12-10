@@ -59,7 +59,7 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_MCP_DISCOVERY_TIMEOUT` | `10` | Seconds for a single OAuth discovery request. |
 | `AI_SDK_MCP_ALLOWED_ISSUER_DOMAINS` | `None` | Allow-list of OAuth issuer domains (e.g. `["accounts.notion.com"]`). `None` allows any issuer; `[]` rejects all. When set, the discovered token endpoint must also be on the issuer's host. Discovered OAuth endpoints must always be https on a public host. |
 | `AI_SDK_MCP_CLIENT_NAME` | `"MCP OAuth Client"` | Client name registered with OAuth servers during the authorization flow. |
-| `AI_SDK_MCP_SERVER_LIST_CACHE_TTL` | `30` | Seconds the integrations registry caches its server list. |
+| `AI_SDK_MCP_SERVER_LIST_CACHE_TTL` | `30` | Seconds the integrations registry caches its server list. It also governs the cached `IntegrationAccount` rows. |
 | `AI_SDK_MCP_REFRESH_THRESHOLD_MINUTES` | `10` | Refresh OAuth tokens proactively when they expire within this many minutes. |
 | `AI_SDK_MCP_OAUTH_SUCCESS_URL` | `"/"` | Redirect target after a successful MCP OAuth flow. |
 
@@ -71,6 +71,24 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_INTEGRATION_TIMEOUT` | `3` | Seconds per integration tool call. |
 | `AI_SDK_INTEGRATION_CACHE_TTL` | `900` | Seconds tool lists and statuses are cached. |
 | `AI_SDK_INTEGRATION_CB_COOLDOWN` | `60` | Seconds a failed integration stays open-circuited before retry. |
+
+## Encrypted values
+
+The SDK encrypts the credentials it stores, such as MCP OAuth tokens and MCP server secrets, with `django_ai_sdk.integrations.secrets`. It reads two Django settings and adds none of its own.
+
+| Setting | Purpose |
+| --- | --- |
+| `SECRET_KEY` | Encrypts every value the SDK writes. |
+| `SECRET_KEY_FALLBACKS` | Still opens values written with an older key. |
+
+To change `SECRET_KEY`, move the old key into `SECRET_KEY_FALLBACKS`. Stored values stay readable, and each one moves to the new key the next time it is saved. The SDK has no re-encryption command. Remove the old key only once nothing written with it is left: a value no key opens reads as empty, and the SDK logs it.
+
+```python
+from django_ai_sdk.integrations.secrets import decrypt, encrypt
+
+token = encrypt("xoxb-...")
+decrypt(token)  # "xoxb-..."
+```
 
 ## Permissions
 

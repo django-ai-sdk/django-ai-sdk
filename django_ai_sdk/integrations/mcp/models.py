@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-import base64
-import hashlib
 import ipaddress
 import socket
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
-from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.db import models
 from django.utils import timezone as tz
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
 
 logger = get_logger(__name__)
@@ -43,14 +41,6 @@ def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     return [ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos]
 
 
-def _get_fernet() -> Fernet:
-    secret = settings.SECRET_KEY
-    if isinstance(secret, str):
-        secret = secret.encode()
-    key = base64.urlsafe_b64encode(hashlib.sha256(secret).digest())
-    return Fernet(key)
-
-
 class MCPOAuthToken(models.Model):
     user_id: int
     user = models.ForeignKey(
@@ -73,13 +63,12 @@ class MCPOAuthToken(models.Model):
         return f"{self.user}:{self.server_name}"
 
     def set_tokens(self, token_response: dict[str, Any]) -> None:
-        f = _get_fernet()
         if access := token_response.get("access_token"):
-            self.access_token = f.encrypt(access.encode()).decode()
+            self.access_token = encrypt(access)
         else:
             logger.warning("set_tokens called without access_token for %s", self)
         if refresh := token_response.get("refresh_token"):
-            self.refresh_token = f.encrypt(refresh.encode()).decode()
+            self.refresh_token = encrypt(refresh)
         self.token_type = token_response.get("token_type", "Bearer")
         self.scope = token_response.get("scope", "")
         if expires_in := token_response.get("expires_in"):
@@ -91,22 +80,16 @@ class MCPOAuthToken(models.Model):
             self.expires_at = None
 
     def get_access_token(self) -> str:
-        if not self.access_token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.access_token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt access token for %s", self)
-            return ""
+        return decrypt(
+            self.access_token,
+            label=f"MCPOAuthToken {self.server_name!r} access token of user {self.user_id}",
+        )
 
     def get_refresh_token(self) -> str:
-        if not self.refresh_token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.refresh_token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt refresh token for %s", self)
-            return ""
+        return decrypt(
+            self.refresh_token,
+            label=f"MCPOAuthToken {self.server_name!r} refresh token of user {self.user_id}",
+        )
 
     def is_expired(self) -> bool:
         return bool(self.expires_at and self.expires_at <= tz.now() + timedelta(seconds=60))
@@ -126,21 +109,13 @@ class MCPOAuthClient(models.Model):
         return f"OAuthClient({self.server_name})"
 
     def set_credentials(self, client_id: str, client_secret: str) -> None:
-        f = _get_fernet()
         self.client_id = client_id
-        if client_secret:
-            self.client_secret = f.encrypt(client_secret.encode()).decode()
-        else:
-            self.client_secret = ""
+        self.client_secret = encrypt(client_secret) if client_secret else ""
 
     def get_client_secret(self) -> str:
-        if not self.client_secret:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.client_secret.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt client_secret for %s", self)
-            return ""
+        return decrypt(
+            self.client_secret, label=f"MCPOAuthClient {self.server_name!r} client_secret"
+        )
 
 
 class MCPServerConfig(models.Model):
@@ -194,30 +169,16 @@ class MCPServerConfig(models.Model):
         super().save(*args, **kwargs)
 
     def set_token(self, token: str) -> None:
-        self.token = _get_fernet().encrypt(token.encode()).decode() if token else ""
+        self.token = encrypt(token) if token else ""
 
     def get_token(self) -> str:
-        if not self.token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt token for MCPServerConfig %r", self.name)
-            return ""
+        return decrypt(self.token, label=f"MCPServerConfig {self.name!r} token")
 
     def set_client_secret(self, client_secret: str) -> None:
-        self.client_secret = (
-            _get_fernet().encrypt(client_secret.encode()).decode() if client_secret else ""
-        )
+        self.client_secret = encrypt(client_secret) if client_secret else ""
 
     def get_client_secret(self) -> str:
-        if not self.client_secret:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.client_secret.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt client_secret for MCPServerConfig %r", self.name)
-            return ""
+        return decrypt(self.client_secret, label=f"MCPServerConfig {self.name!r} client_secret")
 
     def to_integration(self) -> Any:
         """Build this row's ``DynamicMCPIntegration``; a bad row needs setup, never raises."""

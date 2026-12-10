@@ -32,6 +32,7 @@ keywords = ["django", "ai-agents", "agentic-framework", "multi-agent", "llm-agen
 dependencies = [
   "aiofiles>=25.1.0",
   "cashews>=7.6.0,<9",
+  "cryptography>=46.0.0",
   "django>=5.2.6,<6.2",
   "haystack-ai>=3.5.0",
   "django-tasks>=0.12.0",
@@ -56,13 +57,15 @@ Changelog = "https://github.com/django-ai-sdk/django-ai-sdk/releases"
 
 [project.optional-dependencies]
 # Leaves out typesafe: it is a paid hosted service, so a host opts in on purpose.
-all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos,durable-streams]"]
+all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos,durable-streams,slack,telegram]"]
 providers = ["django-ai-sdk[anthropic,huggingface,mistral,ollama,openrouter]"]
 rag = ["django-ai-sdk[chroma,qdrant]"]
 # Kept so the documented `django-ai-sdk[haystack]` keeps working; it is a core
 # dependency now.
 haystack = ["haystack-ai>=3.5.0"]
 mcp = ["mcp-haystack>=2.1.2", "mcp>=2.3.0,<3", "authlib>=1.9.10"]
+slack = ["slack-sdk>=3.50.0", "aiohttp>=3.14.5"]
+telegram = ["telegramify-markdown>=1.4.4"]
 # Ready-made HTTP layers (django_ai_sdk.contrib.*); bring the framework you use.
 ninja = ["django-ninja>=1.8.0"]
 drf = ["djangorestframework>=3.18.3"]

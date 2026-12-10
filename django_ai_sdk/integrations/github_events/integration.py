@@ -34,19 +34,19 @@ class GitHubEventsIntegration(WebhookIntegration):
     thread_per_ref = True
 
     def missing_config(self) -> str | None:
-        if missing := self._missing_secrets(
+        if missing := self.missing_secrets(
             "WEBHOOK_SECRET",
             "TOKEN",
             hint="the secret from the webhook settings, and a token that may comment on "
             "pull requests.",
         ):
             return missing
-        if not self._config().get("ALLOW_WORKSPACES"):
+        if not self.get_config().get("ALLOW_WORKSPACES"):
             return (
                 "No repositories. Set AI_SDK_INTEGRATIONS['github_events']"
                 f"['ALLOW_WORKSPACES'] to owner/repo names, or to {self.ANY!r}."
             )
-        return self._missing_audience("GitHub logins")
+        return self.missing_audience("GitHub logins")
 
     def verify(self, request: HttpRequest) -> bool:
         return is_signed_by_github(
@@ -58,13 +58,13 @@ class GitHubEventsIntegration(WebhookIntegration):
     def parse(self, request: HttpRequest) -> InboundEvent | HttpResponse | None:
         if request.headers.get(EVENT_HEADER, "") != "pull_request":
             return None
-        body = self._json(request)
+        body = self.read_json_body(request)
         if body is None:
             return None
 
         action = body.get("action", "")
         pr = body.get("pull_request") or {}
-        actions = frozenset(self._config().get("ACTIONS") or DEFAULT_ACTIONS)
+        actions = frozenset(self.get_config().get("ACTIONS") or DEFAULT_ACTIONS)
         if action not in actions or (pr.get("draft") and action != "ready_for_review"):
             return None
 
@@ -97,7 +97,7 @@ class GitHubEventsIntegration(WebhookIntegration):
     async def reply(self, event: InboundEvent, text: str) -> None:
         # PR comments are posted through the issues API.
         url = f"{API_BASE}/repos/{event.conversation_id}/issues/{event.thread_ref}/comments"
-        response = await self._post_reply(
+        response = await self.post_reply(
             url,
             json={"body": text[:MAX_COMMENT_LENGTH]},
             headers={

@@ -1,96 +1,78 @@
 from __future__ import annotations
 
-import time
 from typing import TYPE_CHECKING
 
-from django.core.cache import cache
 from django.http import HttpResponse, HttpResponseNotFound
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_http_methods
 
+from django_ai_sdk.integrations.messaging import MessengerIntegration
 from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.integrations.webhooks.base import WebhookIntegration
-from django_ai_sdk.integrations.webhooks.tasks import handle_inbound
+from django_ai_sdk.integrations.webhooks.inbound import queue_inbound, queue_press
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.utils import resolve_setting
 
 if TYPE_CHECKING:
     from django.http import HttpRequest
 
-    from django_ai_sdk.integrations.webhooks.base import InboundEvent
-
 logger = get_logger(__name__)
 
-_warned_unconfigured: set[str] = set()
+warned_unconfigured_names: set[str] = set()
 
 
 @csrf_exempt
 async def receive(request: HttpRequest, name: str) -> HttpResponse:
-    if request.method != "POST":
-        return HttpResponseNotFound()
-
-    integration = (await get_integrations([name])).get(name)
-    if not isinstance(integration, WebhookIntegration):
-        return HttpResponseNotFound()
-    if integration.detail:
-        if name not in _warned_unconfigured:
-            _warned_unconfigured.add(name)
-            logger.warning("Refusing webhooks for %r: %s", name, integration.detail)
+    integration = await get_receiving_integration(request, name)
+    if integration is None:
         return HttpResponseNotFound()
 
     if not integration.verify(request):
         return HttpResponse(status=401)
+
+    if isinstance(integration, MessengerIntegration):
+        press = integration.parse_press(request)
+        if press is not None:
+            await queue_press(integration, press)
+            return HttpResponse(status=200)
 
     parsed = integration.parse(request)
 
     if isinstance(parsed, HttpResponse):
         return parsed
 
-    if parsed is None or not parsed.text.strip():
+    if parsed is None or not await queue_inbound(integration, parsed):
         return HttpResponse(status=200)
-
-    if not integration.allows(parsed):
-        logger.info(
-            "Ignoring a %r event from sender %r in workspace %r; add it to "
-            "AI_SDK_INTEGRATIONS[%r]['ALLOW_FROM'] or ['ALLOW_WORKSPACES'] to answer it",
-            name,
-            parsed.external_user_id,
-            parsed.workspace_id,
-            name,
-        )
-        return HttpResponse(status=200)
-
-    if await _over_rate_limit(name, parsed):
-        logger.info(
-            "Ignoring a %r event from %r: over the rate limit",
-            name,
-            parsed.external_user_id,
-        )
-        return HttpResponse(status=200)
-
-    max_text = resolve_setting("AI_SDK_WEBHOOK_MAX_TEXT", 4000)
-    if len(parsed.text) > max_text:
-        logger.info(
-            "Truncated a %r event from %d to %d characters",
-            name,
-            len(parsed.text),
-            max_text,
-        )
-    parsed.text = parsed.text[:max_text]
-
-    await handle_inbound.aenqueue(parsed.model_dump())
     return integration.ack(parsed)
 
 
-async def _over_rate_limit(name: str, event: InboundEvent) -> bool:
-    per_minute = int(resolve_setting("AI_SDK_WEBHOOK_RATE_LIMIT_PER_MINUTE", 0) or 0)
-    if per_minute <= 0:
-        return False
-    sender = event.external_user_id or "unknown"
-    key = f"ai_sdk:webhook:rl:{name}:{sender}:{int(time.time() // 60)}"
-    # Async calls: DatabaseCache may not run on the event loop.
-    if await cache.aadd(key, 1, timeout=120):
-        return False
-    return await cache.aincr(key) > per_minute
+@csrf_exempt
+@require_http_methods(["POST"])
+async def receive_press(request: HttpRequest, name: str) -> HttpResponse:
+    integration = await get_receiving_integration(request, name)
+    if not isinstance(integration, MessengerIntegration) or not integration.can_send_buttons:
+        return HttpResponseNotFound()
+
+    if not integration.verify(request):
+        return HttpResponse(status=401)
+
+    press = integration.parse_press(request)
+    if press is not None:
+        await queue_press(integration, press)
+    return HttpResponse(status=200)
 
 
-__all__ = ["receive"]
+async def get_receiving_integration(request: HttpRequest, name: str) -> WebhookIntegration | None:
+    if request.method != "POST":
+        return None
+    integration = (await get_integrations([name])).get(name)
+    if not isinstance(integration, WebhookIntegration):
+        return None
+    if integration.detail:
+        if name not in warned_unconfigured_names:
+            warned_unconfigured_names.add(name)
+            logger.warning("Refusing webhooks for %r: %s", name, integration.detail)
+        return None
+    return integration
+
+
+__all__ = ["receive", "receive_press"]

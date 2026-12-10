@@ -4,7 +4,7 @@ sidebar:
   order: 1
 ---
 
-The SDK ships three management commands. `warmup_rag` pre-builds RAG pipelines so the first chat request doesn't pay the indexing cost. `reindex_memories` rebuilds every memory's index from scratch. `refresh_integrations` refreshes the tool lists of MCP integrations.
+The SDK ships four management commands. `warmup_rag` pre-builds RAG pipelines so the first chat request doesn't pay the indexing cost. `reindex_memories` rebuilds every memory's index from scratch. `refresh_integrations` refreshes the tool lists of MCP integrations. `ai_sdk_listen` receives chat messages without a public URL; see [Listening without a public URL](../manual/messaging.md#listening-without-a-public-url).
 
 ## `warmup_rag`: pre-warm RAG indexes
 

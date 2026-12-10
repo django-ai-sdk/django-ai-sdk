@@ -125,8 +125,17 @@ class TestReply:
         assert post.await_args.kwargs["json"] == {
             "chat_id": "848151",
             "text": "ahoy",
+            "entities": [],
             "reply_parameters": {"message_id": 11},
         }
+
+    async def test_the_answer_is_sent_with_telegram_entities(self, telegram):
+        post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
+        with patch("httpx2.AsyncClient.post", post):
+            await telegram.reply(self._event(), "**ahoy** 1 < 2 & 3")
+        payload = post.await_args.kwargs["json"]
+        assert payload["text"] == "ahoy 1 < 2 & 3"
+        assert payload["entities"] == [{"type": "bold", "offset": 0, "length": 4}]
 
     async def test_send_pushes_without_an_inbound_event(self, telegram):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
@@ -145,11 +154,13 @@ class TestReply:
             await telegram.reply(event, "ahoy")
         assert "reply_parameters" not in post.await_args.kwargs["json"]
 
-    async def test_a_long_answer_is_truncated_to_what_telegram_accepts(self, telegram):
+    async def test_a_long_answer_is_split_into_messages_telegram_accepts(self, telegram):
         post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
         with patch("httpx2.AsyncClient.post", post):
             await telegram.reply(self._event(), "x" * 5000)
-        assert len(post.await_args.kwargs["json"]["text"]) == MAX_MESSAGE_LENGTH
+        texts = [call.kwargs["json"]["text"] for call in post.await_args_list]
+        assert "".join(texts) == "x" * 5000
+        assert all(len(text) <= MAX_MESSAGE_LENGTH for text in texts)
 
     async def test_a_refused_send_is_logged_with_the_reason(self, telegram, caplog):
         # Telegram reports a blocked bot in the body, so the status code loses why.
