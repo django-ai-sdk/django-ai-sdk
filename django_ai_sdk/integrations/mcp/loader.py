@@ -339,10 +339,10 @@ class MCPIntegration(DynamicMCPIntegration):
             logger.warning("Integration %r needs setup: %s", self.name, needs_setup)
 
     def _auth(self) -> str:
-        return str(self._config().get("AUTH") or self.auth)
+        return str(self.get_config().get("AUTH") or self.auth)
 
     def _warn_unknown_config_keys(self) -> None:
-        unknown = set(self._config()) - self.KNOWN_CONFIG_KEYS
+        unknown = set(self.get_config()) - self.KNOWN_CONFIG_KEYS
         if unknown:
             logger.warning(
                 "AI_SDK_INTEGRATIONS[%r] has unrecognised keys %s; expected any of %s",
@@ -364,7 +364,7 @@ class MCPIntegration(DynamicMCPIntegration):
         StaticMCPIntegrationConfig | TokenMCPIntegrationConfig | OAuthMCPIntegrationConfig,
         str | None,
     ]:
-        config = self._config()
+        config = self.get_config()
         return build_mcp_config_safe(
             auth=self._auth(),
             url=config.get("URL") or self.url,

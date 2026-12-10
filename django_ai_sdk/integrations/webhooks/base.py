@@ -110,12 +110,12 @@ class WebhookIntegration(Integration):
     ANY = "*"
 
     def allows(self, event: InboundEvent) -> bool:
-        return self._admits("ALLOW_FROM", event.external_user_id) and self._admits(
+        return self.admits("ALLOW_FROM", event.external_user_id) and self.admits(
             "ALLOW_WORKSPACES", event.workspace_id
         )
 
     def has_audience(self) -> bool:
-        return bool(self._config().get("ALLOW_FROM"))
+        return bool(self.get_config().get("ALLOW_FROM"))
 
     def _missing_audience(self, senders: str) -> str | None:
         if self.has_audience():
@@ -125,8 +125,8 @@ class WebhookIntegration(Integration):
             f"to {senders}, or to {self.ANY!r}."
         )
 
-    def _admits(self, key: str, value: str) -> bool:
-        allowed = self._config().get(key) or []
+    def admits(self, key: str, value: str) -> bool:
+        allowed = self.get_config().get(key) or []
         if not allowed or allowed == self.ANY:
             return True
         if not isinstance(allowed, (list, tuple, set, frozenset)) or not all(
