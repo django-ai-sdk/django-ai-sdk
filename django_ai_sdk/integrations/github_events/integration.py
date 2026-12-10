@@ -41,7 +41,7 @@ class GitHubEventsIntegration(WebhookIntegration):
             "pull requests.",
         ):
             return missing
-        if not self._config().get("ALLOW_WORKSPACES"):
+        if not self.get_config().get("ALLOW_WORKSPACES"):
             return (
                 "No repositories. Set AI_SDK_INTEGRATIONS['github_events']"
                 f"['ALLOW_WORKSPACES'] to owner/repo names, or to {self.ANY!r}."
@@ -64,7 +64,7 @@ class GitHubEventsIntegration(WebhookIntegration):
 
         action = body.get("action", "")
         pr = body.get("pull_request") or {}
-        actions = frozenset(self._config().get("ACTIONS") or DEFAULT_ACTIONS)
+        actions = frozenset(self.get_config().get("ACTIONS") or DEFAULT_ACTIONS)
         if action not in actions or (pr.get("draft") and action != "ready_for_review"):
             return None
 

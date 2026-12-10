@@ -54,13 +54,13 @@ _UNSHARED_CACHES = (
 def check_webhook_dedup_cache(app_configs: Any = None, **kwargs: Any) -> list[Any]:
     from django.conf import settings
 
-    from django_ai_sdk.integrations.registry import _registry
+    from django_ai_sdk.integrations.registry import registered_integrations
     from django_ai_sdk.integrations.webhooks.base import WebhookIntegration
 
     configured = getattr(settings, "AI_SDK_INTEGRATIONS", None) or {}
     webhooks = sorted(
         name
-        for name, integration in _registry.items()
+        for name, integration in registered_integrations.items()
         if isinstance(integration, WebhookIntegration) and name in configured
     )
     backend = settings.CACHES.get("default", {}).get("BACKEND", "")

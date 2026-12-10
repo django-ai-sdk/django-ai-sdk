@@ -11,28 +11,40 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from django_ai_sdk.integrations.base import Integration
+    from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+    from django_ai_sdk.integrations.models import IntegrationAccount
+
+    type IntegrationRow = MCPServerConfig | IntegrationAccount
 
 logger = get_logger(__name__)
 
-_registry: dict[str, Integration] = {}
+registered_integrations: dict[str, Integration] = {}
 
-_checked_orphans = False
+has_checked_orphans = False
 
-_warned_shadowed: set[str] = set()
+warned_shadowed_names: set[str] = set()
 
-_db_cache: dict[str, tuple[datetime, Integration]] = {}
+mcp_cache: dict[str, tuple[datetime, Integration | None]] = {}
 
-_ROWS_CACHE_KEY = "django_ai_sdk:mcp_server_config:enabled_rows"
+account_cache: dict[str, tuple[datetime, Integration | None]] = {}
+
+MCP_ROWS_CACHE_KEY = "django_ai_sdk:mcp_server_config:enabled_rows"
+
+ACCOUNT_ROWS_CACHE_KEY = "django_ai_sdk:integration_account:enabled_rows"
 
 
 def invalidate_db_rows_cache() -> None:
-    cache.delete(_ROWS_CACHE_KEY)
+    cache.delete_many([MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY])
+
+
+def get_registered_integration(name: str) -> Integration | None:
+    return registered_integrations.get(name)
 
 
 def register(service: Integration) -> None:
     if not service.name:
         raise ValueError(f"{type(service).__name__} must set a non-empty `name` to register")
-    existing = _registry.get(service.name)
+    existing = registered_integrations.get(service.name)
     if existing is not None and type(existing) is not type(service):
         logger.warning(
             "Integration %r is registered by both %s and %s -- only %s is reachable "
@@ -43,18 +55,18 @@ def register(service: Integration) -> None:
             type(service).__name__,
             type(service).__name__,
         )
-    _registry[service.name] = service
+    registered_integrations[service.name] = service
 
 
-def _warn_orphaned_config() -> None:
-    global _checked_orphans
-    if _checked_orphans:
+def warn_orphaned_config() -> None:
+    global has_checked_orphans
+    if has_checked_orphans:
         return
-    _checked_orphans = True
+    has_checked_orphans = True
 
     from django_ai_sdk.integrations.config import configured_names
 
-    orphaned = configured_names() - set(_registry)
+    orphaned = configured_names() - set(registered_integrations)
     if orphaned:
         logger.warning(
             "AI_SDK_INTEGRATIONS configures %s, but no installed app registers them; "
@@ -63,67 +75,86 @@ def _warn_orphaned_config() -> None:
         )
 
 
-async def _db_integrations() -> dict[str, Integration]:
+async def get_db_integrations() -> dict[str, Integration]:
     from django.apps import apps as django_apps
 
-    if not django_apps.is_installed("django_ai_sdk.integrations.mcp"):
-        return {}
+    from django_ai_sdk.integrations.models import IntegrationAccount
 
-    from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+    cached_rows = await cache.aget_many([MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY])
+    mcp_rows: dict[str, Integration] = {}
+    if django_apps.is_installed("django_ai_sdk.integrations.mcp"):
+        from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 
-    ttl = resolve_setting("AI_SDK_MCP_SERVER_LIST_CACHE_TTL", 30)
-    rows = await cache.aget(_ROWS_CACHE_KEY)
+        mcp_rows = await build_row_integrations(
+            MCPServerConfig, cached_rows.get(MCP_ROWS_CACHE_KEY), MCP_ROWS_CACHE_KEY, mcp_cache
+        )
+    accounts = await build_row_integrations(
+        IntegrationAccount,
+        cached_rows.get(ACCOUNT_ROWS_CACHE_KEY),
+        ACCOUNT_ROWS_CACHE_KEY,
+        account_cache,
+    )
+    return {**{k: v for k, v in accounts.items() if k not in mcp_rows}, **mcp_rows}
+
+
+async def build_row_integrations(
+    model: type[IntegrationRow],
+    rows: list[IntegrationRow] | None,
+    cache_key: str,
+    built: dict[str, tuple[datetime, Integration | None]],
+) -> dict[str, Integration]:
     if rows is None:
+        ttl = resolve_setting("AI_SDK_MCP_SERVER_LIST_CACHE_TTL", 30)
         try:
-            rows = [row async for row in MCPServerConfig.objects.filter(enabled=True)]
+            rows = [row async for row in model.objects.filter(enabled=True)]
         except Exception:
-            logger.exception("Failed to load DB-declared MCP servers; skipping for this call")
+            logger.exception("Failed to load %s rows; skipping for this call", model.__name__)
             return {}
-        await cache.aset(_ROWS_CACHE_KEY, rows, timeout=ttl)
+        await cache.aset(cache_key, rows, timeout=ttl)
 
     result: dict[str, Integration] = {}
     for row in rows:
-        if row.name in _registry:
-            if row.enabled and row.name not in _warned_shadowed:
-                _warned_shadowed.add(row.name)
+        if row.name in registered_integrations:
+            if row.name not in warned_shadowed_names:
+                warned_shadowed_names.add(row.name)
                 logger.warning(
-                    "MCPServerConfig %r is enabled, but an installed app already "
-                    "registers an integration under that name -- the installed app "
-                    "always wins, so this row is never used. Rename the row (or "
-                    "resolve the collision on the code side) if that's not intended.",
+                    "%s %r is enabled, but an installed app already registers an "
+                    "integration under that name -- the installed app always wins, so "
+                    "this row is never used. Rename the row.",
+                    model.__name__,
                     row.name,
                 )
             continue
-        cached = _db_cache.get(row.name)
-        if cached is not None and cached[0] == row.updated_at:
+        cached = built.get(row.name)
+        if cached is None or cached[0] != row.updated_at:
+            cached = (row.updated_at, row.to_integration())
+            built[row.name] = cached
+        if cached[1] is not None:
             result[row.name] = cached[1]
-            continue
-        integration = row.to_integration()
-        _db_cache[row.name] = (row.updated_at, integration)
-        result[row.name] = integration
     return result
 
 
 async def get_all_integrations() -> dict[str, Integration]:
-    _warn_orphaned_config()
-    merged = dict(_registry)
-    merged.update(await _db_integrations())
+    warn_orphaned_config()
+    merged = dict(registered_integrations)
+    merged.update(await get_db_integrations())
     return merged
 
 
 async def get_integrations(names: list[str]) -> dict[str, Integration]:
     """Unknown names are skipped."""
-    _warn_orphaned_config()
-    merged = dict(_registry)
+    warn_orphaned_config()
+    merged = dict(registered_integrations)
     if set(names) - set(merged):
-        merged.update(await _db_integrations())
+        merged.update(await get_db_integrations())
     return {name: merged[name] for name in names if name in merged}
 
 
 def reset_registry() -> None:
-    global _checked_orphans
-    _registry.clear()
-    _db_cache.clear()
-    _warned_shadowed.clear()
+    global has_checked_orphans
+    registered_integrations.clear()
+    mcp_cache.clear()
+    account_cache.clear()
+    warned_shadowed_names.clear()
     invalidate_db_rows_cache()
-    _checked_orphans = False
+    has_checked_orphans = False

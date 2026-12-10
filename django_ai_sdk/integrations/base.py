@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import AnonymousUser
 
     from django_ai_sdk.agents.base import Agent
+    from django_ai_sdk.integrations.models import IntegrationAccount
     from django_ai_sdk.permissions import BasePermission
 
 logger = get_logger(__name__)
@@ -55,9 +56,11 @@ class Integration(ABC):
     #: Why this integration can't run yet, or None.
     detail: str | None = None
 
+    account: IntegrationAccount | None = None
+
     def secret(self, key: str, default: str = "") -> str:
-        """AI_SDK_INTEGRATIONS[self.name][KEY] as a string, or ``default`` when unset."""
-        value = self._config().get(key.upper())
+        """The bound account's KEY, else AI_SDK_INTEGRATIONS[self.name][KEY], else ``default``."""
+        value = self.get_config().get(key.upper())
         if value is None:
             return default
         if not isinstance(value, str):
@@ -70,10 +73,13 @@ class Integration(ABC):
             return default
         return value or default
 
-    def _config(self) -> dict[str, Any]:
+    def get_config(self) -> dict[str, Any]:
         from django_ai_sdk.integrations.config import get_integration_config
 
-        return get_integration_config(self.name)
+        config = get_integration_config(self.name)
+        if self.account is None:
+            return config
+        return {**config, **self.account.get_secrets()}
 
     @abstractmethod
     async def get_tools(
@@ -133,9 +139,9 @@ class Integration(ABC):
         raise_on_deny: bool = False,
     ) -> bool:
         from django_ai_sdk.permissions import get_integration_permissions
-        from django_ai_sdk.permissions import has_perms as _has_perms
+        from django_ai_sdk.permissions import has_perms as has_user_perms
 
-        return await _has_perms(
+        return await has_user_perms(
             user,
             operation,
             permissions=get_integration_permissions(self),
@@ -143,9 +149,9 @@ class Integration(ABC):
         )
 
 
-_CB_ERRORS_RATE = 50
-_CB_MIN_CALLS = 3
-_CB_PERIOD = 600
+CIRCUIT_BREAKER_ERROR_RATE = 50
+CIRCUIT_BREAKER_MIN_CALLS = 3
+CIRCUIT_BREAKER_PERIOD = 600
 
 
 class ResilientCache:
@@ -159,74 +165,74 @@ class ResilientCache:
         cb_cooldown: float = 60,
         empty: Callable[[], Any] = list,
     ) -> None:
-        self._ttl = ttl
-        self._timeout = timeout
-        self._empty = empty
-        self._cb_cooldown = cb_cooldown
+        self.ttl = ttl
+        self.timeout = timeout
+        self.empty = empty
+        self.circuit_breaker_cooldown = cb_cooldown
         # cashews exposes no breaker state, so track it for status_for().
-        self._last_ok: dict[str, bool] = {}
-        self._breaker_open: set[str] = set()
-        self._runners: dict[str, Callable[..., Awaitable[Any]]] = {}
+        self.last_attempt_ok: dict[str, bool] = {}
+        self.open_breakers: set[str] = set()
+        self.runners: dict[str, Callable[..., Awaitable[Any]]] = {}
 
-    def _runner_for(self, key: str) -> Callable[..., Awaitable[Any]]:
-        if key in self._runners:
-            return self._runners[key]
+    def get_runner(self, key: str) -> Callable[..., Awaitable[Any]]:
+        if key in self.runners:
+            return self.runners[key]
         cache = Cache()
         cache.setup("mem://")
 
         @cache.circuit_breaker(
-            errors_rate=_CB_ERRORS_RATE,
-            period=_CB_PERIOD,
-            ttl=self._cb_cooldown,
-            half_open_ttl=self._cb_cooldown,
-            min_calls=_CB_MIN_CALLS,
+            errors_rate=CIRCUIT_BREAKER_ERROR_RATE,
+            period=CIRCUIT_BREAKER_PERIOD,
+            ttl=self.circuit_breaker_cooldown,
+            half_open_ttl=self.circuit_breaker_cooldown,
+            min_calls=CIRCUIT_BREAKER_MIN_CALLS,
             key="cb:{key}",
         )
-        @cache.early(ttl=self._ttl, early_ttl=self._ttl * 0.8, key="v:{key}")
+        @cache.early(ttl=self.ttl, early_ttl=self.ttl * 0.8, key="v:{key}")
         async def run(key: str, fetch: Callable[[], Awaitable[Any]]) -> Any:
-            return await asyncio.wait_for(fetch(), timeout=self._timeout)
+            return await asyncio.wait_for(fetch(), timeout=self.timeout)
 
-        self._runners[key] = run
+        self.runners[key] = run
         return run
 
     @staticmethod
-    def _norm(key: Any) -> str:
+    def normalize_key(key: Any) -> str:
         return str(key)
 
     async def get(self, key: Any, fetch: Callable[[], Awaitable[Any]]) -> Any:
         """Return the cached value for key; never raises, returns empty() on failure."""
-        k = self._norm(key)
-        was_ok = self._last_ok.get(k)
+        k = self.normalize_key(key)
+        was_ok = self.last_attempt_ok.get(k)
         try:
-            value = await self._runner_for(k)(k, fetch)
+            value = await self.get_runner(k)(k, fetch)
         except CircuitBreakerOpen:
-            self._last_ok[k] = False
-            if k not in self._breaker_open:
-                self._breaker_open.add(k)
+            self.last_attempt_ok[k] = False
+            if k not in self.open_breakers:
+                self.open_breakers.add(k)
                 logger.warning(
                     "Integration %r: circuit breaker just opened after repeated "
                     "failures — serving empty results until the %.0fs cooldown "
                     "elapses, then it will probe once and recover automatically.",
                     key,
-                    self._cb_cooldown,
+                    self.circuit_breaker_cooldown,
                 )
-            return self._empty()
+            return self.empty()
         except Exception as exc:
             logger.warning("Integration fetch failed/timed out for %r: %r", key, exc)
             logger.debug("Integration fetch failure for %r", key, exc_info=True)
-            self._last_ok[k] = False
-            self._breaker_open.discard(k)
-            return self._empty()
-        self._last_ok[k] = True
-        if was_ok is False or k in self._breaker_open:
+            self.last_attempt_ok[k] = False
+            self.open_breakers.discard(k)
+            return self.empty()
+        self.last_attempt_ok[k] = True
+        if was_ok is False or k in self.open_breakers:
             logger.info("Integration %r: recovered — fetch succeeded again.", key)
-        self._breaker_open.discard(k)
+        self.open_breakers.discard(k)
         return value
 
     def status_for(self, key: Any) -> IntegrationStatus:
         """Status from the last attempt for key; raises if get() never ran for it."""
-        k = self._norm(key)
-        ok = self._last_ok.get(k)
+        k = self.normalize_key(key)
+        ok = self.last_attempt_ok.get(k)
         if ok is None:
             raise RuntimeError(
                 f"status_for({key!r}) called before get({key!r}) ever ran for this "
@@ -237,7 +243,7 @@ class ResilientCache:
 
     async def invalidate(self, key: Any) -> None:
         """Drop key's cached value and reset its breaker, forcing a retry now."""
-        k = self._norm(key)
-        self._runners.pop(k, None)
-        self._last_ok.pop(k, None)
-        self._breaker_open.discard(k)
+        k = self.normalize_key(key)
+        self.runners.pop(k, None)
+        self.last_attempt_ok.pop(k, None)
+        self.open_breakers.discard(k)

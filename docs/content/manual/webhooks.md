@@ -37,7 +37,7 @@ The view verifies and queues the event. A `django_tasks` worker runs the agent a
 
 ::::trace[How an event is handled]
 :::step[Verify]{icon="key-round"}
-`verify(request)` checks the platform's signature. A failure is a 401. The endpoint is `csrf_exempt` and unauthenticated, so the signature is the only gate. Only a code-registered `WebhookIntegration` is reachable. An `MCPServerConfig` row builds a different type and gets a 404.
+`verify(request)` checks the platform's signature. A failure is a 401. The endpoint is `csrf_exempt` and unauthenticated, so the signature is the only gate. A code-registered `WebhookIntegration` is reachable, and so is an enabled [`IntegrationAccount`](#bots-stored-as-rows) row of one. An `MCPServerConfig` row builds a different type and gets a 404.
 :::
 
 :::step[Parse]{icon="braces"}
@@ -95,6 +95,27 @@ Register it like any integration, with an `IntegrationAppConfig`. You can overri
 - `missing_config`, to name a missing credential. The endpoint returns 404 while a credential is missing.
 
 `InboundEvent` crosses the queue as JSON, so it carries only what `reply` needs: `integration`, `event_id`, `text`, `conversation_id`, and optionally `thread_ref`, `external_user_id`, `workspace_id` and `reply_token`.
+
+## Bots stored as rows
+
+A second bot of a shipped platform needs no code. An `IntegrationAccount` row names the integration it runs (`integration_type`) and the registry name it answers on (`name`). It holds the same keys as an `AI_SDK_INTEGRATIONS` entry, encrypted with [`SECRET_KEY`](settings.md#encrypted-values).
+
+```python
+from django_ai_sdk.models import IntegrationAccount
+
+account = IntegrationAccount(integration_type="telegram", name="telegram-support", owner=request.user)
+account.set_secrets({
+    "BOT_TOKEN": token,
+    "WEBHOOK_SECRET": webhook_secret,
+    "ALLOW_FROM": "*",
+    "AGENT": "myapp.agents.SupportAgent",
+})
+await account.asave()
+```
+
+The SDK then serves that bot at `api/integrations/telegram-support/webhook/`, and the admin lists the rows. The `integration_type` must be registered by an installed app, and the code-registered integrations and `MCPServerConfig` rows win a name clash; `full_clean()`, which the admin runs, refuses both. Saving or deleting a row updates the registry at once. The admin shows which keys a row stores, never their values. Leave its Secrets box blank to keep them, or enter `{}` to clear them. Deleting the owner keeps the row and clears `owner`.
+
+A row reads each key from its own secrets first, then from `AI_SDK_INTEGRATIONS[<row name>]`. It never reads the entry of its `integration_type`, so a row cannot borrow another bot's token. The signature check still gates every request, and a row without its webhook secret gets a 404 like any unconfigured integration.
 
 ## Config keys
 

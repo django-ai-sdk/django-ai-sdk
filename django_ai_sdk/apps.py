@@ -23,3 +23,18 @@ class DjangoAISDKConfig(AppConfig):
 
         register_check(check_oversight_installed)
         register_check(check_webhook_dedup_cache)
+
+        from django.db.models.signals import post_delete, post_save
+
+        from django_ai_sdk.integrations.models import IntegrationAccount, invalidate_cached_rows
+
+        post_save.connect(
+            invalidate_cached_rows,
+            sender=IntegrationAccount,
+            dispatch_uid="integration_account_saved",
+        )
+        post_delete.connect(
+            invalidate_cached_rows,
+            sender=IntegrationAccount,
+            dispatch_uid="integration_account_deleted",
+        )
