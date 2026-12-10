@@ -219,7 +219,7 @@ stream = Stream(
     pipeline=tool_agent.pipeline(),
     generator=generator,
     storage_adapter=storage,
-    citation_registry=await agent.get_citation_registry(),
+    citation_registry=agent.get_citation_registry(),
     suggestion_generator=agent.suggestion_generator,
 )
 ```

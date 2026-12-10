@@ -316,8 +316,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     def get_citation_formatter(self) -> SourceFormatter:
         return self.citation_formatter_class()
 
-    def get_citation_registry(self) -> SourceRegistry:
-        """Return a fresh per-turn registry of the sources an answer may cite."""
+    def get_citation_registry(self) -> SourceRegistry | None:
+        """A fresh per-turn registry of the sources an answer may cite; None turns citations off."""
         return SourceRegistry()
 
     async def get_citation_sources(
@@ -743,11 +743,21 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.agents.tool_agent import ToolAgent, ToolAgentConfig, default_hooks
 
         generator = self.get_llm()
+        citation_registry = self.get_citation_registry()
+        tools = [
+            *await self.get_tools(thread_id=thread_id or "", user=user),
+            *await self.get_rag_tools(
+                thread_id or "",
+                citation_registry=citation_registry,
+                citation_formatter=self.get_citation_formatter(),
+                user=user,
+            ),
+        ]
         tool_agent = ToolAgent(
             config=ToolAgentConfig(
                 model=self.get_model(),
                 system_prompt=await self.get_turn_prompt(thread_id or "", user),
-                tools=await self.get_tools(thread_id=thread_id or "", user=user),
+                tools=tools,
                 max_agent_steps=self.max_agent_steps,
                 hooks=default_hooks(self),
             ),
@@ -757,6 +767,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             pipeline=tool_agent.pipeline(),
             generator=generator,
             storage_adapter=await self.get_storage_adapter(thread_id),
+            citation_registry=citation_registry,
         )
 
     async def history(

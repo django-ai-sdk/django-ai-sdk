@@ -76,11 +76,21 @@ The SDK calls two adapter hooks. By default, `get_pipeline_adapter` returns a `S
 ```python
 async def get_pipeline_adapter(self, thread_id=None, user=None):
     generator = self.get_llm()
+    citation_registry = self.get_citation_registry()
+    tools = [
+        *await self.get_tools(thread_id=thread_id or "", user=user),
+        *await self.get_rag_tools(
+            thread_id or "",
+            citation_registry=citation_registry,
+            citation_formatter=self.get_citation_formatter(),
+            user=user,
+        ),
+    ]
     tool_agent = ToolAgent(
         config=ToolAgentConfig(
             model=self.get_model(),
             system_prompt=await self.get_turn_prompt(thread_id or "", user),
-            tools=await self.get_tools(thread_id=thread_id or "", user=user),
+            tools=tools,
             max_agent_steps=self.max_agent_steps,
             hooks=default_hooks(self),
         ),
@@ -90,10 +100,11 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
         pipeline=tool_agent.pipeline(),
         generator=generator,
         storage_adapter=await self.get_storage_adapter(thread_id),
+        citation_registry=citation_registry,
     )
 ```
 
-The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the tool budget do nothing.
+The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools, its RAG tools, a per-turn citation registry and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the tool budget do nothing.
 
 ## Storage resolution
 
@@ -274,7 +285,7 @@ These classmethods delegate to `rag_provider` and do nothing without a provider:
 
 | Hook | Returns |
 | --- | --- |
-| `get_citation_registry()` | Fresh per-turn `CitationRegistry` |
+| `get_citation_registry()` | Fresh per-turn `CitationRegistry`; `None` turns citations off |
 | `get_citation_formatter()` | From `citation_formatter_class` |
 | `get_suggestion_generator()` | `self.suggestion_generator(agent=self)` |
 
