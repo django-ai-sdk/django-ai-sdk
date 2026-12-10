@@ -63,6 +63,12 @@ An agent with skills gets two tools next to its own: `load_skill` and `read_skil
 
 Skills only teach. The SDK ships no tool that runs commands or scripts: a bundled script comes back from `read_skill_file` as text. If you add a tool that runs commands, gate it with Haystack's `ConfirmationHook`.
 
+## Loading a skill on request
+
+A user message that starts with `/name` of one of the agent's skills loads that skill before the model answers: `/release-notes for 2.4`. The SDK puts a `load_skill` call and its result before the message, so the model does not spend a tool call on it. The reply stores it like a load the model made, so later turns keep the skill. An unknown `/name` passes through untouched. `LoadRequestedSkillHook` does this; it is in `default_hooks()`, so chat, `run(tools=True)` and subagents all get it. An agent that builds its own pipeline adds `default_hooks(self)` to keep it.
+
+`GET /agents/{agent_id}/skills/` (django-ninja agents router and DRF `AgentViewSet`) lists every skill the agent has for the caller, name and description, for a `/name` menu: `{"skills": [{"name": ..., "description": ...}]}`. It needs `VIEW_AGENT`, like `/agents/{agent_id}/tools/`, and is a 404 without the skills app.
+
 ## Per user or per thread
 
 `get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. Override it to choose skills per user:

@@ -133,6 +133,15 @@ class IntegrationStatusOut(Schema):
     tool_names: list[str]
 
 
+class SkillOut(Schema):
+    name: str
+    description: str
+
+
+class SkillsResponse(Schema):
+    skills: list[SkillOut]
+
+
 class ToolsResponse(Schema):
     tools: list[Tool]
     integrations: list[IntegrationStatusOut] = []

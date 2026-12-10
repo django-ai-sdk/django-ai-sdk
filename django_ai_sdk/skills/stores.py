@@ -74,6 +74,11 @@ class AgentSkillStore:
             )
         return {name: self.catalog[name] for name in names[:MAX_CATALOG_SKILLS]}
 
+    def all_skills(self) -> dict[str, SkillInfo]:
+        """Every skill, uncapped: for a menu, not for the model."""
+        self.warm_up()
+        return dict(self.catalog)
+
     def owner_of(self, name: str) -> Skill | SkillStore:
         self.warm_up()
         try:

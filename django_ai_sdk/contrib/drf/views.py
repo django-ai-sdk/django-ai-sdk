@@ -19,6 +19,8 @@ from django_ai_sdk.integrations import services as integration_services
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
+from django_ai_sdk.skills import AgentSkillStore
+from django_ai_sdk.skills import conf as skills_conf
 from django_ai_sdk.storage import services as thread_services
 from django_ai_sdk.tracing import services as trace_services
 from django_ai_sdk.views import permissions as object_permissions
@@ -323,6 +325,16 @@ class AgentViewSet(ApiViewSet):
         except Exception:
             logger.exception("Failed to build tools for agent %s", agent_id)
         return Response(s.AgentToolsSerializer({"tools": tools, "integrations": integrations}).data)
+
+    @action(detail=True, methods=["get"])
+    def skills(self, request: Request, agent_id: str) -> Response:
+        """The skills this agent has for the caller, e.g. for a /name menu."""
+        if not skills_conf.is_installed():
+            raise NotFound("Skills are not installed")
+        agent = get_agent(agent_id)
+        self._check(request, agent, Operation.VIEW_AGENT)
+        store = AgentSkillStore(async_to_sync(agent.get_skills)(user=request.user))
+        return Response(s.AgentSkillsSerializer({"skills": store.all_skills().values()}).data)
 
     @action(detail=True, methods=["post"])
     def run(self, request: Request, agent_id: str) -> Response:

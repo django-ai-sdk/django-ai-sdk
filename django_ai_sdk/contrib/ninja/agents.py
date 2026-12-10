@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from collections.abc import Collection
 from typing import Any, cast
@@ -22,12 +23,17 @@ from django_ai_sdk.contrib.ninja.schemas import (
     RunResponse,
     RuntimeAgentBaseItem,
     RuntimeAgentToolItem,
+    SkillOut,
+    SkillsResponse,
     Success,
     Tool,
     ToolsResponse,
 )
+from django_ai_sdk.errors import NotFound
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied
+from django_ai_sdk.skills import AgentSkillStore
+from django_ai_sdk.skills import conf as skills_conf
 from django_ai_sdk.views.permissions import aagent_permissions
 from django_ai_sdk.views.schemas import (
     AddAgentGroupIn,
@@ -253,6 +259,25 @@ async def get_agent_tools(request: HttpRequest, agent_id: str) -> Any:
     except Exception:
         logger.exception("Failed to build tools for agent %s", agent_id)
     return ToolsResponse(tools=tools, integrations=integrations)
+
+
+@routes.get("/agents/{agent_id}/skills/", response=SkillsResponse)
+async def get_agent_skills(request: HttpRequest, agent_id: str) -> Any:
+    """The skills this agent has for the caller, e.g. for a /name menu."""
+    if not skills_conf.is_installed():
+        raise NotFound("Skills are not installed")
+    agent = await AgentService.get(agent_id)
+    await AgentService.has_perms(
+        request.user,
+        Operation.VIEW_AGENT,
+        obj=agent.config if agent.is_runtime else None,
+        agent=agent,
+    )
+    store = AgentSkillStore(await agent.get_skills(user=request.user))
+    catalog = await asyncio.to_thread(store.all_skills)
+    return SkillsResponse(
+        skills=[SkillOut(name=info.name, description=info.description) for info in catalog.values()]
+    )
 
 
 @routes.post("/agents/{agent_id}/run/", response=RunResponse)
