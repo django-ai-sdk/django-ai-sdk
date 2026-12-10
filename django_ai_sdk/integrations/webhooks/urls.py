@@ -9,4 +9,5 @@ app_name = "integrations_webhooks"
 # Keep the path stable: platforms store it.
 urlpatterns = [
     path("<str:name>/webhook/", views.receive, name="webhook"),
+    path("<str:name>/interaction/", views.receive_press, name="interaction"),
 ]

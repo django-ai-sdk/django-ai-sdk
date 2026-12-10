@@ -8,14 +8,14 @@ from django.core.cache import cache
 from django_tasks import task
 
 from django_ai_sdk.common import ChatMessage
-from django_ai_sdk.integrations.messaging import MessengerIntegration, get_linked_user
+from django_ai_sdk.integrations.messaging import ButtonPress, MessengerIntegration, get_linked_user
 from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.integrations.webhooks.base import (
     InboundEvent,
     WebhookIntegration,
     current_event,
 )
-from django_ai_sdk.integrations.webhooks.signals import event_received
+from django_ai_sdk.integrations.webhooks.signals import button_pressed, event_received
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories.services import MemoryService
 from django_ai_sdk.storage.services import thread_metadata
@@ -111,6 +111,38 @@ async def run_inbound(payload: dict[str, Any]) -> None:
     await integration.reply(event, reply_text)
 
 
+@task(queue_name="default")
+async def handle_press(payload: dict[str, Any]) -> None:
+    await run_press(payload)
+
+
+async def run_press(payload: dict[str, Any]) -> None:
+    press = ButtonPress.model_validate(payload)
+    integration = (await get_integrations([press.integration])).get(press.integration)
+    if not isinstance(integration, WebhookIntegration) or not isinstance(
+        integration, MessengerIntegration
+    ):
+        logger.warning("Dropping a press for %r, which no longer sends messages", press.integration)
+        return
+
+    key = f"ai_sdk:press:{press.integration}:{press.press_id}"
+    if press.press_id and not await cache.aadd(key, 1, integration.dedup_ttl):
+        logger.info("Dropping a repeat of %r press %s", press.integration, press.press_id)
+        return
+
+    for receiver, outcome in await button_pressed.asend_robust(
+        sender=type(integration), press=press
+    ):
+        if isinstance(outcome, Exception):
+            logger.error(
+                "button_pressed receiver %r failed on a %r press",
+                receiver,
+                press.integration,
+                exc_info=outcome,
+            )
+    await integration.acknowledge_press(press)
+
+
 async def load_conversation(
     agent: Agent,
     integration: WebhookIntegration,
@@ -173,4 +205,11 @@ async def persist_turn(
         logger.exception("Failed to persist webhook turn on thread %s", storage.thread_id)
 
 
-__all__ = ["ERROR_MESSAGE", "TIMEOUT_MESSAGE", "handle_inbound", "run_inbound"]
+__all__ = [
+    "ERROR_MESSAGE",
+    "TIMEOUT_MESSAGE",
+    "handle_inbound",
+    "handle_press",
+    "run_inbound",
+    "run_press",
+]

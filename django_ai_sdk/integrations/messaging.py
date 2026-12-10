@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel
 
@@ -9,7 +9,10 @@ from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from django.contrib.auth.base_user import AbstractBaseUser
+    from django.http import HttpRequest
 
     from django_ai_sdk.integrations.models import LinkedAccount
     from django_ai_sdk.integrations.webhooks.base import InboundEvent
@@ -23,12 +26,28 @@ class Recipient(BaseModel):
     thread_ref: str = ""
 
 
+class ButtonPress(BaseModel):
+    integration: str
+    value: str
+    press_id: str
+    recipient: Recipient
+    message_ref: str = ""
+    external_user_id: str = ""
+    workspace_id: str = ""
+
+
 class NotDelivered(UserError):
     pass
 
 
+class ListenRefused(UserError):
+    """listen() cannot run as configured; retrying will not help."""
+
+
 class MessengerIntegration:
     max_chunk_length: int = 3500
+
+    can_send_buttons: ClassVar[bool] = False
 
     def get_recipient(self, event: InboundEvent) -> Recipient:
         return Recipient(
@@ -47,6 +66,22 @@ class MessengerIntegration:
 
     async def ask(self, to: Recipient, text: str, choices: list[tuple[str, str]]) -> bool:
         return await self.send(to, text)
+
+    def parse_press(self, request: HttpRequest) -> ButtonPress | None:
+        return None
+
+    async def acknowledge_press(self, press: ButtonPress) -> None:
+        """Tell the platform the press was handled. No-op by default."""
+
+    async def listen(
+        self,
+        on_event: Callable[[InboundEvent], Awaitable[object]],
+        *,
+        on_press: Callable[[ButtonPress], Awaitable[object]] | None = None,
+        replace_webhook: bool = False,
+    ) -> None:
+        """Receive messages without a webhook until cancelled; the default cannot."""
+        raise ListenRefused(f"{type(self).__name__} has no way to listen without a webhook.")
 
 
 async def send(to: Recipient, text: str) -> None:
@@ -131,6 +166,8 @@ def split_text(text: str, max_length: int) -> list[str]:
 
 
 __all__ = [
+    "ButtonPress",
+    "ListenRefused",
     "MessengerIntegration",
     "NotDelivered",
     "Recipient",

@@ -37,7 +37,7 @@ AI_SDK_INTEGRATIONS = {
 path("api/integrations/", include("django_ai_sdk.integrations.webhooks.urls")),
 ```
 
-The view verifies and queues the event. A `django_tasks` worker runs the agent and posts the reply, so you need a worker: `manage.py ai_sdk_worker` with `DBOSTaskBackend`, or `manage.py db_worker` with `django_tasks_db`. The SDK serves each integration at `api/integrations/<name>/webhook/`.
+The view verifies and queues the event. A `django_tasks` worker runs the agent and posts the reply, so you need a worker: `manage.py ai_sdk_worker` with `DBOSTaskBackend`, or `manage.py db_worker` with `django_tasks_db`. The SDK serves each integration at `api/integrations/<name>/webhook/`. A messaging integration with buttons also gets `api/integrations/<name>/interaction/` for presses (see [Buttons](messaging.md#buttons)). To receive messages without a public URL, see [Listening](messaging.md#listening-without-a-public-url).
 
 ## How an event is handled
 
@@ -158,7 +158,7 @@ Register the webhook once:
 curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
   -d url=https://example.com/api/integrations/telegram/webhook/ \
   -d secret_token=$TELEGRAM_WEBHOOK_SECRET \
-  -d 'allowed_updates=["message"]'
+  -d 'allowed_updates=["message","callback_query"]'
 ```
 
 Telegram echoes the secret in `X-Telegram-Bot-Api-Secret-Token`, and `verify` compares it in constant time. The integration answers text messages, strips a leading `@botname`, and threads the reply under the question, formatted with Telegram message entities. Telegram signs no timestamp, so the dedup window of a week is also the replay bound.
@@ -174,7 +174,7 @@ Slack takes these keys:
 - `BOT_TOKEN` and `SIGNING_SECRET`, from the Slack app.
 - `ALLOW_FROM`, **required**. Use Slack member ids, or `"*"`. Every workspace member, guests included, can mention the app.
 
-Subscribe the app to `app_mention` and `message.im`, and point its Event Subscriptions URL at `.../api/integrations/slack/webhook/`. The integration answers the URL handshake itself.
+Subscribe the app to `app_mention` and `message.im`, and point its Event Subscriptions URL at `.../api/integrations/slack/webhook/`. The integration answers the URL handshake itself. For buttons from `ask()`, point its Interactivity Request URL at `.../api/integrations/slack/interaction/`.
 
 Signatures are Slack's v0 HMAC. The integration refuses a signature older than 300 seconds and ignores bot messages and edits. Replies go into the Slack thread that asked, as a Block Kit `markdown` block.
 
