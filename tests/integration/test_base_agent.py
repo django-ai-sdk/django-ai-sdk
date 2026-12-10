@@ -255,6 +255,26 @@ class TestTitleGenerationPrompt:
         assert task_run.call_args.kwargs["system_prompt"] == agent.get_title_generation_prompt()
         agent.run.assert_not_called()
 
+    @pytest.mark.asyncio
+    async def test_the_title_sees_the_file_names_not_the_files(self, agent):
+        from django_ai_sdk.common import Attachment
+        from django_ai_sdk.conversation.utils import generate_thread_title
+
+        agent.run = AsyncMock(return_value="Title")
+        image = Attachment(
+            document_id="d",
+            filename="cat.png",
+            data="aW1hZ2U=",
+            context="[Attached image, document id d. Call ask_image ...]",
+        )
+        message = ChatMessage(role="user", content="What is this?", attachments=[image])
+
+        await generate_thread_title(agent=agent, messages=[message])
+
+        [sent] = agent.run.call_args.args[0][0].attachments
+        assert (sent.data, sent.context) == ("", '[Attached "cat.png"]')
+        assert message.attachments[0].data == "aW1hZ2U="
+
 
 @pytest.mark.django_db
 @pytest.mark.asyncio

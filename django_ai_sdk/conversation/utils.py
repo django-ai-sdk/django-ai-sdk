@@ -27,7 +27,20 @@ async def generate_thread_title(
     thread_id: str | None = None,
     user: AbstractBaseUser | AnonymousUser | None = None,
 ) -> str | None:
-    user_messages = [m for m in messages if m.role == "user"]
+    # From what was typed and the file names: the title model may not take images,
+    # and the hints for the agent (tools, document ids) make it answer with a tool call.
+    user_messages = [
+        m.model_copy(
+            update={
+                "attachments": [
+                    a.model_copy(update={"data": "", "context": f'[Attached "{a.filename}"]'})
+                    for a in m.attachments
+                ]
+            }
+        )
+        for m in messages
+        if m.role == "user"
+    ]
     if not user_messages:
         return None
 
