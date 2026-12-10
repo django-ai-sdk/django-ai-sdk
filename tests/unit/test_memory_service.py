@@ -288,6 +288,27 @@ class TestMemoryServicePermissions:
 
 @pytest.mark.asyncio
 @pytest.mark.django_db
+class TestListMemoriesCount:
+    async def test_a_shared_public_memory_counts_each_document_once(self, django_user_model):
+        from django_ai_sdk.memories.models import Entry, Memory, MemoryUser
+        from django_ai_sdk.memories.services import MemoryService
+        from tests.mocks.permissions import memory_permissions
+
+        owner = await django_user_model.objects.acreate(email="count-owner@example.com")
+        other = await django_user_model.objects.acreate(email="count-other@example.com")
+        mem = await Memory.objects.acreate(name="shared", is_public=True)
+        await MemoryUser.objects.acreate(memory=mem, user=owner, can_manage=True)
+        await MemoryUser.objects.acreate(memory=mem, user=other)
+        for name in ("a.txt", "b.txt"):
+            await Entry.objects.acreate(memory=mem, content="x", name=name)
+
+        with memory_permissions("django_ai_sdk.permissions.MemoryDefaultPermission"):
+            listed = await MemoryService.list_memories(user=owner)
+
+        assert {m.id: m.document_count for m in listed}[str(mem.id)] == 2
+
+
+@pytest.mark.django_db
 class TestOpenMode:
     async def test_thread_service_create_with_none_user(
         self, mock_agents_registry, mock_storage_adapter_registry
