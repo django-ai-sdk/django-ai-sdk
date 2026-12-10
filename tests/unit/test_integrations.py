@@ -1742,6 +1742,27 @@ class TestIntegrationService:
 
         assert [r.name for r in rows] == ["visible"]
 
+    async def test_a_bot_account_is_listed_for_its_owner_only(self):
+        from types import SimpleNamespace
+
+        from django_ai_sdk.integrations.models import IntegrationAccount
+        from django_ai_sdk.integrations.services import is_listed_for
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        admin = await UserFactory.acreate(is_superuser=True)
+        owned = IntegrationAccount(integration_type="telegram", name="telegram-own", owner=owner)
+        shared = IntegrationAccount(integration_type="telegram", name="telegram-shared")
+        owned_bot = SimpleNamespace(account=owned)
+        shared_bot = SimpleNamespace(account=shared)
+
+        assert is_listed_for(owned_bot, owner)
+        assert not is_listed_for(owned_bot, other)
+        assert is_listed_for(owned_bot, admin)
+        assert not is_listed_for(owned_bot, None)
+        assert is_listed_for(shared_bot, other)
+
     async def test_list_for_user_isolates_a_broken_integration(self):
         from django_ai_sdk.integrations.base import IntegrationStatus
         from django_ai_sdk.integrations.services import IntegrationService

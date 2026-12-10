@@ -127,7 +127,7 @@ account.set_secrets({
 await account.asave()
 ```
 
-The SDK then serves that bot at `api/integrations/telegram-support/webhook/`, and the admin lists the rows. The `integration_type` must be registered by an installed app, and the code-registered integrations and `MCPServerConfig` rows win a name clash; `full_clean()`, which the admin runs, refuses both. Saving or deleting a row updates the registry at once. The admin shows which keys a row stores, never their values. Leave its Secrets box blank to keep them, or enter `{}` to clear them. Deleting the owner keeps the row and clears `owner`.
+The SDK then serves that bot at `api/integrations/telegram-support/webhook/`, and the admin lists the rows. The `integration_type` must be registered by an installed app, and the code-registered integrations and `MCPServerConfig` rows win a name clash; `full_clean()`, which the admin runs, refuses both. Saving or deleting a row updates the registry at once. The admin shows which keys a row stores, never their values. Leave its Secrets box blank to keep them, or enter `{}` to clear them. Deleting the owner keeps the row and clears `owner`. A row with an `owner` appears in the integrations list (`GET /integrations/`) only for that owner and superusers; a row without one appears for everyone allowed to use it.
 
 A row reads each key from its own secrets first, then from `AI_SDK_INTEGRATIONS[<row name>]`. It never reads the entry of its `integration_type`, so a row cannot borrow another bot's token. The signature check still gates every request, and a row without its webhook secret gets a 404 like any unconfigured integration.
 
