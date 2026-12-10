@@ -130,7 +130,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     tool_artifacts: dict[str, ToolArtifact] = {}
 
-    agents: list[type[Agent]] = []
+    agents: list[type[Agent] | Agent] = []
 
     max_agent_steps: int = 6
     max_tool_calls: int | None = 6
@@ -372,6 +372,12 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         result.extend(self.get_attachment_tools(thread_id))
         return result
 
+    async def get_agents(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> list[type[Agent] | Agent]:
+        """The subagents for this turn: classes, or instances such as a RuntimeAgent."""
+        return list(self.agents)
+
     async def get_agent_tools(
         self,
         thread_id: str = "",
@@ -384,37 +390,39 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.agents.subagent import (
             SubagentStreamFilter,
             build_subagent,
+            subagent_key,
             subagent_response,
             subagent_tool_name,
         )
         from django_ai_sdk.permissions import PermissionDenied
 
         tools: list[Any] = []
-        seen_classes: set[str] = set()
+        seen: set[str] = {self.agent_id}
         used_names: set[str] = set()
 
-        for subagent_cls in self.agents:
-            path = f"{subagent_cls.__module__}.{subagent_cls.__qualname__}"
-            if path in seen_classes or subagent_cls is self.__class__:
+        for entry in await self.get_agents(user):
+            key = subagent_key(entry)
+            if key in seen or entry is self.__class__:
                 continue
-            seen_classes.add(path)
+            seen.add(key)
+            subagent_cls = entry if isinstance(entry, type) else type(entry)
 
             try:
-                await AgentService.has_perms(user, Operation.VIEW_AGENT, agent=subagent_cls)
+                await AgentService.has_perms(user, Operation.VIEW_AGENT, agent=entry)
             except PermissionDenied:
                 logger.info(
                     f"Skipping subagent {subagent_cls.__name__!r}: user lacks VIEW_AGENT permission"
                 )
                 continue
 
-            built = await build_subagent(subagent_cls, thread_id=thread_id, user=user)
+            built = await build_subagent(entry, thread_id=thread_id, user=user)
             if built is None:
                 continue
             haystack_agent, subagent = built
             agent_id = subagent.agent_id
 
             name = _claim_tool_name(
-                subagent_tool_name(subagent_cls), used_names, agent_id.replace("-", "")[:6]
+                subagent_tool_name(entry), used_names, agent_id.replace("-", "")[:6]
             )
             logger.info(
                 f"Enabled subagent tool {name!r} ({subagent_cls.__name__}) on coordinator {self.__class__.__name__}"
@@ -424,15 +432,14 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 ComponentTool(
                     component=SubagentStreamFilter(
                         haystack_agent,
-                        name=subagent_cls.name or name,
+                        name=entry.name or name,
                         subagent=subagent,
                         thread_id=thread_id,
                         user=user,
                     ),
                     name=name,
                     description=(
-                        subagent_cls.description
-                        or f"Delegate this task to {subagent_cls.__name__}."
+                        entry.description or f"Delegate this task to {subagent_cls.__name__}."
                     ),
                     parameters={
                         "type": "object",

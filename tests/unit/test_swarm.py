@@ -843,6 +843,32 @@ class TestCoordinatorGetAgentTools:
         prompt = SubAgent().get_system_prompt()
         assert "Available subagents" not in prompt
 
+    @pytest.mark.asyncio
+    @pytest.mark.django_db(transaction=True)
+    async def test_runtime_agents_from_get_agents_are_one_subagent_per_row(self):
+        from uuid import uuid4
+
+        from django_ai_sdk.agents.models import AgentSettings
+        from django_ai_sdk.agents.runtime import RuntimeAgent
+
+        def row(name: str) -> AgentSettings:
+            return AgentSettings(id=uuid4(), name=name, slug=str(uuid4()), agent="test")
+
+        hr, it, own = row("Helper"), row("Helper"), row("Coordinator")
+
+        class Coordinator(RuntimeAgent):
+            async def get_agents(self, user=None):
+                return [RuntimeAgent(hr), RuntimeAgent(it), RuntimeAgent(hr), RuntimeAgent(own)]
+
+        user = MagicMock(is_authenticated=True)
+        with patch(
+            "django_ai_sdk.agents.base.Agent.get_llm",
+            return_value=MockChatGenerator(responses=["ok"]),
+        ):
+            tools = await Coordinator(own).get_agent_tools(thread_id="t1", user=user)
+
+        assert [t.name for t in tools] == ["helper", f"helper_{str(it.id).replace('-', '')[:6]}"]
+
 
 class TestSwarmEndToEnd:
     @pytest.mark.asyncio
