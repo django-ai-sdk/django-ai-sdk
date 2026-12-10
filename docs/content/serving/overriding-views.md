@@ -8,10 +8,6 @@ The [ready-made endpoints](views-and-routing.md#pick-a-starting-point) are meant
 
 Extend the endpoints instead of rewriting them. Call the SDK's own endpoint (Ninja) or `super()` (DRF) and adjust the result. Call the services directly only when the response has to look completely different.
 
-:::note
-Every recipe on this page runs in the test suite (`tests/unit/test_overriding_views.py`), so it stays correct as the SDK changes.
-:::
-
 ## django-ninja
 
 `get_*_router()` returns a new `Router` on every call. Change it before you mount it.
@@ -30,7 +26,7 @@ async def export_thread(request, thread_id: str):
 api.add_router("/", router)
 ```
 
-Or keep your endpoints in your own `Router` and mount it on the same `NinjaAPI`; the [studio demo](https://github.com/django-ai-sdk/studio) does this for its health, digest and account endpoints.
+Or keep your endpoints in your own `Router` and mount it on the same `NinjaAPI`.
 
 ### Replace an endpoint
 

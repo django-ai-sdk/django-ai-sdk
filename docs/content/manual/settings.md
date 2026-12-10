@@ -6,7 +6,7 @@ sidebar:
 
 This page lists every `AI_SDK_*` Django setting with its default and purpose. Most settings are optional, and the defaults work without configuration.
 
-The SDK reads settings with `getattr(settings, ...)` at call time, and caches them where noted. No setting needs a dev server restart beyond Django's normal settings reload.
+The SDK reads settings at call time, and caches them where noted. No setting needs a dev server restart beyond Django's normal settings reload.
 
 ## Agent registration and runtime agents
 
@@ -57,7 +57,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 | --- | --- | --- |
 | `AI_SDK_MCP_DISCOVERY_CACHE_TTL` | `3600` | Seconds OAuth discovery results are cached in-process. |
 | `AI_SDK_MCP_DISCOVERY_TIMEOUT` | `10` | Seconds for a single OAuth discovery request. |
-| `AI_SDK_MCP_ALLOWED_ISSUER_DOMAINS` | `None` | Allow-list of OAuth issuer domains (e.g. `["accounts.notion.com"]`). `None` allows any issuer; `[]` rejects all. When set, the discovered token endpoint must also be on the issuer's host. Defense-in-depth against compromised MCP servers. Discovered OAuth endpoints must always be https on a public host. |
+| `AI_SDK_MCP_ALLOWED_ISSUER_DOMAINS` | `None` | Allow-list of OAuth issuer domains (e.g. `["accounts.notion.com"]`). `None` allows any issuer; `[]` rejects all. When set, the discovered token endpoint must also be on the issuer's host. Discovered OAuth endpoints must always be https on a public host. |
 | `AI_SDK_MCP_CLIENT_NAME` | `"MCP OAuth Client"` | Client name registered with OAuth servers during the authorization flow. |
 | `AI_SDK_MCP_SERVER_LIST_CACHE_TTL` | `30` | Seconds the integrations registry caches its server list. |
 | `AI_SDK_MCP_REFRESH_THRESHOLD_MINUTES` | `10` | Refresh OAuth tokens proactively when they expire within this many minutes. |
@@ -67,7 +67,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `AI_SDK_INTEGRATIONS` | `{}` | Per-integration configuration dict, keyed by registry name, in the shape of `DATABASES`/`CACHES`. Keys are upper-cased on read. Secrets are referenced inline, e.g. `{"github": {"TOKEN": env("GITHUB_MCP_TOKEN")}}`: there is no derived `AI_SDK_GITHUB_TOKEN` variable, because GitHub Actions already injects a conflicting `GITHUB_TOKEN`. See the [Integrations guide](../agents/integrations.md). |
+| `AI_SDK_INTEGRATIONS` | `{}` | Per-integration configuration dict, keyed by registry name, in the shape of `DATABASES`/`CACHES`. Keys are upper-cased on read. Secrets are referenced inline, e.g. `{"github": {"TOKEN": env("GITHUB_MCP_TOKEN")}}`: there is no `AI_SDK_GITHUB_TOKEN` variable. See the [Integrations guide](../agents/integrations.md). |
 | `AI_SDK_INTEGRATION_TIMEOUT` | `3` | Seconds per integration tool call. |
 | `AI_SDK_INTEGRATION_CACHE_TTL` | `900` | Seconds tool lists and statuses are cached. |
 | `AI_SDK_INTEGRATION_CB_COOLDOWN` | `60` | Seconds a failed integration stays open-circuited before retry. |
@@ -82,7 +82,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `AI_SDK_WORKFLOWS["STEPS"]` | `{}` | Step classes a JSON workflow may compose: `{"gather_thread": "apps.agents.steps.GatherStep"}`. Every type is the host's own, and the package ships none. The registry decides: an author can only name a listed type. See [Workflows](workflows.md). |
+| `AI_SDK_WORKFLOWS["STEPS"]` | `{}` | Step classes a JSON workflow may compose: `{"gather_thread": "apps.agents.steps.GatherStep"}`. The package ships none, and a definition can only name a listed type. See [Workflows](workflows.md). |
 | `AI_SDK_WORKFLOWS["LISTENERS"]` | `{}` | Run listeners a definition may attach to the workflow or to one step: `{"console_log": "apps.agents.listeners.ConsoleLogListener"}`. Every listener is the host's own. The package ships none that a definition can name. See [Workflows](workflows.md). |
 | `AI_SDK_WORKFLOWS["SCHEDULES_ENABLED"]` | `True` | `False` makes every cron occurrence start nothing, such as on a staging copy of production; the schedules stay as they are. See [Triggers](workflows.md#triggers). |
 | `AI_SDK_WORKFLOWS["STALE_AFTER_SECONDS"]` | `900` | How long a `running` run may go without progress before the worker checks it against DBOS, and fails it when its DBOS workflow no longer runs. See [Durable runs on DBOS](workflows.md#durable-runs-on-dbos). |
@@ -113,11 +113,11 @@ A system check validates every settings dict of the SDK, `AI_SDK_OVERSIGHT` and 
 
 ## Durable chat streams
 
-:badge[durable-streams extra]{variant="outline"} Off by default: chat streams in the request, as before. On, a chat turn runs on the DBOS worker and the client follows its log, so it can leave and continue. Needs the `django_ai_sdk.durable` app and a running `ai_sdk_worker`. See [Durable chat streams](../serving/views-and-routing.md#durable-chat-streams).
+:badge[durable-streams extra]{variant="outline"} Off by default: chat streams in the request. On, a chat turn runs on the DBOS worker and the client follows its log, so it can leave and continue. Needs the `django_ai_sdk.durable` app and a running `ai_sdk_worker`. See [Durable chat streams](../serving/views-and-routing.md#durable-chat-streams).
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `AI_SDK_DURABLE_STREAMS` | `False` | Run chat turns on a thread on the worker, streamed through a log on disk. Leaving the page no longer stops a turn; `POST /threads/{id}/stop/` does. |
+| `AI_SDK_DURABLE_STREAMS` | `False` | Run chat turns on a thread on the worker, streamed through a log on disk. Leaving the page does not stop a turn; `POST /threads/{id}/stop/` does. |
 | `AI_SDK_DURABLE_STREAMS_PATH` | `""` | Folder for the stream logs. The web processes and the worker must share it (one disk or volume). Required when `AI_SDK_DURABLE_STREAMS` is on. |
 
 ## Webhooks
@@ -127,7 +127,7 @@ These settings apply to an integration that a platform pushes events into. Per-p
 | Setting | Default | Purpose |
 | --- | --- | --- |
 | `AI_SDK_WEBHOOK_TIMEOUT` | `120` | Seconds a webhook-triggered agent run may take before the channel gets a timeout reply instead. |
-| `AI_SDK_WEBHOOK_MAX_TEXT` | `4000` | Characters of the inbound question kept, so the prompt is bounded by the SDK rather than by whatever the platform accepts. |
+| `AI_SDK_WEBHOOK_MAX_TEXT` | `4000` | Characters of the inbound question kept; the rest is cut. |
 
 ## Streaming and titles
 
@@ -186,7 +186,7 @@ Set a child logger, such as `django_ai_sdk.oversight`, to change the level for o
 The SDK enqueues document processing (`memories/tasks.py`) and oversight's reflection
 and notifications (`oversight/tasks.py`) with [django-tasks](https://pypi.org/project/django-tasks/),
 a direct dependency. The backend is **not** an `AI_SDK_*` setting. It is
-Django's `TASKS` setting, and the SDK leaves that deployment decision to you.
+Django's `TASKS` setting.
 Workflow runs do not use django-tasks. They run on DBOS, in
 `./manage.py ai_sdk_worker`. See [Workflows](workflows.md).
 
@@ -235,8 +235,8 @@ TASKS = {
 }
 ```
 
-Then run the worker with `./manage.py db_worker`. The [studio demo](https://github.com/django-ai-sdk/studio) uses this
-split: the immediate backend in `DEBUG`, the database backend otherwise.
+Then run the worker with `./manage.py db_worker`. This example uses the immediate
+backend in `DEBUG` and the database backend otherwise.
 :::
 ::::
 

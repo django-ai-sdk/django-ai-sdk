@@ -50,4 +50,4 @@ Reflect masks only the stored message, and only when the stored text is the text
 
 A notification carries no turn content. While a rule's review is still open on an earlier turn of the same thread, a new match of that rule is recorded and queued but sends nothing. Once the review is resolved, the next match notifies again. The [manual](../manual/oversight.md#notifiers) has the notifiers and the event.
 
-A rule that matched because a lens failed only blocks, masks or takes tools away. It never queues or notifies, so an outage does not flood the review queue.
+A rule that matched because a lens failed only blocks, masks or takes tools away. It never queues or notifies.

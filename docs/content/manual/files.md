@@ -65,7 +65,7 @@ Binary Office formats use `BaseBinaryFileProcessor`, which also requires a match
 | `JSONTransform` | JSON string → `dict` / `list` |
 | `TextTransform` | Any input → `{"data": ...}` dict |
 
-`BaseTransform` has a single `async run(data, **kwargs)` hook. Transforms receive `agent=` when a pipeline runs with an agent. Subclass `BaseTransform` to write your own. For LLM extraction, the demo's `DocumentExtractionTransform` ([`app/studio/agents/transforms.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/transforms.py)) shows the pattern. It runs the extracted text through an agent with a `response_format`, such as the SDK's `DocumentExtraction` schema with summary, keywords, entities, facts, sections and events.
+`BaseTransform` has a single `async run(data, **kwargs)` hook. Transforms receive `agent=` when a pipeline runs with an agent. Subclass `BaseTransform` to write your own. For LLM extraction, run the extracted text through an agent with a `response_format`, such as the SDK's `DocumentExtraction` schema with summary, keywords, entities, facts, sections and events.
 
 ## Default pipeline and FileService
 
@@ -105,7 +105,7 @@ status = await aget_task_status(task_id)  # from DocumentUploadResponse.task_id
 The lifecycle behaves as follows:
 
 - **Where it runs.** With the default `django_tasks` backend, the pipeline runs inline in the upload request. A worker picks it up only once you configure a durable `TASKS` backend. See [Background Tasks](settings.md#background-tasks).
-- **Timeouts.** The task fails a run after `AI_SDK_FILE_PIPELINE_TIMEOUT` seconds (default 900), because `django_tasks` has no native timeout.
+- **Timeouts.** The task fails a run after `AI_SDK_FILE_PIPELINE_TIMEOUT` seconds (default 900).
 - **Stale processing.** A document stuck in `processing` past its deadline, the timeout plus 60 seconds, fails as orphaned when `get_document_status()` or `get_task_status()` polls its status.
 - **Cancellation.** The task checks `cancelled_at` at each `on_step` checkpoint, between the processor and the transforms, never in the middle of a call.
 - **Retry.** `retry_document()` enqueues `failed`, `pending` and `cancelled` documents again, but not `processing` or `completed` ones.
@@ -208,7 +208,7 @@ await MemoryService.delete_thread_file(thread_id, doc_id, user=request.user)
 await MemoryService.get_document_status(doc_id, user=request.user)           # DocumentStatusOut
 ```
 
-The [studio demo](https://github.com/django-ai-sdk/studio) connects this to `GET /threads/{id}/files/meta/` (`aget_thread_file_meta`), so the frontend knows how many files a thread has and which memory holds them. See [Memories](memories.md) for the full API.
+`GET /threads/{id}/file-meta/` (`aget_thread_file_meta`) tells the frontend how many files a thread has and which memory holds them. See [Memories](memories.md) for the full API.
 
 ## Fonts
 

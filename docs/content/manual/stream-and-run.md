@@ -59,16 +59,6 @@ class MyAgent(Agent):
 
 `Run.get_messages()` keeps only `user` and `assistant` messages and converts them to Haystack `ChatMessage`s. A `system_prompt` passed to `run()` goes first as a system message.
 
-:::details[Earlier shapes of Run]
-`Run` wraps a plain generator and has never taken tools. Two earlier shapes
-added them, `Run(agent=prebuilt_agent)` and then `Run(generator, tools=[...])`.
-Both were deleted because no code called them. The second also built an
-*ungoverned* Haystack Agent from a generic step-cap setting instead of the
-calling agent's own limits. A subagent class run headless would have lost its
-own `max_agent_steps` without any error. [Headless tool runs](#headless-tool-runs)
-below describes the shape that replaced them.
-:::
-
 ## Headless tool runs
 
 ::image[Headless Tool Run Flow]{src="../images/graphs/headless_tool_run_flow.svg" caption="agent.run(tools=True): one call, one final answer."}
@@ -82,55 +72,22 @@ command: code that needs tool access while nobody watches a live response.
 answer = await agent.run(messages, tools=True)
 ```
 
-`Agent.run()` takes the headless path only when both conditions hold:
-
-```python
-resolved = self.response_format if response_format is self._UNSET else response_format
-with_tools = tools and resolved is None
-```
+`Agent.run()` runs its tools only when both conditions hold:
 
 - **`tools` is `True`.** This is opt-in. Resolving tools calls `self.get_tools()`, which reaches every configured integration. A one-shot call, such as title generation or structured extraction, pays that cost only when it asks for tools.
-- **`resolved is None`.** No `response_format` is set. The SDK does not support structured output and a tool loop together, see [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop). If both are set, `response_format` wins without a warning and tools are never resolved.
+- **No `response_format` applies**: none is passed, and the agent sets none. An explicit `response_format=None` overrides the agent's. The SDK does not support structured output and a tool loop together, see [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop). If both are set, `response_format` wins without a warning and tools are never resolved.
 
-`get_run_adapter()` must return a `Run`. Oversight runs as hooks on its Haystack Agent, so another adapter would run unchecked, and `Agent.run()` raises `TypeError` for it. `Agent.run()` then hands the loop to `Run`, which runs it as a Haystack Agent:
+`get_run_adapter()` must return a `Run`. For any other adapter `Agent.run()` raises `TypeError`.
 
-```python
-return await adapter.run(
-    sent,
-    rendered_prompt,
-    response_format=resolved,
-    tools=await self.get_tools(thread_id=thread_id or "", user=user) if with_tools else None,
-    max_agent_steps=self.max_agent_steps if with_tools else None,
-    hooks=default_hooks(self),
-    request=TurnRequest(agent=self, channel=channel, user=user, thread_id=thread_id, ...),
-)
-```
+A headless run uses the agent's own `max_agent_steps` and hooks, the same as when
+it is delegated to as a [subagent](agent.md#subagent-delegation). A class with
+`max_agent_steps = 4` gets 4 steps either way.
 
-`build_subagent()` uses **the same assembly** to turn a subagent into a
-Haystack `Agent` for streamed delegation, see [Subagent
-Delegation](agent.md#subagent-delegation). `default_hooks(self)` and
-`max_agent_steps=self.max_agent_steps` come from the calling agent, not from a
-generic constant. A class with `max_agent_steps = 4` gets 4 steps when it is
-delegated to live and when it runs headless. The assembly exists in one
-function, `default_hooks()`.
-
-The return value is the last message's text. There is no digest and no
-synthesis pass when the step cap cuts the loop short. `subagent_response()`
-does that for the coordinator and subagent handoff, where a lost result means
-a lost answer to the user in the middle of a conversation. A headless run has
-no ongoing conversation, so the caller gets the last message's text whether
-the loop finished or not.
-
-:::caution
-No shipped code calls `agent.run(tools=True)` yet, in `django_ai_sdk` or in
-the [studio demo](https://github.com/django-ai-sdk/studio). Tests cover the mechanism, but there is no example to copy.
-A workflow step that needs tool access is the likely first caller.
-:::
+The return value is the last message's text, whether the loop finished or the
+step cap cut it short. No summary of the cut-short loop is written.
 
 Under an [oversight](oversight.md#agents-and-runs) policy, `Agent.run()` is one
-turn. Oversight runs inside the Haystack Agent as hooks from
-`django_ai_sdk.oversight.plugin`, and `run_with_oversight` adds them on every run.
-The `TurnRequest` says whose turn it is. `run_with_oversight` opens its turn, then:
+turn, and oversight runs these hooks:
 
 ::::trace[An overseen run]
 :::step[GateQuestionHook]{icon="eye"}
@@ -176,7 +133,7 @@ Stream(
 
 ### Pipeline vs agent component
 
-If the pipeline's first component is a Haystack `Agent`, `Stream` calls `agent.run_async(...)` with the streaming callback. Otherwise it runs `pipeline.run_async({"messages": ...})`. Both paths put chunks on a queue, and `Stream.get_events()` reads them as events.
+If the pipeline's first component is a Haystack `Agent`, `Stream` calls `agent.run_async(...)` with the streaming callback. Otherwise it runs `pipeline.run_async({"messages": ...})`.
 
 ### `stream()`
 

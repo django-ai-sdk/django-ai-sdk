@@ -16,9 +16,8 @@ An agent that answers messages with streamed responses. By the end, you'll have 
 
 ::install[django-ai-sdk]{tools="uv pip"}
 
-The Haystack runtime is a plain dependency, not an extra. The adapters, pipelines
-and generators are Haystack components. Everything else is opt-in, so you install
-only what you use:
+Haystack comes with the SDK. Everything else is opt-in, so you install only what
+you use:
 
 | Extra | Brings | Cost |
 | --- | --- | --- |
@@ -30,20 +29,17 @@ only what you use:
 | `transformers` | runs a Hugging Face model locally | pulls torch (about 500 MB) |
 | `all` | everything above | |
 
-::::details[Why a missing extra fails on first use]
-Each optional feature lives in its own module that imports its package at the top,
-and the SDK loads those modules on first use. So a Qdrant project never installs
-chromadb, and an OpenAI project never installs mistral. Use a feature whose extra
-is missing and you get the import error naming the package, for example
+::::details[What a missing extra looks like]
+A missing extra fails when you first use the feature, not at startup. You get the
+import error naming the package, for example
 `No module named 'haystack_integrations.document_stores.qdrant'`. The table above
 says which extra provides it.
 ::::
 
 :::caution[Streaming needs an ASGI server]
-Streaming needs an ASGI server, but the SDK does not choose one for you. Install
-daphne, uvicorn or hypercorn yourself. The SDK doesn't depend on the packages the
-[studio demo](https://github.com/django-ai-sdk/studio) happens to use either: allauth, DRF, django-cors-headers or a
-`django-tasks` backend.
+Streaming needs an ASGI server. Install daphne, uvicorn or hypercorn yourself. If
+you copy code from the [studio demo](https://github.com/django-ai-sdk/studio), install
+what it uses yourself too: allauth, DRF, django-cors-headers or a `django-tasks` backend.
 :::
 
 ::install[django-ai-sdk[haystack]]{tools="uv pip"}
@@ -198,8 +194,8 @@ async def chat(request, payload: ChatRequest):
 ```
 
 The `as_view()` method does the rest:
-- Protocol conversion (Vercel AI SDK Data Stream Protocol in, `ChatMessage`s internally)
-- Building the pipeline adapter and streaming to the model
+- Reading the Vercel AI SDK messages from the request
+- Running your `get_pipeline_adapter()` and streaming from the model
 - Returning an SSE `StreamingHttpResponse`
 
 ## Add to URLs

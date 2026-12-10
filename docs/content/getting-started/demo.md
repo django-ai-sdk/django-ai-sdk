@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-[Studio](https://github.com/django-ai-sdk/studio/) is the demo project for the SDK. It lives in its own repository, so you can read a complete project without the SDK's internals around it.
+[Studio](https://github.com/django-ai-sdk/studio/) is the demo project for the SDK. It lives in its own repository.
 
 - **`app/`**: a Django project with chat agents, swarms, deep research, memories and RAG, workflows with a worker, oversight, MCP integrations, and both the django-ninja and DRF APIs.
 - **`mac/`**: native SwiftUI clients for macOS, iPhone and iPad. They stream chat, let you build agents and run workflows against the Django app.

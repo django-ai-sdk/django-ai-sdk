@@ -274,7 +274,7 @@ A runtime agent (an `AgentSettings` row) has no class of its own. It runs under 
 
 ## Every SDK entry point is a turn
 
-A policy is a promise about an agent, not about one endpoint. If chat checked the question but `POST /agents/{id}/run/` answered the same question unchecked, the policy would hold only for whoever came in through the checked endpoint. So every SDK entry point opens a turn under the agent's policy, and an agent without a policy (and no `DEFAULT_POLICY`) does no oversight work at all. The paths outside these entry points are listed under [Limitations](#limitations).
+Every SDK entry point opens a turn under the agent's policy, so the policy holds whichever endpoint a question comes in through. An agent without a policy (and no `DEFAULT_POLICY`) does no oversight work at all. The paths outside these entry points are listed under [Limitations](#limitations).
 
 | Entry point | Channel | When the policy blocks |
 | --- | --- | --- |
@@ -296,7 +296,7 @@ except Blocked as blocked:
     log.info("stopped at %s, turn %s", blocked.stage, blocked.turn_id)
 ```
 
-`Blocked` lives in `django_ai_sdk.errors`, so you can catch it without the oversight app installed. It carries `message` (show it as the reply), `stage` (`"gate"` or `"finish"`) and `turn_id`. A block is an exception, not a returned string. With a `response_format` there is no way to return it as the model, and a refusal stored silently as "the answer" would be worse.
+`Blocked` lives in `django_ai_sdk.errors`, so you can catch it without the oversight app installed. It carries `message` (show it as the reply), `stage` (`"gate"` or `"finish"`) and `turn_id`. A block is an exception, not a returned string, with or without a `response_format`.
 
 Under a policy, `run()`:
 
@@ -309,7 +309,7 @@ Under a policy, `run()`:
 `run()` takes two keyword arguments for this:
 
 - `channel`: where the turn came from, a name you pick, such as `"cron"` or `"api:extract"`. The turn is recorded on it, and `get_oversight()` sees it too, so a policy can tell this caller apart. Leave it out (`None`) and the turn is recorded on `"default"`. The SDK's own entry points use `chat`, `api`, `subagent`, `workflow:<workflow>:<step>` and `dry_run`.
-- `oversight`: `None` (the default) keeps the agent's own policy. A class replaces it for this call. `False` runs unguarded. Use `False` only in code you trust with the agent unguarded, such as the SDK's own title generation. The SDK's HTTP endpoints never pass it.
+- `oversight`: `None` (the default) keeps the agent's own policy. A class replaces it for this call. `False` runs unguarded. Use `False` only in code you trust with the agent unguarded. The SDK's HTTP endpoints never pass it.
 
 ### Nested runs and subagents
 
@@ -323,7 +323,7 @@ A turn that has closed is never joined. A task started inside it that outlives i
 
 ### Overriding `run()`
 
-The policy's checks are hooks on the Haystack run that `Agent.run()` starts. A subclass's own `run()` is checked where it calls `super().run()`. That run gates the question, checks its tool calls and finishes its answer. An override that answers some messages itself (a command, a canned reply) and passes the rest to `super().run()` is fine, but what it answers itself is not judged. An override that never calls `super().run()` replaces the checked run, so its model calls go unchecked.
+A subclass's own `run()` is checked where it calls `super().run()`. That run gates the question, checks its tool calls and finishes its answer. An override that answers some messages itself (a command, a canned reply) and passes the rest to `super().run()` is fine, but what it answers itself is not judged. An override that never calls `super().run()` replaces the checked run, so its model calls go unchecked.
 
 ### Model calls of your own: `run_with_oversight()`
 
@@ -354,13 +354,13 @@ A workflow step's `self.turn()` calls it ([the manual](../manual/oversight.md#th
 
 The other paths oversight does not watch for you are listed under [Limitations](#limitations).
 
-Every run reports its token usage to its turn, from Haystack's `token_usage`.
+Every run reports its token usage to its turn.
 
 ## Where oversight hooks into the SDK
 
-For whoever works on the SDK itself. Oversight is a Haystack plugin, `django_ai_sdk.oversight.plugin`: hooks a Haystack Agent runs, one per concern, and `run_with_oversight()`, which runs the Agent inside its turn.
+Oversight is a Haystack plugin, `django_ai_sdk.oversight.plugin`: hooks a Haystack Agent runs, one per concern, and `run_with_oversight()`, which runs the Agent inside its turn.
 
-:::details[Hook points and the SDK call sites they guard]
+:::details[Hook points]
 | Hook point | Hook | What it does |
 | --- | --- | --- |
 | `before_run` | `GateQuestionHook` | Judges the history and the question in the run's messages; masks them, or ends the run with the block message before the first model call. |
@@ -371,19 +371,9 @@ For whoever works on the SDK itself. Oversight is a Haystack plugin, `django_ai_
 | `after_run` | `RecordUsageHook` | Adds the run's model and token usage to its turn, in a sync run too. |
 | `after_run` | `JudgeAnswerHook` | Gives the sources to the turn, and judges the answer (pass, mask or withhold). |
 
-`run_with_oversight(agent, messages, turn=TurnRequest(...))` opens the turn under the agent's policy, or joins the outer one (same policy or none). Another policy opens a child turn. The `TurnRequest` names the agent, channel (`None` records `default`), person and thread, and what the caller wants along the way (`history_vouched`, `on_gated`, `read_answer`, `answer_schema`, `keep_open`). The run's `hook_context` carries it to the hooks, and it holds what oversight decided once the run returns (`turn.guard`, `turn.raise_if_blocked()`). Haystack skips `after_run` when a run raises or is cancelled, so `run_with_oversight()` closes the turn with the error then. The hooks save and load with the Agent. A sync run (`run_with_oversight_sync()`) cannot open a turn. Inside one it joins, and when it would need one of its own it raises `RuntimeError`. A caller that wants to answer instead asks `needs_own_turn_sync(turn)` first.
+`run_with_oversight(agent, messages, turn=TurnRequest(...))` opens the turn under the agent's policy, or joins the outer one (same policy or none). Another policy opens a child turn. The `TurnRequest` names the agent, channel (`None` records `default`), person and thread, and what the caller wants along the way (`history_vouched`, `on_gated`, `read_answer`, `answer_schema`, `keep_open`). It holds what oversight decided once the run returns (`turn.guard`, `turn.raise_if_blocked()`). When a run raises or is cancelled, `run_with_oversight()` closes the turn with the error. The hooks save and load with the Agent. A sync run (`run_with_oversight_sync()`) cannot open a turn. Inside one it joins, and when it would need one of its own it raises `RuntimeError`. A caller that wants to answer instead asks `needs_own_turn_sync(turn)` first.
 
-The SDK joins the plugin in one place. `run_with_oversight()` runs a copy of every Haystack Agent with the hooks in their places, whether `ToolAgent` built it or someone did by hand. A run that names no SDK agent in its `TurnRequest` joins the turn it runs in. Outside one it runs under `DEFAULT_POLICY` and is recorded as "Haystack agent". Without `DEFAULT_POLICY` it opens no turn. That includes a plain `Run(generator).run()`. A side call opts out on purpose with `TurnRequest(oversight=False)`, as `run_side_task` does for titles, suggestions, citations and artifact extraction. Like `run(oversight=False)`, it does not join the outer turn either. The call sites carry an `# Oversight:` comment, so `grep -rn "Oversight:" django_ai_sdk` finds them. The modules of `django_ai_sdk.oversight` the SDK may import are listed, each with the reason, in `SEAMS` in `tests/oversight/test_layers.py`, which fails on any other import.
-
-| SDK file, function | What it guards | Oversight entry point |
-| --- | --- | --- |
-| `oversight/plugin/__init__.py`, `run_with_oversight()` | Every Haystack Agent the SDK runs: chat, `run()`, subagents. | `oversight.plugin.run_with_oversight` |
-| `agents/base.py`, `Agent.run()` | Every `run()`: it picks the history (`oversight.history.history_for`) and runs the `Run` adapter's Haystack Agent with the plugin's hooks. `get_run_adapter()` must return a `Run`. An overridden `run()` that calls its own model is not checked. | `oversight.plugin.run_with_oversight` |
-| `agents/base.py`, `Agent.as_view()`, `agents/chat.py` | A chat turn: it picks the history (`history_for`) and gives the `Stream` a `TurnRequest`; its `on_gated` stores the question once the gate passed it, so a blocked question is never stored. An adapter that is not a `Stream` over an Agent is blocked (`close_unguardable`) unless the policy fails open. | `oversight.plugin.run_with_oversight` |
-| `adapters/base.py`, `Stream` | Showing what the run decided: the answer held while an enforced rule may change it at finish (`policy.holds_answer()`), tool cards masked as they stream (the stream sees a result before `after_tool`), the finished answer passed, masked or withheld, a gate block streamed, and the turn closed once the answer is stored. | `oversight.stream.StreamTurn` |
-| `agents/subagent.py`, `SubagentStreamFilter.run_async()` | A delegation: its run joins the coordinator's turn or opens a child turn under the subagent's policy, which judges the response the coordinator reads. A synchronous `run()` that would need one is blocked. | `oversight.plugin.run_with_oversight` |
-| `oversight/turns.py`, `run_side_task()` (title, suggestions, citations) | Nothing, on purpose: side calls over a turn already judged run with `oversight=False`. | — |
-| `contrib/ninja/agents.py`, `contrib/ninja/threads.py`, `contrib/drf/views.py` | The HTTP run endpoints: they call `Agent.run(channel="api")` and answer `Blocked` as `"blocked": true`. | `Agent.run()`, above |
+`run_with_oversight()` runs a copy of any Haystack Agent with the hooks in their places, whether the SDK built it or you did. `get_run_adapter()` must return a `Run`, and a chat adapter that is not a `Stream` over an Agent is blocked unless the policy fails open. A run that names no SDK agent in its `TurnRequest` joins the turn it runs in. Outside one it runs under `DEFAULT_POLICY` and is recorded as "Haystack agent". Without `DEFAULT_POLICY` it opens no turn. That includes a plain `Run(generator).run()`. A side call opts out with `TurnRequest(oversight=False)`, as the SDK's titles, suggestions, citations and artifact extraction do. Like `run(oversight=False)`, it does not join the outer turn either.
 
 Model calls of your own reach oversight through `run_with_oversight()`, described under [Model calls of your own](#model-calls-of-your-own-run_with_oversight).
 :::
@@ -404,7 +394,7 @@ A mask that cannot point at what it should mask blocks instead: when an enforced
 
 ## History
 
-History the server did not store itself is judged at the gate on every turn. The gate's lenses on the question check every earlier user and assistant message (`TurnGuard.gate_history`) and mask them message by message. The turn is blocked if any message is blocked. That is the history a stateless run endpoint (`POST /agents/{id}/run/`), a chat without a thread, a `run()` from your code or a workflow's `history` inputs bring. A client can put anything in it. So a stateless caller pays for judging its history on every request. That cost is bounded. Only the latest 20 earlier messages and attachment contexts are judged (`guard.stages.MAX_HISTORY_JUDGED`), four at a time, and what comes before them is withheld from the model unread (passed on as it is, and recorded as an error, when the policy fails open). The question and the history judged with it count together against `MAX_INPUT_CHARS`.
+History the server did not store itself is judged at the gate on every turn. The gate's lenses on the question check every earlier user and assistant message (`TurnGuard.gate_history`) and mask them message by message. The turn is blocked if any message is blocked. That is the history a stateless run endpoint (`POST /agents/{id}/run/`), a chat without a thread, a `run()` from your code or a workflow's `history` inputs bring, so a stateless caller pays for judging its history on every request. Only the latest 20 earlier messages and attachment contexts are judged, four at a time, and what comes before them is withheld from the model unread (passed on as it is, and recorded as an error, when the policy fails open). The question and the history judged with it count together against `MAX_INPUT_CHARS`.
 
 A thread has its history judged once, each message on its own turn:
 
@@ -413,7 +403,7 @@ A thread has its history judged once, each message on its own turn:
 
 ## What the person sees: auto and live
 
-- **Auto** (the default, `stream_mode = "auto"` on the policy or `STREAM_MODE`). The answer is held while an enforced rule may mask or withhold it at finish, and streams live otherwise. The SDK decides this on each turn, so a rule switched to enforce holds the next answer. A policy in report mode streams live. A held answer, and what its tools were given and found, is shown only once finish passed it. Meanwhile the chat shows which tools run. Reasoning is then neither shown nor stored, because no lens judges it. Tool cards show what the model saw, its tool results masked at the tool stage. To keep something out of the tool cards, mask it there. Rows an artifact tool wrote with an answer that is withheld are deleted with it. A withheld answer also drops every tool call's arguments and result, from the store and the released cards, except a tool's receipt ([Tool receipts](../agents/agents.md#tool-receipts)): the keys it declared, so a workflow run it started can still be found.
+- **Auto** (the default, `stream_mode = "auto"` on the policy or `STREAM_MODE`). The answer is held while an enforced rule may mask or withhold it at finish, and streams live otherwise. The SDK decides this on each turn, so a rule switched to enforce holds the next answer. A policy in report mode streams live. A held answer, and what its tools were given and found, is shown only once finish passed it. Meanwhile the chat shows which tools run. Reasoning is then neither shown nor stored. Tool cards show what the model saw, its tool results masked at the tool stage. To keep something out of the tool cards, mask it there. Rows an artifact tool wrote with an answer that is withheld are deleted with it. A withheld answer also drops every tool call's arguments and result, from the store and the released cards, except a tool's receipt ([Tool receipts](../agents/agents.md#tool-receipts)): the keys it declared, so a workflow run it started can still be found.
 - **Live** (`stream_mode = "live"`). The answer reaches the client as the model writes it. Nothing judges it while it streams. Finish fixes it once the stream ends. When finish blocks or masks, the last part tells the client to replace the answer on screen, and the stored message is already the fixed one. An answer is never cut off mid-stream.
 - **Tool calls**, in either mode, while an enforced rule may block a call for what it holds. A call's arguments reach the client with its result, once the tool stage let the call run, and a blocked call's arguments are not sent or stored. The policy of the turn that streams decides this. A subagent's calls under a stricter policy of its own are checked and recorded in its own turn, and streamed as the coordinator's policy says.
 - **Reflect** fixes only the stored copy. It runs after the stream has closed and pushes nothing to the client. The stored message is masked and carries a notice, so a reloaded thread shows it as adjusted.
@@ -430,7 +420,7 @@ What the gate, the tool stage and finish did reaches the chat client as a `data-
 {"turn_id": "...", "stage": "gate", "outcome": "masked", "input": "Mail me at [EMAIL]"}
 ```
 
-Every key, the finish reasons and how the notices are stored are in [the manual](../manual/oversight.md#client-notices). By default (`CLIENT_DETAIL`) a part is sent only when an enforced rule acted in a way the person sees, and it names no rules, because rule names and every stage's answers would say what the policy tests. A queue or a notification is never told on its own, so a client cannot probe the policy with it. A blocked tool call reaches the client as that tool's result, `{"refused": "<the Block's message>"}`.
+Every key, the finish reasons and how the notices are stored are in [the manual](../manual/oversight.md#client-notices). By default (`CLIENT_DETAIL`) a part is sent only when an enforced rule acted in a way the person sees, and it names no rules. A queue or a notification is never told on its own. A blocked tool call reaches the client as that tool's result, `{"refused": "<the Block's message>"}`.
 
 ## Where turn content goes
 
@@ -483,10 +473,10 @@ The **rows** (the turn, its answers and matches) and the review items keep, at e
 | --- | --- |
 | `none` | Nothing: there is no content, and no reasons, names or scores anywhere. |
 | `metadata` | The lengths of the question and answer, the sources' kinds and the tool names. No text at all: no title, URL, source key, reason, name or score. |
-| `masked` | Text, every string of it masked: the question, the answer, the history, every field of the sources (content, title, URL, key) and of the tool calls (arguments and results), reasons, names and per-item scores (their keys masked). Masked by the built-in patterns (every personal data kind, the country kinds too, and every secret); then every stretch of the question, the answer or the sources that any lens of the turn pointed at (three characters or more) is replaced, wherever it occurs, by the label the lens gave it: `[PERSON]`. An answer a rule withheld or replaced is kept as the model gave it, masked the same way, beside what was shown instead (`output` and `shown_output`), so whoever reviews the stop reads what it stopped. |
+| `masked` | Text, every string of it masked: the question, the answer, the history, every field of the sources (content, title, URL, key) and of the tool calls (arguments and results), reasons, names and per-item scores (their keys masked). Masked by the built-in patterns (every personal data kind, the country kinds too, and every secret); then every stretch of the question, the answer or the sources that any lens of the turn pointed at (three characters or more) is replaced, wherever it occurs, by the label the lens gave it: `[PERSON]`. An answer a rule withheld or replaced is kept as the model gave it, masked the same way, beside what was shown instead (`output` and `shown_output`). |
 | `full` | All of that, unmasked, and what was shown where it differs from what was said. |
 
-A stretch a lens found in a tool call is masked only where the built-in patterns find it too, because the call's text is not kept to point into. Reflect writes later, into the same content. Under `masked`, what it says is masked by the built-in patterns and by what its lenses pointed at.
+A stretch a lens found in a tool call is masked only where the built-in patterns find it too. Reflect writes later, into the same content. Under `masked`, what it says is masked by the built-in patterns and by what its lenses pointed at.
 
 Under `masked`, reflect does not judge the masked content where a chat thread stores the turn. It reads the question and answer as the thread stores them, so a mask it asks for reaches the stored answer. A turn with no stored messages (a run endpoint) is judged as its content keeps it, masked.
 
@@ -519,7 +509,7 @@ Oversight keeps content in the clear, masked as `CAPTURE` says. It is not encryp
   - `run(oversight=False)`, and an agent with no policy and no `DEFAULT_POLICY`;
   - a synchronous delegation that needs a turn of its own: it is blocked ([Nested runs and subagents](#nested-runs-and-subagents)).
 
-  The SDK's own side calls run with `oversight=False` on purpose. The thread title, the follow-up suggestions and the citations are model calls over a turn already judged, and are neither judged nor recorded themselves.
+  The SDK's own side calls (the thread title, the follow-up suggestions and the citations) run with `oversight=False`. They are model calls over a turn already judged, and are neither judged nor recorded themselves.
 - **Tool results and sources are judged by gate lenses only.** A lens asks whether one carries instructions to the model only when a mask, block or `restrict_tools` rule reads that gate lens. The packs' injection rule is in report mode, so it records and withholds nothing until you enforce it (`rule_mode = "enforce"`). Recording has its price: a pattern lens adds about a millisecond per tool result, a lens with a model judge, such as the packs' injection lens once `classifier` is defined, one judge call (about 0.2 s with a hosted classifier).
 - **Reflect notices arrive by polling.** Reflect runs after the stream has closed. What it masks reaches the client only when the thread is read again.
 

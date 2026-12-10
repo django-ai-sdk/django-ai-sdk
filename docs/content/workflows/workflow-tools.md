@@ -4,7 +4,7 @@ sidebar:
   order: 2
 ---
 
-An agent can find, start and check workflows for the user it runs for. The tools live in `django_ai_sdk.workflows.tools`. Every check is `WorkflowService`'s: a tool only turns its result, or its refusal, into a sentence for the model.
+An agent can find, start and check workflows for the user it runs for. The tools live in `django_ai_sdk.workflows.tools`. The tools apply `WorkflowService`'s permission checks and turn a result or a refusal into a sentence for the model.
 
 ```python
 from django_ai_sdk import Agent
@@ -46,7 +46,7 @@ class SupportAgent(Agent):
 
 ## Inside a workflow run
 
-The runner marks every step it runs (`is_in_workflow_run()` in `django_ai_sdk.workflows.steps`). Inside a step, `start_workflow`, `resume_workflow_run` and `decide_workflow_step` refuse with `Not available inside a workflow run.`, so an agent a step runs cannot start runs in a loop or approve its own gate. Finding, checking and stopping still work.
+The runner marks every step it runs (`is_in_workflow_run()` in `django_ai_sdk.workflows.steps`). Inside a step, `start_workflow`, `resume_workflow_run` and `decide_workflow_step` refuse with `Not available inside a workflow run.` Finding, checking and stopping still work.
 
 ## Runtime agents
 

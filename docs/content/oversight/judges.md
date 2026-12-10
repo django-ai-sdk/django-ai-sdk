@@ -73,8 +73,6 @@ from django_ai_sdk.oversight import Judge, Lens
 form = Lens(name="form", judges=[Judge.all_checks(["too_short", "shouting"])], min_confidence=0)
 ```
 
-`Lens.length`, `Lens.language`, `Lens.empty_retrieval` and `Lens.tool_errors` are built this way.
-
 ## The constructors
 
 Every constructor takes `name=`, the name its answers are recorded under, and `timeout=`, the seconds before its answer is abandoned.
@@ -90,7 +88,7 @@ Every constructor takes `name=`, the name its answers are recorded under, and `t
 
 `text_chars` sets how much text a model or classifier reads at most. Leave it out to keep the judge's own limit.
 
-A judge outside your process (a model gateway or TypeSafe) sees personal data masked: emails, IBANs, card and phone numbers and IP addresses arrive as `[EMAIL]`, `[IBAN]` and so on. Secrets are always masked. `mask_personal=False` sends personal data as typed. An `Entities` lens is never masked, because it needs the raw text to locate each name.
+A judge outside your process (a model gateway or TypeSafe) sees personal data masked: emails, IBANs, card and phone numbers and IP addresses arrive as `[EMAIL]`, `[IBAN]` and so on. Secrets are always masked. `mask_personal=False` sends personal data as typed. An `Entities` lens always reads the raw text.
 
 ## Named judges and `JUDGES`
 
@@ -189,7 +187,7 @@ A function covers most logic of your own. Subclass `Judge` only for a new engine
 
 `missing()` returns why it cannot run on this deployment (a package or key absent). The judge is then not asked: it answers the error `not set up: <why>`, so `FAIL_MODE` decides, and `ai_sdk.oversight.W005` says why at startup. An answer with neither a value nor an `error` is `no verdict`, and `FAIL_MODE` applies. Override `answers(lens)` to say which lenses your judge cannot answer at all. A lens none of whose judges can run or answer it answers the error `no judge can run here`, so `FAIL_MODE` decides for it rather than skipping it. For the shape of an answer, use what the lens reads: a yes/no is a bool (or a probability of yes, 0.5 and up is yes), a label one of the lens's labels, a score 0 to 1, found things a list of labels with their `spans`. `confidence` is how sure, from 0 to 1, on your judge's own scale. Set `TEXT_CHARS` to the most text it reads.
 
-For a model that answers typed questions, hosted or local, subclass `Classifier`. Implement `question(lens)` (your API's form of a yes/no, label or score question; `None` for a lens you cannot answer) and `async classify(state, questions, *, timeout=None) -> {name: Answer}`. The base decides what the model reads per lens subject, masks secrets first, refuses a text it would have to cut, sends one stage's questions about the same turn as one call, and rates each source for a "taken from" lens. The TypeSafe judge is built this way.
+For a model that answers typed questions, hosted or local, subclass `Classifier`. Implement `question(lens)` (your API's form of a yes/no, label or score question; `None` for a lens you cannot answer) and `async classify(state, questions, *, timeout=None) -> {name: Answer}`. The base decides what the model reads per lens subject, masks secrets first, refuses a text it would have to cut, sends one stage's questions about the same turn as one call, and rates each source for a "taken from" lens.
 
 ```python
 from django_ai_sdk.oversight import Answer, Classifier, certainty

@@ -4,7 +4,7 @@ sidebar:
   order: 9
 ---
 
-Oversight v2 keeps one way to write each thing. Every v1 name it removed is listed here with what replaces it. Decisions, records and block texts stay as v1 recorded them, except where a section says otherwise. Every name below imports from `django_ai_sdk.oversight`.
+Every v1 name oversight v2 removed is listed here with what replaces it. Decisions, records and block texts stay as v1 recorded them, except where a section says otherwise. Every name below imports from `django_ai_sdk.oversight`.
 
 ## Lenses
 

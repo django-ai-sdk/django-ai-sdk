@@ -76,6 +76,6 @@ response = await stream_response(
 )
 ```
 
-`agent.as_view()` calls it internally. Call it directly when a custom view builds its own adapter, for example a one-off pipeline per request.
+`agent.as_view()` calls it. Call it directly when a custom view builds its own adapter, for example a one-off pipeline per request.
 
 Next: [Protocol Parts](protocol-parts.md), the wire format in detail.

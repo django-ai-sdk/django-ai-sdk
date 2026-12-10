@@ -48,7 +48,7 @@ urlpatterns = [
 
 `get_oversight_router()` serves the oversight review API, signed in by session with a CSRF check. See [Review API](../manual/oversight.md#review-api). DRF has no review routes. Call `OversightService` from your own view.
 
-Each `get_*_router()` builds a new Router, so you can trim it and add your own endpoints next to the SDK's without changing the router for anyone else. That is why they are functions rather than module-level routers. Ninja can't remove an endpoint from a router, so `exclude` has to happen while the router is built.
+Each `get_*_router()` builds a new Router, so you can trim it and add your own endpoints next to the SDK's without changing the router for anyone else. Pass `exclude` to leave endpoints out: Ninja can't remove an endpoint once the router is built.
 
 ```python
 router = ai_sdk_routers.get_threads_router(exclude={"delete_all_threads"})
@@ -64,7 +64,7 @@ Each thread in `GET /threads/` (Ninja and DRF alike) has a `source`, so a client
 
 List endpoints take `?limit=&offset=`. `limit` defaults to 100 and is capped at 100, the same bound as the DRF layer. A larger value is a 422. The services themselves accept `limit=None` to return everything. Over HTTP a client pages through with `offset`. An endpoint that must return everything is one you write yourself.
 
-`exclude` takes endpoint function names, which are also the OpenAPI `operationId`s; a misspelt name raises at startup. Your own routers can live on the same `NinjaAPI`, which is how the studio demo adds its health, digest and account endpoints ([`app/studio/views/ninja.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/views/ninja.py)).
+`exclude` takes endpoint function names, which are also the OpenAPI `operationId`s; a misspelt name raises at startup. Your own routers can live on the same `NinjaAPI`.
 
 `register_error_handlers()` covers the whole API, so your own endpoints on it answer errors the same way: raise `NotFound` or `UserError` from `django_ai_sdk.errors` and the client gets the matching code. See [Error Handling](errors.md).
 
@@ -112,7 +112,7 @@ Need to change what these endpoints do? See [Overriding Views](overriding-views.
 
 ### Your own views
 
-Chat is the one endpoint that is awkward to write in any framework, so the SDK ships it as a plain async Django view:
+For chat, the SDK ships a plain async Django view:
 
 ```python
 from django_ai_sdk.views.chat import ChatView
@@ -430,7 +430,7 @@ Run `python manage.py ai_sdk_worker` next to the web server. Only chats on a thr
 Turns wait in the `chat` queue, which runs 64 at a time per worker by default. A turn no worker starts within two minutes, because every slot is busy or no worker runs, is withdrawn: it leaves the queue, the thread's `active_stream_id` is cleared and the client gets an error. Resending the question then never gets two answers. The system checks cannot see whether a worker runs, only whether the apps are installed.
 
 :::caution
-Durable chat streams need Linux or macOS. durastream tells a stream's writer from its readers with `flock`, which Windows lacks; there a request following a turn would never see the worker's events. With the setting on, the check `ai_sdk.E023` fails on Windows.
+Durable chat streams need Linux or macOS. On Windows a request following a turn never sees the worker's events. With the setting on, the check `ai_sdk.E023` fails on Windows.
 :::
 
 Every event of a durable stream starts with an `id:` line, its offset in the log. Two endpoints come with it, in the Ninja router and the DRF URLs alike:

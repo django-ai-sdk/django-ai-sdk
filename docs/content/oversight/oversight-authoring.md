@@ -35,7 +35,7 @@ AI_SDK_OVERSIGHT_AUTHORING = {
 }
 ```
 
-Run `manage.py migrate`. On start the app adds a policy loader (`django_ai_sdk.oversight.register_policy_loader`), so every process, task workers included, registers the authored policies. Remove the app and policies are code's alone. Core never imports it. To remove it, run `manage.py migrate django_ai_sdk_oversight_authoring zero` first, then take it out of `INSTALLED_APPS`. From then on, the SDK refuses turns of agents that still name an authored policy.
+Run `manage.py migrate`. On start the app adds a policy loader (`django_ai_sdk.oversight.register_policy_loader`), so every process, task workers included, registers the authored policies. Remove the app and policies are code's alone. To remove it, run `manage.py migrate django_ai_sdk_oversight_authoring zero` first, then take it out of `INSTALLED_APPS`. From then on, the SDK refuses turns of agents that still name an authored policy.
 
 With the app installed, `get_oversight_router()` also serves its routes, next to the review routes. Leave them out with its `exclude=`. The [manual's permission table](../manual/oversight.md#review-api) names the model permission behind each operation.
 
@@ -110,7 +110,7 @@ The JSON has the same keys as the Python constructors:
 - **A judge** in `judges` is a name (`"judge"`), `{"maybe": "classifier"}`, or one of the two inline judges: `{"kind": "pattern", "keywords": ...}` and `{"kind": "all_checks", "checks": ["too_short", "has_url"]}`.
 - **A condition** is the JSON form of `L()`: `{"lens", "op", "value"}`, combined with `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`.
 - **An action** is `{"kind": ..., ...}` with the action's arguments: `{"kind": "block", "message": ...}`, `{"kind": "restrict_tools", "names": [...], "message": ...}`, `{"kind": "mask", "lenses": [...], "message": ...}`, `{"kind": "queue", "queue": ...}`, `{"kind": "notify", "severity": ..., "to": ...}`. A notify without `to`, or with `null`, sends to every notifier; `[]` only marks the turn.
-- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, or when it is `DEFAULT_POLICY`. Which policy an agent runs is code's choice. What an authored policy holds is the operator's.
+- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, or when it is `DEFAULT_POLICY`.
 
 From Python, `AuthoringService` does the same, with the same checks:
 
@@ -130,7 +130,7 @@ An authored policy is checked as code's are (every lens has what answers it, eve
 - **extend an authored policy**: only code's policies and the packs;
 - **change an inherited lens or rule**: a lens or rule of its own may not take a name it inherits, a preset's default name (`pii`, `secrets`, …) included, and after the build every lens and rule of every parent must be exactly as that parent builds it, so a later parent cannot replace an earlier one's either. A lens or rule declared in code stays code's, mode included;
 - **keep more than a parent**: a higher `capture`, a longer `retention` (compared with what each parent builds, the `RETENTION` setting included for a kind it does not set), or `fail_mode: "open"` over a parent that fails closed;
-- **configure a lens beyond a safe set**: inline only keywords (`{"preset": "pattern", "keywords": ...}`, or the judge `{"kind": "pattern", "keywords": ...}`, of whole words), `{"kind": "all_checks", "checks": [...]}` over functions the developers registered (`register_judge`), and the ready-made lenses `pii` (by kind), `secrets`, `refusal`, `length` and `language`, with plain arguments. No regex, no code, no import path. A pattern an author writes would run on every turn and could backtrack for seconds. A model judge, a classifier or a regex comes by name, from `AI_SDK_OVERSIGHT["JUDGES"]`, which the deployment sets, or from `register_judge`;
+- **configure a lens beyond a safe set**: inline only keywords (`{"preset": "pattern", "keywords": ...}`, or the judge `{"kind": "pattern", "keywords": ...}`, of whole words), `{"kind": "all_checks", "checks": [...]}` over functions the developers registered (`register_judge`), and the ready-made lenses `pii` (by kind), `secrets`, `refusal`, `length` and `language`, with plain arguments. No regex, no code, no import path. A model judge, a classifier or a regex comes by name, from `AI_SDK_OVERSIGHT["JUDGES"]`, which the deployment sets, or from `register_judge`;
 - **leave out what `MUST_EXTEND` names**;
 - **read a lens it does not have**, or **grow beyond** 20 parents, 50 lenses, 100 rules or 256 KiB.
 
@@ -148,7 +148,7 @@ Deleting the policy is different from turning it off. Its name is gone, so turns
 
 ## Try before saving
 
-`POST .../try/` runs a draft (or, without `definition`, the saved one) over one exchange through gate, the tool calls, finish and reflect, and records no turn. It is the same `dry_run` code uses. Its judges are real, so a judge it names is called and costs what a turn costs. That is why trying needs `AUTHOR_OVERSIGHT`.
+`POST .../try/` runs a draft (or, without `definition`, the saved one) over one exchange through gate, the tool calls, finish and reflect, and records no turn. It is the same `dry_run` code uses. Its judges are real, so a judge it names is called and costs what a turn costs. Trying needs `AUTHOR_OVERSIGHT`.
 
 ## The record
 

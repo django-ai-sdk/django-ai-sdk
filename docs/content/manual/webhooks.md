@@ -6,7 +6,7 @@ sidebar:
 
 A **webhook integration** points the other way from a tool integration. A platform pushes an event in, an agent answers it, and the SDK posts the answer back in the same channel. The SDK ships `telegram`, `slack` and `github_events`. Writing another takes three methods.
 
-An **agent** answers a webhook, not a workflow. An inbound message is a turn in a conversation, and the thread carries the history. Scheduled work has no one to reply to, so it runs a workflow instead, from a [cron trigger](workflows.md#triggers). To also start a workflow from a message, report the message with `start_for_event`.
+An **agent** answers a webhook, and the thread carries the conversation's history. For scheduled work, run a workflow from a [cron trigger](workflows.md#triggers). To also start a workflow from a message, report the message with `start_for_event`.
 
 ## Setup
 
@@ -104,7 +104,7 @@ Each integration takes these keys in `AI_SDK_INTEGRATIONS[<name>]`:
 | --- | --- |
 | `AGENT` | Dotted path to the answering agent. |
 | `RUN_AS` | The account runs act as. |
-| `ALLOW_FROM` | Platform user ids that may ask, or `"*"`. **Required** for the built-in integrations: runs act as `RUN_AS`, so who may ask is written down. A malformed value admits nobody. |
+| `ALLOW_FROM` | Platform user ids that may ask, or `"*"`. **Required** for the built-in integrations. A malformed value admits nobody. |
 | `ALLOW_WORKSPACES` | Installations (Slack `team_id`, GitHub `owner/repo`) that may ask, or `"*"`. |
 
 The related settings are `AI_SDK_WEBHOOK_TIMEOUT` (default `120` seconds), `AI_SDK_WEBHOOK_MAX_TEXT` (default `4000` characters of the question kept) and `AI_SDK_WEBHOOK_RATE_LIMIT_PER_MINUTE` (events per sender per minute, default `0` for no limit). The rate limit counts in the cache, so give every process the same cache.

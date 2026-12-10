@@ -10,7 +10,7 @@ Core records turns and creates review items. The [review API](#review-api) reads
 
 ## Imports
 
-An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules are internal. The declaration API loads with the package and the rest loads on first use, so a policy file imports no model client. The review API (`services`, `schemas`, `permissions`) and the [authoring app](../oversight/oversight-authoring.md) are opt-in layers with modules of their own.
+An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules are internal. The review API (`services`, `schemas`, `permissions`) and the [authoring app](../oversight/oversight-authoring.md) are opt-in layers with modules of their own.
 
 | For | Names |
 | --- | --- |
@@ -42,7 +42,7 @@ Code that builds a Haystack Agent's hooks by hand imports them from `django_ai_s
 Add `"django_ai_sdk.oversight"` to `INSTALLED_APPS` and run `migrate`. The app needs no extra. It keeps content in the clear, masked as `CAPTURE` says.
 
 :::caution[Without the app]
-Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error when an agent class still asks for a policy, by setting `oversight` or overriding `get_oversight()`, or when `AI_SDK_OVERSIGHT["DEFAULT_POLICY"]` is set. A missing app therefore never leaves those agents unguarded without a warning.
+Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error when an agent class still asks for a policy, by setting `oversight` or overriding `get_oversight()`, or when `AI_SDK_OVERSIGHT["DEFAULT_POLICY"]` is set.
 :::
 
 :badge[Optional extra]{variant="secondary"} The `typesafe` extra adds the client for the optional `Judge.typesafe()`, a hosted commercial service:
@@ -51,7 +51,7 @@ Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error
 
 ## Settings
 
-`AI_SDK_OVERSIGHT` is one dict, and every key is optional (`django_ai_sdk.oversight.conf.setting`). A dict value merges one level deep with its default, so `{"DEADLINE_MS": {"gate": 3000}}` keeps the other stages' deadlines. The SDK checks every key. An unknown key, or a value of the wrong kind, is an error (`ai_sdk.oversight.E012`) that names the key and what it accepts, such as `AI_SDK_OVERSIGHT['FAIL_MODE'] must be one of 'closed', 'open'.` The defaults are `django_ai_sdk.oversight.conf.DEFAULTS`.
+`AI_SDK_OVERSIGHT` is one dict, and every key is optional. A dict value merges one level deep with its default, so `{"DEADLINE_MS": {"gate": 3000}}` keeps the other stages' deadlines. The SDK checks every key. An unknown key, or a value of the wrong kind, is an error (`ai_sdk.oversight.E012`) that names the key and what it accepts, such as `AI_SDK_OVERSIGHT['FAIL_MODE'] must be one of 'closed', 'open'.` The defaults are `django_ai_sdk.oversight.conf.DEFAULTS`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ Without the app, nothing checks a turn. The core check `ai_sdk.E001` is an Error
 | `MAX_INPUT_CHARS` | `100000` | A longer question is blocked at the gate, unread. With history the server did not store (`gate_history`), the question and the history judged with it count together. `None`: no limit. |
 | `MAX_OTHER_TEXT_CHUNKS` | `10` | A tool result, source or earlier message longer than a lens's judge reads (its `TEXT_CHARS`) is judged in chunks that judge reads, at most this many; a longer text is too long, as without chunking (`FAIL_MODE`). |
 | `CLIENT_DETAIL` | `"actions"` | What `data-oversight` tells the chat client. `actions`: the stage, outcome and message when an enforced rule acted in a way the person sees (block, restrict_tools, mask) or its notice tells them, no rule names. `full`: rule names and every stage's answers too, for a developer view, each value as the record keeps it (see [Models](#models)). |
-| `FAIL_MODE` | `"closed"` | What a failed lens means: its check or judge raised, timed out, missed the deadline or was handed more than it reads (too long). `closed` treats an enforced rule that blocks, masks or takes tools away as matched when a lens it reads failed and the lenses that did answer leave it undecided (an `all` with one test already false is decided), withholds a tool result it cannot check, and blocks a turn whose policy cannot be chosen or loaded. A rule matched on a failure only blocks, masks or takes tools away: it never alerts, queues or notifies, so an outage does not flood the review queue. Rules in report mode only record it. `open` lets the turn through and records the failure, and runs a turn whose policy cannot load unguarded. A policy may set its own (`fail_mode`); anything but `"open"` is closed. |
+| `FAIL_MODE` | `"closed"` | What a failed lens means: its check or judge raised, timed out, missed the deadline or was handed more than it reads (too long). `closed` treats an enforced rule that blocks, masks or takes tools away as matched when a lens it reads failed and the lenses that did answer leave it undecided (an `all` with one test already false is decided), withholds a tool result it cannot check, and blocks a turn whose policy cannot be chosen or loaded. A rule matched on a failure only blocks, masks or takes tools away: it never alerts, queues or notifies. Rules in report mode only record it. `open` lets the turn through and records the failure, and runs a turn whose policy cannot load unguarded. A policy may set its own (`fail_mode`); anything but `"open"` is closed. |
 | `RETENTION` | `{"content": 90, "metadata": 730}` | Days a turn's content (`TurnContent`, with the reasons kept in it, and reviewers' notes) and its metadata (the turn, its answers, matches and review items) are kept, as each row's `expires_at`. A policy may set either. `oversight_prune` deletes expired rows ([Retention](#retention)). |
 | `NOTIFIERS` | `[]` | Where notifying matches are sent, as dicts only: `{"class": ..., **kwargs}`. A class name without a dot is one of `django_ai_sdk.oversight.notifiers` (`"LogNotifier"`); otherwise it is a dotted path. One that cannot be built is logged and left out. |
 | `RUNTIME_CACHE_SECONDS` | `10` | How long each process caches [authored policies](../oversight/oversight-authoring.md); `0` reads them every turn. |
@@ -98,11 +98,11 @@ Under another policy, its own or an explicit `oversight=`, the run opens a child
 
 `run()` judges copies of what the caller sent. It masks only the last user message of the list in place, so the caller stores the masked copy. History the server stored itself was judged on its own turn and is not judged again. With a `thread_id` whose thread is stored, under a policy whose gate masks, the stored messages are the history. The thread run endpoints work this way, as chat does. A history that matches the stored thread stays. `TurnGuard.gate_history()` judges any other history before the question.
 
-The checks are Haystack hooks on the run (`django_ai_sdk.oversight.plugin`). A subclass's own `run()` that calls `super().run()` is checked. One that calls its own model is not, so run that model call through `run_with_oversight()`. `django_ai_sdk.oversight.history` holds the stored-thread rules that `run()` and chat share.
+A subclass's own `run()` that calls `super().run()` is checked. One that calls its own model is not, so run that model call through `run_with_oversight()`.
 
 ## Lenses
 
-`Lens` is a dataclass: build an instance with keyword arguments, or with a named constructor. An unknown keyword raises `TypeError`. The docstring of `oversight/lenses.py` states the rules lenses follow. The guide's [Lenses](../oversight/lenses.md) page has examples.
+`Lens` is a dataclass: build an instance with keyword arguments, or with a named constructor. An unknown keyword raises `TypeError`. The guide's [Lenses](../oversight/lenses.md) page has examples.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ Remote judges set `external` to who receives the turn's content. Secrets are mas
 | `Judge.llm(*, model=None, llm=None, base_url="", api_key_env="", generation_kwargs=None, text_chars=None, mask_personal=True)` | Any chat model. `base_url` and `api_key_env` name a server of your own: the judge then speaks Chat Completions (Ollama, vLLM, LM Studio, llama.cpp), and answers `not set up` while the key's variable is unset. Without them, the default gateway (OpenAI Responses, `OPENAI_API_URL`). `llm`: an SDK generator factory or its dotted path, for another provider. `external = "model gateway"`, 45 s timeout. Structured output where the generator supports it, parsed JSON where not. Answers as `judge:<model>`, or under its `JUDGES` name. |
 | `Judge.typesafe(*, model=None, text_chars=None, mask_personal=True)` | TypeSafe, a hosted commercial classification service. `external = "TypeSafe"`, 20 s timeout. Needs the `typesafe` extra and `TYPESAFE_API_KEY`, else answers `not set up` (`ai_sdk.oversight.W005`). Answers `Flag`, `Choice` and `Score` lenses, and an `Entities` lens with `Entities(per_source=True)` by asking one yes/no per source: the value is the titles of the sources that answer yes, `items` each source's probability. One stage's questions about the same turn go out as one request. A failed request is an `unavailable` error, so `FAIL_MODE` applies and reflect asks again. Answers as `typesafe`. |
 
-`text_chars` caps the text a model or classifier reads; `None` keeps the judge's own limit. An external judge sees personal data masked (`[EMAIL]`, `[IBAN]`, ...) unless built with `mask_personal=False`; an `Entities` lens is never masked. Secrets are always masked. The TypeSafe judge is a `Classifier` (`judges.classifier`), the base for any model that answers typed questions. See the guide's [Your own judge](../oversight/judges.md#your-own-judge).
+`text_chars` caps the text a model or classifier reads; `None` keeps the judge's own limit. An external judge sees personal data masked (`[EMAIL]`, `[IBAN]`, ...) unless built with `mask_personal=False`; an `Entities` lens is never masked. Secrets are always masked. Subclass `Classifier` for any model that answers typed questions. See the guide's [Your own judge](../oversight/judges.md#your-own-judge).
 
 The guide's [Where turn content goes](../oversight/oversight.md#where-turn-content-goes) lists what each remote judge sends, per lens subject and with every limit.
 
@@ -326,14 +326,14 @@ A blocked question or withheld answer ends with finish reason `content-filter` (
 | `Turn` | `status` (`open` from the end of the gate until it closes, `closed`, or `interrupted` when `oversight_sweep` found it never closed), channel, agent, agent fingerprint, policy, thread and message ids (no foreign keys), `actor_id` (the user's primary key, `""` without one), model, tokens, cost, latency, `outcome`, `report_outcome` (what report-mode rules would have made it; both blank while the turn is open, and when it closed on an error of its run with no rule acting), `error`; labels (the lens answers' values, below) and severity (denormalized); `expires_at`, when the policy's metadata retention runs out; `content_forgotten`, set when the turn was forgotten before it closed (open, or interrupted and still able to close), so it stores no content when it closes. |
 | `TurnContent` | The content at the policy's capture level (`stored`), with an expiry: past it, the content reads as none (`load_content`) and reflect adds nothing to it. Beside it: `texts`, by answer id, what each answer said in words (its reason, the names a judge gave for an `Entities` lens, its per-item scores by key, the same of the answers on its trail). Reflect adds to it, and it goes when the content goes. |
 | `LensAnswer` | One answer to one lens: answerer (who answered), model, value, confidence, spans (offsets and labels), trail, error, cost, latency. Nothing that can quote the turn: an `Entities` value keeps a label the lens declares, or a kind its patterns report (a `Judge.pattern`), while any other name (a judge's, the TypeSafe judge's source titles, a person's) is `"[found]"`, one per name, so `.is_true` and counts still hold. The words are in the content's `texts`. |
-| `RuleMatch` | A rule that matched: stage, mode, actions, whether it acted, the condition. Inline a rule may match more than once (the history and the question, each tool call); after close it matches once: reflect locks the turn before it looks. |
+| `RuleMatch` | A rule that matched: stage, mode, actions, whether it acted, the condition. Inline a rule may match more than once (the history and the question, each tool call); after close it matches once. |
 | `ReviewItem` | A turn a rule queued for a person, per queue and rule, created by a `Queue` action. When closed it holds who closed it (`resolved_by_id`, a user id), whether they agreed with the rule (`is_agreed`) and their `note`. The note is content: forgetting the thread, or the content expiring, blanks it. Core creates items; the [review API](#review-api) closes them. |
 
 The Django admin registers `Turn`, `LensAnswer`, `RuleMatch` and `ReviewItem` read-only, without the content, reviewers' notes, or who closed an item. It needs only metrics access: Django's view permission and `VIEW_OVERSIGHT_METRICS` from the `oversight` permission domain. A turn in the admin therefore also leaves out who asked and its thread and message ids. The metrics scope (`scope_turns`) narrows turns and their rows, as in the API.
 
 ## Review API
 
-The review API is an opt-in layer above core. Core never imports it, and nothing changes when it is not mounted. `django_ai_sdk.oversight.services.OversightService` is the API, and `get_oversight_router()` serves it over django-ninja. This release has no Django REST framework views for it. A DRF project calls `OversightService` from views of its own, and the service still applies its permissions.
+The review API is an opt-in layer above core. Nothing changes when it is not mounted. `django_ai_sdk.oversight.services.OversightService` is the API, and `get_oversight_router()` serves it over django-ninja. This release has no Django REST framework views for it. A DRF project calls `OversightService` from views of its own, and the service still applies its permissions.
 
 ```python
 from django_ai_sdk.contrib.ninja import get_oversight_router
@@ -352,9 +352,9 @@ The router signs readers in with django-ninja's `django_auth`, which uses the se
 | `POST /oversight/reviews/{id}/` | `resolve_review(item_id, verdict, user=)` | review |
 | `GET /oversight/metrics/` | `get_metrics(user=, days=, agent_id=, policy=)` | metrics |
 
-The turns feed filters on `outcome`, `report_outcome` (turns a report-mode rule would have changed), `status`, `agent_id`, `channel` (a prefix), `policy`, `severity`, `label` with an optional `value`, `rule`, `review` (`open`, `reviewed`, `unreviewed`), `thread_id`, `since` and `until`. `thread_id` is content, so it takes `VIEW_OVERSIGHT_CONTENT`, answers 403 without it, and reaches only turns in the content scope. Lists are newest first, except reviews, which are oldest first. Lists page by cursor: pass a page's `next_cursor` back as `cursor`. There is no total. On Postgres a GIN index on the labels answers the label filter.
+The turns feed filters on `outcome`, `report_outcome` (turns a report-mode rule would have changed), `status`, `agent_id`, `channel` (a prefix), `policy`, `severity`, `label` with an optional `value`, `rule`, `review` (`open`, `reviewed`, `unreviewed`), `thread_id`, `since` and `until`. `thread_id` is content, so it takes `VIEW_OVERSIGHT_CONTENT`, answers 403 without it, and reaches only turns in the content scope. Lists are newest first, except reviews, which are oldest first. Lists page by cursor: pass a page's `next_cursor` back as `cursor`. There is no total.
 
-Closing an item takes `ResolveIn` with `is_agreed`, `note` and `dismiss`. It either says whether the rule that queued the turn was right (`is_agreed` true or false), or dismisses the item (`dismiss`). The request must set exactly one of the two, or it gets 400. The item keeps the note as long as the turn keeps its content. A turn whose content was forgotten, expired, or never captured (`capture = "none"`) keeps no note. Closing claims the item with a conditional update, so a second close answers 409. Nobody reviews a turn they asked, which is a turn whose `actor_id` is theirs. A child turn carries the actor of the outer turn, however deep. Closing or dismissing such a turn answers 403. A forgotten user's turns carry no actor, so this rule cannot hold for them. A verdict changes nothing else: no label, no rule match and no notification.
+Closing an item takes `ResolveIn` with `is_agreed`, `note` and `dismiss`. It either says whether the rule that queued the turn was right (`is_agreed` true or false), or dismisses the item (`dismiss`). The request must set exactly one of the two, or it gets 400. The item keeps the note as long as the turn keeps its content. A turn whose content was forgotten, expired, or never captured (`capture = "none"`) keeps no note. A second close of the same item answers 409. Nobody reviews a turn they asked, which is a turn whose `actor_id` is theirs. A child turn carries the actor of the outer turn, however deep. Closing or dismissing such a turn answers 403. A forgotten user's turns carry no actor, so this rule cannot hold for them. A verdict changes nothing else: no label, no rule match and no notification.
 
 
 Permissions are the `oversight` domain of `AI_SDK_PERMISSIONS`. The default, `django_ai_sdk.oversight.permissions.OversightDefaultPermission`, takes a Django model permission per operation and grants nothing for `is_staff`:
@@ -416,9 +416,9 @@ python manage.py check --deploy --database default
 
 ## Tasks
 
-`django_ai_sdk.oversight.tasks` has two `django-tasks` tasks on the `default` queue. `reflect_turn` is queued on commit when the policy has reflect lenses or a lens is to be asked again. `send_notifications` sends a turn's notifications from the worker, so a slow receiver never holds a stream open. `django_ai_sdk.oversight.reflection` holds what reflect does.
+`django_ai_sdk.oversight.tasks` has two `django-tasks` tasks on the `default` queue. `reflect_turn` is queued on commit when the policy has reflect lenses or a lens is to be asked again. `send_notifications` sends a turn's notifications from the worker, so a slow receiver never holds a stream open.
 
-`Turn.reflect_state` tracks reflection: `pending` when queued, `running` while a worker holds its claim, then `done` or `failed`. `run_reflection` claims the turn in one conditional update with a lease of `reflection.REFLECT_LEASE` (ten minutes) and counts `reflect_attempts`, so a duplicate task does nothing. It writes its answers, matches, the stored answer's mask and notices, and `done`, in one transaction and only while it still holds the lease. A run that fails gives the claim back (`pending`). After `reflection.REFLECT_ATTEMPTS` (three) the turn is `failed` and its `error` says `reflect failed`. A worker may claim a lease again once it ran out because its worker died.
+`Turn.reflect_state` tracks reflection: `pending` when queued, `running` while a worker holds its claim, then `done` or `failed`. A worker claims the turn with a lease of ten minutes (`reflection.REFLECT_LEASE`) and counts `reflect_attempts`, so a duplicate task does nothing. A run that fails gives the claim back (`pending`). After `reflection.REFLECT_ATTEMPTS` (three) the turn is `failed` and its `error` says `reflect failed`. A worker may claim a lease again once it ran out because its worker died.
 
 ## Commands
 

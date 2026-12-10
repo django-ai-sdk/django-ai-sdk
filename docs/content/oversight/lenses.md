@@ -129,7 +129,7 @@ A `Mask` replaces each span with its label in capitals: `Mail me at [EMAIL]`.
 
 ## Your own patterns: countries and languages
 
-A country's id numbers, its phone and postcode formats, and the words people use in its language are yours to add. The SDK gives you two ways. Register a personal data kind, or extend a pattern table in a lens of your own. The [Studio demo](https://github.com/django-ai-sdk/studio/tree/main/app/studio/oversight/dutch.py) does both for Dutch, and its examples follow.
+A country's id numbers, its phone and postcode formats, and the words people use in its language are yours to add. The SDK gives you two ways. Register a personal data kind, or extend a pattern table in a lens of your own. The examples below do both for Dutch.
 
 ### A country kind
 
@@ -154,7 +154,7 @@ register_pii_kind(
 )
 ```
 
-One in eleven random nine-digit numbers passes the 11-check, so a number right after an invoice or order label is not reported. Only the label itself counts, so `factuur 111222333` leaves a real BSN unmasked for the model. That is the trade. The record ignores `not_after` and masks every registered kind it finds.
+One in eleven random nine-digit numbers passes the 11-check, so a number right after an invoice or order label is not reported. Only the label itself counts, so `factuur 111222333` leaves a real BSN unmasked for the model. The record ignores `not_after` and masks every registered kind it finds.
 
 Register the kind when the app loads: in the app's `oversight` module, which the SDK imports at startup, or in `AppConfig.ready()`. A stored policy definition that names a kind nobody registered fails to load.
 
@@ -195,4 +195,4 @@ A secret works the same way, with `patterns={**SECRET_PATTERNS, "password_assign
 
 ### Test it
 
-Test that a valid number is found and an invalid one is not, and that a label stops a match. Studio's [`test_dutch_oversight.py`](https://github.com/django-ai-sdk/studio/tree/main/app/tests/test_dutch_oversight.py) has the cases for BSN, Dutch phone numbers and postcodes.
+Test that a valid number is found and an invalid one is not, and that a label stops a match.

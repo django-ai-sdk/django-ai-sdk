@@ -4,7 +4,7 @@ sidebar:
   order: 122
 ---
 
-The tracing app stores every Haystack span of a run as a `Trace` row: the agent, each step, each LLM call and each tool call. Each row links to the `Thread` and `Message` it was produced for. Tracing is opt-in, as in Haystack itself. Installing the SDK changes nothing until you add the app.
+The tracing app stores every Haystack span of a run as a `Trace` row: the agent, each step, each LLM call and each tool call. Each row links to the `Thread` and `Message` it was produced for. Tracing is opt-in. Installing the SDK changes nothing until you add the app.
 
 ## Enabling
 
@@ -79,7 +79,7 @@ with bind(thread_id=thread.id, message_id=message.id):
     await pipeline.run_async({"messages": messages})
 ```
 
-`bind()` coerces ids to `uuid.UUID` and skips ids that don't parse, without an error. Correlation is observability, so it must never fail the request that carries it. A nested bind merges with the enclosing one.
+`bind()` coerces ids to `uuid.UUID` and skips ids that don't parse, without an error. A nested bind merges with the enclosing one.
 
 The tracer reads the contextvar **once, on the root span**. Child spans inherit the ids from their parent span object. Correlation therefore survives when Haystack runs sync components in `asyncio.to_thread` workers, where contextvar propagation is unreliable.
 
@@ -89,7 +89,7 @@ Haystack's `Tracer.trace` is a sync context manager even under `Pipeline.run_asy
 
 - `Trace` uses a client-generated UUID primary key, so a child span knows its `parent_id` before anything is written.
 - The tracer buffers every span in a tree on its root span. The root's exit writes the whole tree in **one** `bulk_create`: `abulk_create` scheduled on the loop when one is running, inline otherwise. Rows are in creation order, so parents precede children and the self-FK holds inside the single statement.
-- The tracer logs a failed write and never raises it. Tracing must not break the run it observes.
+- The tracer logs a failed write and never raises it, so tracing never fails a run.
 
 This has two consequences.
 
@@ -126,7 +126,7 @@ The rule is to count **leaf spans only**. Leaf spans are exactly the LLM calls i
 
 ### Provider caveat
 
-The Responses API reports usage on a streamed response without being asked, so the default `openai_responses_chat` needs no configuration. The tracer accepts its `input_tokens`/`output_tokens` names next to the `prompt_tokens`/`completion_tokens` of Chat Completions. Chat Completions omits usage from a *streamed* response unless the request sets `stream_options.include_usage`. The adapters do not add it, because the option is invalid on a non-streaming call. Declare it on the agent instead, as described in [Generators](generators.md#token-usage-while-streaming). A generator that reports no usage leaves the token columns null.
+The Responses API reports usage on a streamed response without being asked, so the default `openai_responses_chat` needs no configuration. The tracer accepts its `input_tokens`/`output_tokens` names next to the `prompt_tokens`/`completion_tokens` of Chat Completions. Chat Completions omits usage from a *streamed* response unless the request sets `stream_options.include_usage`. The adapters do not add it. Declare it on the agent instead, as described in [Generators](generators.md#token-usage-while-streaming). A generator that reports no usage leaves the token columns null.
 
 ## TraceService
 
@@ -219,6 +219,6 @@ usage.by_subagent
 #                              completion_tokens=1932, total_tokens=10142)}
 ```
 
-The totals count a subagent's tokens twice on purpose: once in its own `by_subagent` entry and once in the outer total. The spans are the same, and the two numbers answer two different questions.
+A subagent's tokens count in both its own `by_subagent` entry and the outer total, so don't add the two together.
 
 Next: [Settings Reference](settings.md), for the tracing settings and every other `AI_SDK_*` value.

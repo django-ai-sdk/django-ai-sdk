@@ -108,9 +108,8 @@ generator = self.get_llm(generation_kwargs={})
 
 `Agent.run(response_format=Schema)` and `Run.run(response_format=Schema)` are
 vendor-neutral, but each provider takes the schema in a different way. `Run` looks the
-keyword up in the `SCHEMA_KWARGS` table in `django_ai_sdk/generators/schema.py`. The
-table is keyed by generator class name, so resolving one vendor imports none of them.
-`Run` walks it over the MRO, so subclasses inherit their parent's row.
+keyword up in the `SCHEMA_KWARGS` table in `django_ai_sdk/generators/schema.py`, keyed
+by generator class name. A subclass uses its parent's row.
 
 | Generator | How a schema is passed | Works with `response_format=` |
 | --- | --- | --- |
@@ -142,13 +141,8 @@ providers reject it, and rely on the hook alone.
 
 ### Structured output from a tool loop
 
-The SDK does not support `agent.run(tools=True, response_format=Schema)`, by design.
-`response_format` is a generation kwarg, as the table above shows. A Haystack `Agent`'s
-tool loop applies its generation kwargs to *every* step, including the steps before the
-final answer. Structured output for the whole run would force an early step, such as
-"should I call `search_web`?", into your final answer's schema. The generators in the
-last two rows of the table accept no schema kwarg at any step. Passing both does not
-raise. `response_format` wins and the run skips tools entirely, see
+The SDK does not support `agent.run(tools=True, response_format=Schema)`. Passing both
+does not raise. `response_format` wins and the run skips tools entirely, see
 [Tools](../serving/protocols.md#tools).
 
 The supported approach uses two calls. Run the tool loop free-form, then make one more
@@ -202,8 +196,8 @@ Nothing in `Run`, `Agent`, or the adapters changes.
 
 ## Token usage while streaming
 
-The adapters never reconfigure a generator. The generator the factory built is the one
-that runs. This matters for [token accounting](tracing.md), because the two OpenAI APIs differ:
+The generator the factory built is the one that runs, so usage reporting for
+[token accounting](tracing.md) is set on the generator. The two OpenAI APIs differ:
 
 - `openai_responses_chat` reports usage on a streamed response by default.
 - `openai_chat` (Chat Completions) reports no usage unless you request `stream_options`.

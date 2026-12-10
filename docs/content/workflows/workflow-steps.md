@@ -4,9 +4,9 @@ sidebar:
   order: 1
 ---
 
-A real pipeline is not only agent steps: it fetches a file, converts it, calls an API, validates what came back, writes rows. This page is how you declare those in Python, so a host does not orchestrate around the engine and lose the record of what happened.
+A real pipeline is not only agent steps: it fetches a file, converts it, calls an API, validates what came back, writes rows. This page shows how to declare those in Python, with a record of what happened.
 
-There is one runner. A [stored `WorkflowDefinition`](../manual/workflows.md) is compiled into the same `Step` objects this page declares and walked by the same `run_steps`, so both read back from one record. What differs is who authors it and what it may reach. A definition is JSON written at runtime, held to the step types the deployment registered. A pipeline is code, free to do work no model is involved in.
+A [stored `WorkflowDefinition`](../manual/workflows.md) runs the same way and leaves the same record. What differs is who authors it and what it may reach. A definition is JSON written at runtime, limited to the step types the deployment registered. A pipeline is code, free to do work no model is involved in.
 
 A step is a named unit of work that reads the run's state and returns a value. The runner does not interpret what it returns.
 
@@ -19,7 +19,7 @@ The run's state has two halves, and nothing crosses between them:
 | `ctx.input(name)` | What the caller supplied. Fixed before the first step, never written to. |
 | `ctx.step(name)` | What an earlier step produced, keyed by that step's own name. |
 
-A step's result is filed under its `name`. There is no `output_key` to choose and no shared namespace to collide in, so an input and a step may go by the same word without either being renamed.
+A step's result is filed under its `name`. An input and a step may share a name.
 
 ## Declaring steps
 
@@ -74,7 +74,7 @@ outcomes = await run_steps(
 
 ## Agent steps
 
-`AgentStep` is one class whether the agent is named by import or by id, so a definition's agent step is this class configured rather than a subclass of it:
+`AgentStep` names its agent by import or by id:
 
 | | |
 | --- | --- |
@@ -86,9 +86,9 @@ outcomes = await run_steps(
 
 It sends the inputs named in `history` as the transcript, then one turn. Override the async `user_message(ctx)` to write that turn, or `messages(ctx)` to write the whole conversation. Both may query. By default the turn is what the steps in `requires` produced, each under a `[name]` heading. A `None` result is reported as `failed`, not stored.
 
-A step's call is a turn under the agent's [oversight](../oversight/oversight.md) policy, recorded on the channel `workflow:<key>:<step>`. The key is the run's `workflow_key`, which the server sets when it opens the run: the stored workflow's slug, the registered workflow's name, or `adhoc` for any other definition. A definition's own `name` never picks it, so a definition cannot borrow the channel a policy chooses by, and no stored or registered workflow may be called `adhoc`. The server did not store the `history` inputs, so the gate judges them on every run. A question the policy blocks or an answer it withholds fails the step (`blocked by oversight: ...` or `withheld by oversight: ...`), so `on_error` decides what that costs. The SDK rebuilds a masked structured result from its masked JSON. A step that overrides `run()` and calls the agent itself passes `channel=self.channel(ctx)` and handles `django_ai_sdk.errors.Blocked`.
+A step's call is a turn under the agent's [oversight](../oversight/oversight.md) policy, recorded on the channel `workflow:<key>:<step>`. The key is the run's `workflow_key`, which the server sets when it opens the run: the stored workflow's slug, the registered workflow's name, or `adhoc` for any other definition. A definition's own `name` never picks it, and no stored or registered workflow may be called `adhoc`. Oversight judges the `history` inputs on every run. A question the policy blocks or an answer it withholds fails the step (`blocked by oversight: ...` or `withheld by oversight: ...`), so `on_error` decides what that costs. The SDK rebuilds a masked structured result from its masked JSON. A step that overrides `run()` and calls the agent itself passes `channel=self.channel(ctx)` and handles `django_ai_sdk.errors.Blocked`.
 
-The transcript is named, not guessed. An input is data until a step names it as `history`, so a list of role-shaped rows that happens to be data is never mistaken for a prompt, and a workflow with two agent steps can give each a different conversation. What a history field holds is the author's choice: a `str` arrives as one user turn, a message dict as one message, a list item-by-item.
+An input is sent as conversation only when a step names it in `history`, so two agent steps can each get a different conversation. A `str` arrives as one user turn, a message dict as one message, a list item by item.
 
 ## Failure
 
@@ -99,7 +99,7 @@ The transcript is named, not guessed. An input is data until a step names it as 
 | `OnError.STOP` | The run stops. Every step that will now not run is recorded as `skipped`, then the exception propagates. It is `WorkflowStopped` when the step reported failure rather than raising. |
 | `OnError.CONTINUE` | The failure is recorded and the rest of the run proceeds. |
 
-A failed step produces nothing, and that is the whole cascade. A step whose required step did not complete is recorded `skipped`, naming what it waited for and whether that failed or was skipped. So a failure reaches exactly what read it and nothing else. To *react* to a failure, for example to notify someone, file a ticket or write a fallback, use a [listener](#listeners). Listeners are for that.
+A failed step produces nothing. A step whose required step did not complete is recorded `skipped`, naming what it waited for and whether that failed or was skipped. So a failure reaches exactly what read it and nothing else. To *react* to a failure, for example to notify someone, file a ticket or write a fallback, use a [listener](#listeners).
 
 Returning a failure rather than raising lets the step describe it. The detail reaches the record, and the output the step had already built is still on the outcome.
 
@@ -142,7 +142,7 @@ Every callback is a no-op by default, so a listener implements only the moments 
 
 A listener named in a definition gets that definition's `config`. By default a listener takes none, and a definition that passes one is refused when it is stored or registered. A listener that takes settings overrides `validate_config(config)` and raises `ValueError` for anything it does not accept, as a step does.
 
-**A listener cannot fail the run.** Steps do the work; listeners watch it. A listener that raises is that listener's own bug. The SDK logs it against its class name and the run carries on, so a notification nobody received does not turn a workflow whose every step completed into a failed one, and one broken listener does not stop the listeners after it.
+**A listener cannot fail the run.** The SDK logs a listener that raises against its class name and the run carries on. A run whose every step completed still completes, and the listeners after the broken one still run.
 
 **Where it is attached decides what it sees.** A listener on the workflow gets all four callbacks, for the run and for every step in it. A listener on one step gets the two step callbacks, for that step alone:
 
@@ -163,7 +163,7 @@ run = await WorkflowRun.objects.acreate(status=WorkflowRun.Status.RUNNING)
 await run_steps(PIPELINE, inputs={"document": document}, recorder=RunRecorder(run, PIPELINE))
 ```
 
-`RunRecorder` writes one `StepRun` row per step, and takes the declared pipeline because that is what fixes each row's order. It is passed as `recorder=`, not among the listeners, because it is the run's own record. The runner tells it about each step first, and an error it raises (a database that is down, a run that is no longer this worker's) stops the run instead of being logged. A step does not run without its row. It also refreshes the run's `heartbeat_at` at every step. A host that already keeps a step table, because a review screen queries one, adds a listener of its own instead of writing the same fact twice under two retention policies.
+`RunRecorder` writes one `StepRun` row per step, in the order of the pipeline you pass it. Pass it as `recorder=`, not among the listeners. The runner tells it about each step first, and an error it raises (a database that is down, a run that is no longer this worker's) stops the run instead of being logged. A step does not run without its row. It also refreshes the run's `heartbeat_at` at every step. A host that keeps its own step table can fill it from a listener of its own.
 
 ## Resume
 
@@ -278,5 +278,5 @@ as a real failure.
 - **No re-run of one step.** A failed step runs again only when the whole run is resumed, which continues past whatever already completed.
 - **A blocked event loop blocks the worker.** A step that blocks the loop (sync work not wrapped in `sync_to_async`) stalls every other run in that worker until it returns.
 - **Order is yours to get right.** A step declared ahead of the one it reads is refused, not reordered.
-- **An `AgentStep` runs the CHAT permission check** on the user, the same way a JSON agent step does. A code pipeline is not a permission bypass.
+- **An `AgentStep` runs the CHAT permission check** on the user, the same way a JSON agent step does.
 - **A pipeline you pass to `run_steps` yourself is not queued**, recorded or swept. Only a `WorkflowRun` is.

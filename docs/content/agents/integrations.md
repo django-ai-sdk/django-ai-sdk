@@ -163,7 +163,7 @@ For every registered integration it calls `refresh()` (a no-op without credentia
 
 ## Resilience
 
-Integration data flows through `ResilientCache`: a stale-while-revalidate cache with a per-key circuit breaker.
+Integration data is cached in a stale-while-revalidate cache with a per-key circuit breaker.
 
 - The cache serves a fresh value at once and refreshes stale values in the background.
 - A slow or dead integration is bounded by `AI_SDK_INTEGRATION_TIMEOUT` (default 3s), then skipped for `AI_SDK_INTEGRATION_CB_COOLDOWN` (default 60s) while the breaker is open.
@@ -186,7 +186,7 @@ Slow or dead integrations are bounded by `AI_SDK_INTEGRATION_TIMEOUT` (default 3
 
 ## Permissions
 
-Every integration declares `permissions`, which gate `Operation.USE_INTEGRATION` (and manage operations). Before tools reach the model, `Agent._get_integration_tools()` checks the user against each integration's permissions and skips any they aren't allowed to use. An unauthorized integration's tools never reach the model.
+Every integration declares `permissions`, which gate `Operation.USE_INTEGRATION` (and manage operations). Before tools reach the model, the SDK checks the user against each integration's permissions and skips any they aren't allowed to use. An unauthorized integration's tools never reach the model.
 
 ---
 

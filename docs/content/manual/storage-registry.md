@@ -21,7 +21,7 @@ Adapters declare their operation cost, and registry lookups check the cheapest b
 
 ## Implementing a custom adapter
 
-Subclass `BaseStorageAdapter`, implement every abstract method, and register it. The SDK has no automatic `__init_subclass__` registration. Each adapter registers itself explicitly at the bottom of its module.
+Subclass `BaseStorageAdapter`, implement every abstract method, and register it. Registration is not automatic: call `StorageAdapterRegistry.register` at the bottom of the adapter's module.
 
 ```python
 from django_ai_sdk.common import ChatMessage
@@ -103,8 +103,7 @@ StorageAdapterRegistry.register(RedisStorageAdapter, StorageType.DATABASE)
 
 ## Design notes
 
-- **Class methods for threads.** Thread lookup (`get_thread`) must work before you know which adapter holds the thread, so no instance exists yet. Instance methods operate on a bound thread.
-- **Enum for cost.** Sorting by `StorageType` puts the fastest adapters first without extra metadata.
+- **Class methods for threads.** The registry calls `get_thread` before any adapter is bound to the thread. Instance methods operate on a bound thread.
 - **Edge cases.** Adapters of the same type are checked in registration order. A thread in several storages resolves to the fastest adapter. `clear()` exists for tests.
 
 ## Testing a custom adapter

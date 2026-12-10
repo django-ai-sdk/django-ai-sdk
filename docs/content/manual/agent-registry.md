@@ -8,7 +8,7 @@ How agents register and how the SDK resolves them by stable ID.
 
 ## Registration
 
-Every concrete `Agent` subclass registers in `django_ai_sdk.agents.registry` when the class is defined, through `__init_subclass__`. The two public mechanisms only make sure the module gets imported.
+Every concrete `Agent` subclass registers in `django_ai_sdk.agents.registry` when the class is defined. Either mechanism below makes sure the module gets imported.
 
 ::::tabs
 :::tab[Settings]

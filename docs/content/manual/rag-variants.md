@@ -93,7 +93,7 @@ Base config for all variants:
 
 Expansion generates several phrasings of the user's query to improve recall. The first query is always the original, verbatim. `n_expansions = 1` disables expansion. Expansion keeps every query in the user's language, so results match it.
 
-The expander gets `{{context}}`, which says what the documents are about: their most common keywords and some file names (see `expander_context`). Without it, the expander guesses. In a set of CVs, it read "SABRE" as the airline booking system.
+The expander gets `{{context}}`, which says what the documents are about: their most common keywords and some file names (see `expander_context`). Without it, the expander guesses what the terms in a query mean.
 
 ```
 User Query: "What is our expense policy?"

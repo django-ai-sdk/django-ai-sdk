@@ -68,9 +68,9 @@ A run's state has two halves, and nothing crosses between them. `ctx.input(name)
 
 ### Declared inputs
 
-`input_fields` compiles to a pydantic model, the same way `output_fields` does. The engine validates a run's inputs against it once, before the run is queued. A caller who left something out gets the error from the call that queued the run, not three steps later. Undeclared extras are dropped, because the schema is the contract.
+`input_fields` compiles to a pydantic model, the same way `output_fields` does. The engine validates a run's inputs against it once, before the run is queued. A caller who left something out gets the error from the call that queued the run, not three steps later. Undeclared extras are dropped.
 
-The shape is the whole contract, with its structure, enums and defaults. A declared schema has to survive a dump, cross the queue, and be read back by an editor or an agent. Behaviour does not cross. Validators and value constraints such as `min_length` or `ge` belong in a step, not in a field.
+A declared schema carries structure, enums and defaults only. Validators and value constraints such as `min_length` or `ge` belong in a step, not in a field.
 
 | `type` | Becomes |
 | --- | --- |
@@ -79,9 +79,9 @@ The shape is the whole contract, with its structure, enums and defaults. A decla
 | `list` + `items` | A typed list; `items` is another `FieldDefinition`, so elements are checked too. |
 | `object` + `fields` | A typed record; `fields` is a `{name: FieldDefinition}` map, recursively. |
 
-A field can also carry `enum`, `default` and `description`. `enum` lists the values a scalar may take and compiles to `Literal`. `default` implies `required: false` and gives the value used when the caller omits the field. `description` is for the model, the editor and whoever reads the JSON. Nesting is capped at 8 levels and 32 fields per object, so a stored definition cannot make the compiler walk an unbounded schema. A whole definition is capped as well, at 50 steps, 20 listeners counted across the workflow and its steps, and 256 KiB as JSON. The parser refuses a definition over a cap, before it is stored or run.
+A field can also carry `enum`, `default` and `description`. `enum` lists the values a scalar may take and compiles to `Literal`. `default` implies `required: false` and gives the value used when the caller omits the field. `description` is for the model, the editor and whoever reads the JSON. Nesting is capped at 8 levels and 32 fields per object. A whole definition is capped as well, at 50 steps, 20 listeners counted across the workflow and its steps, and 256 KiB as JSON. The parser refuses a definition over a cap, before it is stored or run.
 
-A workflow written in code can declare its inputs with a pydantic model instead, as `WorkflowDefinition(inputs=MyModel, ...)`. The model is normalized into the same fields and is not stored on the definition, so stored and code-declared definitions share one wire format. Anything pydantic expresses as a shape carries over. Validators, `default_factory` and `Annotated` constraints do not, and the engine refuses a model that has any of them instead of applying it partly.
+A workflow written in code can declare its inputs with a pydantic model instead, as `WorkflowDefinition(inputs=MyModel, ...)`. The model is converted into the same fields. Anything pydantic expresses as a shape carries over. Validators, `default_factory` and `Annotated` constraints do not, and the engine refuses a model that has any of them.
 
 ```python
 from pydantic import BaseModel
@@ -94,7 +94,7 @@ class DigestInputs(BaseModel):
 
 There is no `file` type and no `messages` type. A file is whatever the host already stores it as, such as a `str` id or a `dict` reference under a key the host picks. The first step that reads it resolves it. A conversation is an ordinary input, and the step that names it in `history` turns it into the transcript, as described below.
 
-A definition that declares no `input_fields` accepts any inputs, so a pipeline written in code does not have to describe itself in JSON.
+A definition that declares no `input_fields` accepts any inputs.
 
 There is no workflow-level `output_fields`. A run's `outputs` is the map of step outputs keyed by step name, and each step already declares its own shape.
 
@@ -114,9 +114,7 @@ An agent step runs its `agent_id` with `agent.run()`, without streaming. Its res
 | `listeners` | Listeners that fire for this step alone. |
 | `config` | Registered steps only. Settings handed to the step as `Step.config`, checked by the class's `validate_config` when the definition is stored or registered. A step takes none unless its class says otherwise. |
 
-A definition cannot replace an agent's system prompt. The engine refuses `system_prompt_override`, because a user who may store or run a definition does not own the agent. Change the agent, or write the step in code, where `AgentStep.instructions` and `system_prompt(ctx)` are available.
-
-Both kinds compile to `Step` objects and run through the same runner, so every run reads back from one record. An agent step compiles to a configured `AgentStep`. Definitions have no separate agent-step class.
+A definition cannot replace an agent's system prompt. The engine refuses `system_prompt_override`. Change the agent, or write the step in code, where `AgentStep.instructions` and `system_prompt(ctx)` are available.
 
 ### Registered step types
 
@@ -131,7 +129,7 @@ AI_SDK_WORKFLOWS = {
 
 The definition names and wires the step with `name`, `requires`, `on_error` and `listeners`, and the class supplies the behaviour. A key whose path does not import is left out with a warning and system check E002, so the site keeps working. A definition that names an unregistered type is refused with an `ImproperlyConfigured` error that lists the registered types.
 
-The engine checks `Operation.CHAT` for every agent step against the user the run acts as. That covers a code `AgentStep` and a JSON `type: "agent"` step. It never checks permissions for a registered Python step, because registering it is a deployment decision.
+The engine checks `Operation.CHAT` for every agent step against the user the run acts as. That covers a code `AgentStep` and a JSON `type: "agent"` step. It never checks permissions for a registered Python step.
 
 :::caution
 The engine does **not** check object ids in step inputs against any ACL. A host that needs object authorization must enforce it inside the step, or not register those step types.
@@ -154,7 +152,7 @@ A listener is one kind of object that attaches in two places. `ListenerDefinitio
 | `WorkflowDefinition.listeners` | `on_run_start`, `on_step_start`, `on_step_end`, `on_run_end`, for the run and every step in it. |
 | `StepDefinition.listeners` | `on_step_start`, `on_step_end`, for that step alone. |
 
-A listener reacts to failures. A workflow-level listener sees every step that ends, whatever its status. A listener cannot fail the run, because steps do the work and listeners only watch it. When a listener raises, the engine logs the error against its name and the run continues. The package ships no listeners that a definition can name, because delivering a result is up to the host. The one built-in is `RunRecorder`. A definition does not name it. It is the run's own record, passed to `run_steps` as `recorder=`. An error it raises stops the run, because a step does not run without its row.
+A listener reacts to failures. A workflow-level listener sees every step that ends, whatever its status. A listener cannot fail the run. When a listener raises, the engine logs the error against its name and the run continues. The package ships no listeners that a definition can name. The one built-in is `RunRecorder`. A definition does not name it. It is the run's own record, passed to `run_steps` as `recorder=`. An error it raises stops the run, because a step does not run without its row.
 
 A key whose path does not import is left out with a warning and system check E003, so the site keeps working. A definition that names an unregistered listener is refused when it is created. `WorkflowService.list_listeners(user=...)` (`GET /workflows/listeners/`) returns `[{key, description}]` from the registry to users who may manage workflows.
 
@@ -233,7 +231,7 @@ run = await WorkflowService.get_run(run_id, user=request.user)  # prefetches ste
 schema = await WorkflowService.get_inputs_schema(workflow_id, user=request.user)
 ```
 
-The engine checks a definition when it is written, not only when it runs. `create` and `update` refuse a definition that could not execute. Examples are an unknown step type or listener, a duplicate step name, a `requires` that no earlier step produces, or an `input_fields` or `output_fields` map that pydantic cannot build. Inputs are checked on the call that queues the run. Every definition stores a `version`, currently `1`, so a future format revision can branch on it.
+The engine checks a definition when it is written, not only when it runs. `create` and `update` refuse a definition that could not execute. Examples are an unknown step type or listener, a duplicate step name, a `requires` that no earlier step produces, or an `input_fields` or `output_fields` map that pydantic cannot build. Inputs are checked on the call that queues the run. Every definition stores a `version`, currently `1`.
 
 ## Who may do what
 
@@ -255,7 +253,7 @@ The engine checks a definition when it is written, not only when it runs. `creat
 
 ## Execution model
 
-`WorkflowService.start()` and `run()` create a `WorkflowRun` in `pending` and queue it with `enqueue_run` (`django_ai_sdk.workflows.runs`). `enqueue_run` hands the run to DBOS once the current transaction commits, so the worker never looks for a row that does not exist yet. If queueing fails, the run is marked `failed` with the reason. A process that dies between the commit and the queueing leaves the run `pending`. The worker queues every pending run again when it starts. This runs nothing twice, because the DBOS workflow id is fixed per attempt.
+`WorkflowService.start()` and `run()` create a `WorkflowRun` in `pending` and queue it with `enqueue_run` (`django_ai_sdk.workflows.runs`). `enqueue_run` hands the run to DBOS once the current transaction commits, so the worker never looks for a row that does not exist yet. If queueing fails, the run is marked `failed` with the reason. A process that dies between the commit and the queueing leaves the run `pending`. The worker queues every pending run again when it starts. This runs nothing twice.
 
 The run row keeps a copy of the definition in `workflow_definition`, taken when the run was queued, and the worker runs that copy. Editing a stored workflow changes later runs, not a queued one, and a run from before the edit no longer resumes. The worker resolves the step types and listeners the definition names by key, so they must be registered in the worker's settings as well.
 
@@ -285,7 +283,7 @@ Marks the run `completed` with `{step name: output}` for every completed step. A
 
 At every step the recorder refreshes `heartbeat_at` and checks that the run is still `running` under the attempt this worker claimed. When the run was cancelled, or resumed and claimed again, the recorder raises `RunSuperseded` before it writes anything, and the walk stops. A step whose row this attempt already completed does not run again, and the engine uses the row's outcome. That happens when the worker died after writing the row but before DBOS recorded the step.
 
-Called directly, `execute_run(run_id)` does the same walk in the calling process without checkpoints, as an inline endpoint in the [studio demo](https://github.com/django-ai-sdk/studio) does. Such a run cannot wait, so an approval step in it fails at once. In a host's tests, `django_ai_sdk.durable.testing.run_inline(monkeypatch)` in an autouse fixture makes every queued run execute that way, without DBOS tables.
+Called directly, `execute_run(run_id)` does the same walk in the calling process without checkpoints, for example from an inline endpoint. Such a run cannot wait, so an approval step in it fails at once. In a host's tests, `django_ai_sdk.durable.testing.run_inline(monkeypatch)` in an autouse fixture makes every queued run execute that way, without DBOS tables.
 
 ## Durable runs on DBOS
 
@@ -319,7 +317,7 @@ The built-in step type `approval` waits for a person:
  "config": {"prompt": "Book this invoice?", "timeout_seconds": 86400}}
 ```
 
-The step is set to `waiting` with the prompt as its `detail`, and the run waits durably with `DBOS.recv` across restarts and deploys. A decision comes from `WorkflowService.decide` or `POST /workflows/runs/{id}/steps/{step}/decision/` (`{"approved": true, "note": "..."}`). It needs the `approve_steprun` permission. The engine refuses it on a run that acts as the approver or that the approver started, such as a trigger they fired by hand that runs as a bot. The first decision wins. A decision that arrives after the wait timed out raises `DecisionConflict`, and so does a decision for a step already decided or cancelled. `DecisionConflict` (`django_ai_sdk.workflows.services`) is a `UserError` with code `conflict`, and the SDK's views answer it with 409. The timeout and a decision race on the same conditional update, so the timeout never discards an accepted decision. When approved, the step completes with `{approved, by, note}`. When rejected, or without a decision within `timeout_seconds` (one week by default), the step fails and its `on_error` decides what follows.
+The step is set to `waiting` with the prompt as its `detail`, and the run waits durably with `DBOS.recv` across restarts and deploys. A decision comes from `WorkflowService.decide` or `POST /workflows/runs/{id}/steps/{step}/decision/` (`{"approved": true, "note": "..."}`). It needs the `approve_steprun` permission. The engine refuses it on a run that acts as the approver or that the approver started, such as a trigger they fired by hand that runs as a bot. The first decision wins. A decision that arrives after the wait timed out raises `DecisionConflict`, and so does a decision for a step already decided or cancelled. `DecisionConflict` (`django_ai_sdk.workflows.services`) is a `UserError` with code `conflict`, and the SDK's views answer it with 409. A timeout never discards an accepted decision. When approved, the step completes with `{approved, by, note}`. When rejected, or without a decision within `timeout_seconds` (one week by default), the step fails and its `on_error` decides what follows.
 
 :::caution[Read an approval with ctx.approval]
 A step that acts on the approval reads it with `ctx.approval("approve")`, never with `ctx.step("approve")`. `ctx.approval` returns the `{approved, by, note}` decision only when the step of that name is an `ApprovalStep` that a person approved, and None otherwise. Anyone who may compose a definition could add another step named `approve` whose output is `{"approved": true}`.
@@ -356,11 +354,11 @@ WorkflowDefinition(
 - **Cron.** The worker keeps one DBOS schedule per enabled cron trigger, named `<workflow>:<trigger>`, and syncs all of them on start. Saving a stored workflow syncs only that workflow's schedules. DBOS fires each occurrence once. The run's id derives from the occurrence, so a repeat opens nothing new. A cron expression has five fields only, so nothing fires more than once a minute. An operator can pause a trigger at runtime, and the pause survives a deploy. With `AI_SDK_WORKFLOWS["SCHEDULES_ENABLED"] = False`, occurrences start nothing and the schedules stay as they are, so turning it back on needs no clean-up. Firing a trigger by hand works either way, and records who fired it.
 - **Event.** Every webhook delivery is reported as `<integration>.message`, with `text` and `conversation_id` in the payload. Report other events with `await start_for_event("invoice.received", payload, idempotency_key=...)` (`django_ai_sdk.workflows.triggers`). Every enabled trigger on that event starts a run whose id derives from the key, so a redelivered message starts nothing new.
 - **Inputs.** The engine fills in `"{word}"` in a string. For cron it uses `name`, `workflow`, `scheduled_at` and `last_run_at`. For an event it uses the payload. A string that is only `"{word}"` takes the value with its type. Every input a trigger fills must be declared.
-- **Who it acts as.** A workflow declared in code sets `run_as`, a USERNAME_FIELD value. A stored workflow's runs act as the person who last wrote its steps or switched it back on. The engine refuses a submitted definition that sets `run_as`, because otherwise authoring a workflow would let a user act as anyone. The triggers listing shows `run_as` only to those with the manage permission.
+- **Who it acts as.** A workflow declared in code sets `run_as`, a USERNAME_FIELD value. A stored workflow's runs act as the person who last wrote its steps or switched it back on. The engine refuses a submitted definition that sets `run_as`. The triggers listing shows `run_as` only to those with the manage permission.
 
 ### Beta limitations
 
-Workflows ship as a beta. The engine does not yet do the following:
+Workflows ship as a beta, with these limits:
 
 - **No retries.** A failed step fails its run. With `on_error: continue`, the engine records the failure and moves on. Nothing retries the step automatically. `resume` queues the whole run again, and the run continues past the steps that completed.
 - **No timeouts beyond the model's.** Only the client's timeout limits a model call. A step that does its own HTTP or subprocess work sets its own client's timeout.
@@ -371,7 +369,7 @@ Workflows ship as a beta. The engine does not yet do the following:
 - **Step code changes replay.** A run recovered after a deploy replays its finished units by name. Changing which units a run goes through needs a new `AI_SDK_DBOS["VERSION"]`. Changing a step type's internals is fine, reordering the runner's units is not. The old version's unfinished runs are left to finish or to be resumed.
 - **Run data is plaintext and stays.** `inputs`, `outputs` and each `StepRun.output` are stored as plain JSON and kept until you delete the rows. Deleting a user sets the run's `user` to null but keeps its inputs and outputs. Deleting a thread does not affect them. DBOS keeps its own copy of each run's arguments and every checkpointed step's result in its system tables, in schema `dbos`. Pass ids instead of content where you can, and prune both copies of old runs yourself. Delete the rows, and delete their DBOS workflows with `runtime.client().delete_workflows(ids)`. A run's ids are its own id and `"<run id>:<n>"` for each resume.
 - **Payload ids are not checked.** The engine passes a document id or any other key in `inputs` to the steps as given. A step that loads a row by it must check that `ctx.user` may read that row.
-- **A run executes the definition captured when it was queued.** Editing a stored workflow changes later runs, not one already queued. A run resumes only while its workflow is unchanged. Editing, deactivating or deleting a stored workflow, or changing or removing a registered one in code, stops its older runs from resuming. Resuming an old run therefore never skips a fix, such as an approval step added before a risky one. The worker looks up the step types and listeners the definition names, so they must be registered there too.
+- **A run executes the definition captured when it was queued.** Editing a stored workflow changes later runs, not one already queued. A run resumes only while its workflow is unchanged. Editing, deactivating or deleting a stored workflow, or changing or removing a registered one in code, stops its older runs from resuming. The worker looks up the step types and listeners the definition names, so they must be registered there too.
 - **Declared schemas are structural.** They have no value constraints such as `min_length` or `ge`, and no validators. Check those in a step.
 
 For multi-agent chat within one turn and without a durable record, use subagents, not workflows.

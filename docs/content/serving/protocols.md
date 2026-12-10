@@ -87,7 +87,7 @@ Any Haystack pipeline works. The only requirement is that it accepts `messages` 
 Events carry structured data, so protocol handlers render them into their own format.
 
 :::note
-When `store=True` and a `storage_adapter` is set, a `StreamWriter` accumulates chunks into a `ChatMessage` and persists it with the same `message_id` the frontend saw. One ID runs through SSE, storage and later operations like rating or deleting the message.
+When `store=True` and a `storage_adapter` is set, the reply is stored with the same `message_id` the frontend saw. Use that ID to rate or delete the message later.
 :::
 
 ### Running a Stream directly
@@ -127,26 +127,24 @@ class Movie(BaseModel):
 movie = await run.run(messages, response_format=Movie)
 ```
 
-`Run` passes the Pydantic model to the generator with the keyword argument that generator wants, `text_format` on the OpenAI Responses API or `response_format` on Chat Completions. Vendors without a run-time schema parameter (Ollama, Anthropic, Hugging Face) get no keyword. Haystack's `StructuredOutputHook` validates the reply for every generator and asks for up to two corrections. See [Generators](../manual/generators.md#structured-output).
+`Run` passes the Pydantic model to the generator with the keyword argument that generator wants, `text_format` on the OpenAI Responses API or `response_format` on Chat Completions. Vendors without a run-time schema parameter (Ollama, Anthropic, Hugging Face) get no keyword. The reply is validated for every generator, and the model gets up to two tries to correct it. See [Generators](../manual/generators.md#structured-output).
 
 ### Tools
 
-`Run` itself has no notion of tools. It only wraps a plain generator. Pass
-`tools=True` to `Agent.run()` instead. It resolves `self.get_tools()` and runs them to
-completion through `ToolAgent.build_agent`, the same assembly a streamed subagent
-delegation uses (`build_subagent`). This agent's own `max_agent_steps` and
-`max_tool_calls` (as a `ToolCallBudgetHook`) govern the run, never a generic default:
+`Run` has no tools. Pass `tools=True` to `Agent.run()` instead. It resolves
+`self.get_tools()` and runs them to completion. The agent's own `max_agent_steps`
+and `max_tool_calls` limit the run:
 
 ```python
 reply = await agent.run(messages, tools=True)   # -> str | None
 ```
 
-The flag defaults to `False` so a one-shot call (title generation, structured
-extraction) never reaches every configured integration unless it asks to.
+The flag defaults to `False`: a one-shot call (title generation, structured
+extraction) calls no tools unless it passes `tools=True`.
 
 :::caution
 Passing a `response_format` skips tool resolution whatever `tools` says. The SDK
-doesn't support structured output and tool use together yet. See
+doesn't support structured output and tool use together. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop)
 for the two-call alternative.
 :::
@@ -227,4 +225,4 @@ response = await stream_response(
 )
 ```
 
-`agent.as_view()` uses this internally. Use it directly when you want a custom view that assembles its own adapter, for example an endpoint that builds a one-off pipeline per request. It opens no [oversight](../oversight/oversight.md#limitations) turn.
+`agent.as_view()` uses this. Use it directly when you want a custom view that assembles its own adapter, for example an endpoint that builds a one-off pipeline per request. It opens no [oversight](../oversight/oversight.md#limitations) turn.

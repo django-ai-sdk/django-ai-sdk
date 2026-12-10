@@ -132,7 +132,7 @@ The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get
   1. **Cycle guard, declaration-level.** Skip the coordinator itself and any subagent already seen this call. `subagent_key()` tells them apart: a class by its path, an instance by its `agent_id`, so two `RuntimeAgent` rows are two subagents and a row is never its own subagent.
   2. **Permission check.** `AgentService.has_perms(user, Operation.VIEW_AGENT, agent=entry)`. On `PermissionDenied` it skips the subagent instead of failing the whole tool list.
   3. **Build it.** `build_subagent(entry, thread_id, user)` returns `(HaystackAgent, Agent)`, or `None` for a cyclic graph (see below). The `Agent` is the SDK agent, and its policy guards the delegation.
-  4. **Name the tool.** `subagent_tool_name(entry)` slugifies the display name. On a collision it appends a short suffix from the colliding class's `agent_id`, such as `research_planner_7f3a2c`. Unlike an incrementing counter, that suffix cannot collide again. `get_rag_tools()` uses the same pattern for a memory tool name collision.
+  4. **Name the tool.** `subagent_tool_name(entry)` slugifies the display name. On a collision it appends a short suffix from the colliding class's `agent_id`, such as `research_planner_7f3a2c`. `get_rag_tools()` uses the same pattern for a memory tool name collision.
   5. **Wrap it** as a `ComponentTool` with a single `task` string parameter. The coordinator delegates a task, it does not call the subagent's tools remotely.
 - `build_subagent(cls_or_agent, thread_id, user)` in `django_ai_sdk.agents.subagent` instantiates a class (an instance is used as is) and builds the subagent with its own generator, tools and prompt, plus a `task` user variable. It has a second cycle guard: a `ContextVar` that tracks the chain of subagents (by `subagent_key()`) being built on this asyncio task. This guard catches a graph cycle the declaration-level check misses, such as A delegating to B and B delegating to A several hops apart. Loop limits and hooks come from `default_hooks(subagent)` in `agents/tool_agent.py`. It always adds `LogToolCallsHook`, adds `ToolCallBudgetHook(subagent.max_tool_calls)` when that is set (default `6`, `None` disables the cap), and sets `max_agent_steps=subagent.max_agent_steps` (default `6`). [`Agent.run(tools=True)`](stream-and-run.md#headless-tool-runs) uses the same function for a headless run, so a subagent class gets the same limits when it is delegated to live and when it runs by itself. A `FinalResponseHook` (`after_run`) asks for a written response when the loop ended without one. When the subagent runs, `run_with_oversight` adds the oversight hooks, and oversight's finish runs after `FinalResponseHook`, so finish judges the written response.
 - `outputs_to_string` turns the subagent's response into the tool output. [Handoff output](#handoff-output) describes what it contains and how the SDK recovers a run that was cut short. Only the coordinator streams *text*. The subagent's tool calls and results stream to the client through `stream_subagent_tools` (on by default) and are persisted in the conversation history. `SubagentStreamFilter` forwards only tool chunks, in the order they happen.
@@ -162,9 +162,8 @@ The tool for a subagent named Research Planner, as `get_agent_tools()` builds it
 ### Handoff output
 
 The SDK builds the coordinator's tool output from the subagent's **whole
-conversation**, not only its last message. A subagent can run out of budget or
-steps *after* doing the work. Reading only the last message would return a "you
-have reached the maximum of N tool calls" notice and drop every result.
+conversation**, not only its last message, so the results survive when a
+subagent runs out of budget or steps *after* doing the work.
 
 `subagent_response()` (`django_ai_sdk/agents/subagent.py`) returns one of:
 
@@ -179,9 +178,7 @@ have reached the maximum of N tool calls" notice and drop every result.
 
 Before it falls back to the digest, `FinalResponseHook` makes **one LLM call
 without tools** that asks the subagent to write its response from what it
-already gathered. With this call, the outcome does not depend on
-`max_agent_steps` leaving a spare step after the tool budget runs out. The call
-runs once and only on that path. If it fails, the SDK uses the digest and does
+already gathered. The call runs once and only on that path. If it fails, the SDK uses the digest and does
 not raise the error. It adds `FINAL_PROMPT` (`django_ai_sdk/agents/subagent.py`)
 as a user message:
 
@@ -191,11 +188,9 @@ Write your final response now, from what you have already gathered above.
 Do not ask for more tools.
 :::
 
-`ToolCallBudgetHook` helps here: it *answers* a call it refuses instead of
-erasing it. The pending `assistant(tool_calls)` message stays, and each call gets
-a stub `tool` result. The turn stays well-formed for the chat APIs and no tool
-runs. The instruction is in a message the model must read, and the client sees
-the call resolve instead of a tool part with no output.
+`ToolCallBudgetHook` *answers* a call it refuses. The pending
+`assistant(tool_calls)` message stays, each call gets a stub `tool` result, and
+no tool runs. The client sees the call resolve.
 
 ### Attribution
 
@@ -216,9 +211,8 @@ existed still loads.
 
 This attribution is by name, on stored tool calls, for display. It is separate
 from the tracing span's `agent_id` and `agent_name` columns, see
-[Subagents in a trace](tracing.md#subagents-in-a-trace). Those columns are for
-stable lookups and are keyed by id to avoid the name collisions that display
-attribution accepts.
+[Subagents in a trace](tracing.md#subagents-in-a-trace). Those columns are
+keyed by id.
 
 :::details[The same keys in the browser]
 The browser gets the same keys. The Vercel handler sends them as AI SDK
@@ -239,10 +233,9 @@ payload is unchanged.
 ### Handoff history
 
 A subagent's report comes back as the tool *result* of the delegation call, and
-the SDK persists that result. If the SDK replayed only the coordinator's text,
-the next turn would get the coordinator's restatement of the report instead of
-the report. So `Stream.get_messages` rebuilds each handoff as the original
-assistant and tool message pair:
+the SDK persists that result. On the next turn `Stream.get_messages` rebuilds
+each handoff as the original assistant and tool message pair, so the model gets
+the report itself:
 
 ::::chat[A replayed handoff]
 :::user
@@ -263,8 +256,7 @@ Which city?
 ::::
 
 Only calls marked `handoff` replay. A subagent's own tool calls stay in history
-for the UI and traces, but the model does not get them again because the report
-already summarizes them. `AI_SDK_HISTORY_TOOL_OUTPUT_LIMIT` caps each replayed
+for the UI and traces, but the model does not get them again. `AI_SDK_HISTORY_TOOL_OUTPUT_LIMIT` caps each replayed
 result (default `4000` characters, `0` disables), so one large research turn
 cannot fill the context window.
 

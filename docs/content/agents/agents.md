@@ -131,7 +131,7 @@ An agent exposes two adapter hooks. You implement them; the SDK uses them.
 - **`get_run_adapter(thread_id, user)`**: returns a `Run` for non-streaming calls. `Agent.run()` calls this (title generation, structured extraction, background jobs). The default wraps the agent's own generator (`get_llm()`); override it only for something else.
 
 :::note
-Both have defaults: a `Stream` over a `ToolAgent` with the agent's generator, tools and limits, and a `Run` around the same generator. Override them for another pipeline or generator.
+Both have defaults that use the agent's `llm`, `tools` and limits. Override them only for another pipeline or generator.
 :::
 
 See the [Protocols guide](../serving/protocols.md) for the full `Stream` and `Run` API.
@@ -207,9 +207,9 @@ class WorkspaceCoordinatorAgent(Agent):
     instructions = prompt("You are the team's workspace coordinator. Delegate calendar and ticket tasks. ...")
 ```
 
-When the coordinator builds its tools, each subagent becomes a native Haystack `ComponentTool` the coordinator can call to delegate a sub-task:
+When the coordinator builds its tools, each subagent becomes a tool the coordinator can call to delegate a sub-task:
 
-- The subagent runs its own agent loop, with its own generator, tools and system prompt. Its final message goes back to the coordinator as the tool output. Subagents are ephemeral and stateless. The coordinator's `Stream` remains the single source of streamed *text*, but the subagent's tool calls stream too (see [Observability](#observability)). So the UI shows sub-agent activity while the report text stays single-sourced.
+- The subagent runs its own agent loop, with its own generator, tools and system prompt. Its final message goes back to the coordinator as the tool output. Subagents keep no state between calls. Only the coordinator's text streams to the client; the subagent's tool calls stream too (see [Observability](#observability)).
 - The tool schema is a single `task` parameter. The SDK instructs the coordinator to delegate with a self-contained task description.
 - The SDK derives subagent tool names from the subagent display name (slugified) and dedupes them on collision by appending the first 6 hex characters of the agent id (`_a1b2c3`).
 - The SDK skips subagents the user lacks `VIEW_AGENT` permission on.
@@ -293,9 +293,7 @@ The subagent running its own tool.
 :::
 ::::
 
-Streaming clients receive `tool_call_start` / `tool_input` / `tool_output` SSE events for the coordinator's own calls and for the subagent's calls. The coordinator forwards its streaming callback into subagent tools (`stream_subagent_tools`, on by default). `SubagentStreamFilter` passes only tool-related chunks through and drops the subagent's raw text tokens, so the report isn't streamed twice. The SDK persists those forwarded chunks into the conversation history as they happen, in the order the calls start. So the stored history matches the streamed one, and subagent tool activity survives a page reload.
-
-Subagent loop limits are per-subagent class attributes, not only coordinator settings. `max_agent_steps` caps total loop iterations and `max_tool_calls` (through `ToolCallBudgetHook`) hard-caps tool calls, both defaulting to `6` on the subagent's own `Agent` class. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+Streaming clients receive `tool_call_start` / `tool_input` / `tool_output` SSE events for the coordinator's own calls and for the subagent's calls. Subagent tool events stream by default; set `stream_subagent_tools=False` on the coordinator's `ToolAgentConfig` to turn them off. The subagent's own text never streams. The SDK stores those events in the conversation history in the order the calls start, so the stored history matches the streamed one and subagent tool activity survives a page reload.
 
 ### Overriding `get_tools()`
 
@@ -423,7 +421,7 @@ start_run_tool = with_receipt(
 `with_receipt(tool, *keys)` sets `tool.receipt_keys` and returns the tool; setting the attribute yourself works the same. The result must be a dict (or its JSON).
 
 :::details[How the receipt's values are screened]
-The SDK trusts the declared keys, because you, the tool's author, chose them. It still screens their values. It keeps only whole numbers and short id-like strings (letters, digits, `_ . : -`, up to 128 characters), and none that the built-in personal data or secret patterns find (an IBAN, an API key, or a kind you registered with `register_pii_kind`). It leaves anything else out. The stored call and its released card get `{**receipt, "withheld": true}` as the result. Arguments stay dropped. A failed call keeps nothing. The SDK reads receipts from the streaming agent's tools and its subagents', at any depth (`Stream`).
+The SDK keeps the declared keys but screens their values. It keeps only whole numbers and short id-like strings (letters, digits, `_ . : -`, up to 128 characters), and none that the built-in personal data or secret patterns find (an IBAN, an API key, or a kind you registered with `register_pii_kind`). It leaves anything else out. The stored call and its released card get `{**receipt, "withheld": true}` as the result. Arguments stay dropped. A failed call keeps nothing. The SDK reads receipts from the streaming agent's tools and its subagents', at any depth (`Stream`).
 :::
 
 ---
@@ -510,7 +508,7 @@ class MyAgent(Agent):
     storage_adapter = DbStorageAdapter
 ```
 
-`storage_adapter` is the attribute you configure (the same name is also used as the effective instance attribute in `__init__`). `Agent` also declares a `storage` class annotation for the same purpose. Either way, the effective adapter defaults to `MemoryStorageAdapter` and comes from `storage_adapter` at runtime.
+Set `storage_adapter` (or `storage`; `storage_adapter` wins when both are set) to choose the adapter. It defaults to `MemoryStorageAdapter`.
 
 ---
 
@@ -538,23 +536,20 @@ Pass `response_format=None` explicitly to `run()` to disable structured output f
 
 `run()` also takes `tools` (default `False`). Pass `tools=True` and the agent resolves
 its own `get_tools()` and runs them to completion headless: no streaming, one call in,
-one final answer out. The flag is opt-in, not opt-out. Resolving tools reaches every
-configured integration, so a one-shot call (title generation, structured extraction, a
-workflow step) does not pay that cost unless it asks for it.
+one final answer out. Resolving tools reaches every configured integration, so leave
+it off for one-shot calls (title generation, structured extraction, a workflow step)
+that need no tools.
 
 :::caution
 Setting a
 `response_format` skips tools whatever the flag says. The SDK doesn't support
-structured output and a tool loop together yet. See
+structured output and a tool loop together. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
 :::
 
-This applies only to the SDK's own `Run` adapter. The SDK leaves a `get_run_adapter()`
-override that returns something else alone and doesn't force a tool loop onto it. See
-[Headless tool runs](../manual/stream-and-run.md#headless-tool-runs) for the exact call
-chain and the diagram. *This* agent's own `max_agent_steps` and `max_tool_calls` govern
-the run, through the same assembly a streamed subagent delegation uses, never a generic
-default.
+`get_run_adapter()` must return a `Run`; anything else raises `TypeError`. See
+[Headless tool runs](../manual/stream-and-run.md#headless-tool-runs) for the details
+and a diagram. The agent's own `max_agent_steps` and `max_tool_calls` cap the run.
 
 ---
 
