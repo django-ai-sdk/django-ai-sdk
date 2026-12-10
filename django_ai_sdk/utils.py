@@ -37,6 +37,10 @@ def get_user_id(user: Any) -> str | None:
     return str(user.pk) if user is not None and user.is_authenticated else None
 
 
+def is_signed_in(user: Any) -> bool:
+    return user is not None and bool(getattr(user, "is_authenticated", False))
+
+
 def isoformat_or_none(value: Any) -> str | None:
     return value.isoformat() if value else None
 

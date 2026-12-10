@@ -1,0 +1,203 @@
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import pytest
+
+from django_ai_sdk.permissions import PermissionDenied
+from django_ai_sdk.workflows.schemas import FieldDefinition, StepDefinition, WorkflowDefinition
+from django_ai_sdk.workflows.services import WorkflowService
+from django_ai_sdk.workflows.tools import (
+    check_workflow_run_tool,
+    check_workflow_start,
+    find_workflows_tool,
+    start_workflow_tool,
+    workflow_tools,
+)
+
+from tests.mocks.workflow import ENQUEUE
+
+
+@pytest.fixture
+async def user():
+    from tests.factories.db import MANAGE_WORKFLOWS, UserFactory, agrant
+
+    return await agrant(await UserFactory.acreate(), MANAGE_WORKFLOWS)
+
+
+def needs_topic() -> WorkflowDefinition:
+    return WorkflowDefinition(
+        name="needs-topic",
+        input_fields={
+            "topic": FieldDefinition(description="What to write about"),
+            "tone": FieldDefinition(required=False),
+        },
+        steps=[StepDefinition(name="result", agent_id="asst-1")],
+    )
+
+
+async def a_stored_workflow(user) -> str:
+    return (await WorkflowService.create("Brief", needs_topic(), user=user)).slug
+
+
+async def call(factory, user, *, thread_id="t1", **arguments):
+    [tool] = factory(thread_id=thread_id, user=user)
+    return await tool.async_function(**arguments)
+
+
+async def a_run(user, slug, **fields):
+    from django_ai_sdk.workflows.models import WorkflowRun
+
+    with patch(ENQUEUE):
+        run = await WorkflowService.start(slug, inputs={"topic": "x"}, user=user)
+    if fields:
+        await WorkflowRun.objects.filter(pk=run.pk).aupdate(**fields)
+    return run
+
+
+def test_the_default_set_is_find_start_and_check(django_user_model):
+    signed_in = django_user_model(email="a@example.com")
+
+    names = [tool.name for factory in workflow_tools() for tool in factory(user=signed_in)]
+
+    assert names == ["find_workflows", "start_workflow", "check_workflow_run"]
+
+
+@pytest.mark.parametrize("factory", [find_workflows_tool, start_workflow_tool, check_workflow_run_tool])
+def test_an_anonymous_user_gets_no_tools(factory):
+    from django.contrib.auth.models import AnonymousUser
+
+    assert factory(user=AnonymousUser()) == []
+    assert factory(user=None) == []
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestFindWorkflows:
+    async def test_lists_each_workflow_with_its_inputs(self, user):
+        slug = await a_stored_workflow(user)
+
+        text = await call(find_workflows_tool, user)
+
+        assert text == f"- {slug}: inputs topic: What to write about; tone (optional)"
+
+    async def test_says_so_when_there_are_none(self, user):
+        assert await call(find_workflows_tool, user) == "No workflows are available."
+
+    async def test_a_user_who_may_not_run_workflows_is_told_so(self, user):
+        with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
+            assert await call(find_workflows_tool, user) == "You may not start workflows."
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestStartWorkflow:
+    async def test_starts_and_tells_the_run_id(self, user):
+        slug = await a_stored_workflow(user)
+
+        with patch(ENQUEUE) as enqueue:
+            text = await call(start_workflow_tool, user, workflow=slug, inputs={"topic": "tea"})
+
+        [run_id] = enqueue.call_args.args
+        assert text.startswith(f"Started {slug} (run {run_id}).")
+
+    async def test_on_started_gets_the_run_and_the_thread(self, user):
+        slug = await a_stored_workflow(user)
+        on_started = AsyncMock()
+        [find, start, check] = workflow_tools(on_started=on_started)
+
+        with patch(ENQUEUE):
+            await call(start, user, thread_id="thread-9", workflow=slug, inputs={"topic": "tea"})
+
+        run, thread_id = on_started.call_args.args
+        assert run.workflow_key == slug and thread_id == "thread-9"
+
+    async def test_an_unknown_workflow_is_refused_without_naming_others(self, user):
+        with patch(ENQUEUE) as enqueue:
+            text = await call(start_workflow_tool, user, workflow="nope", inputs={})
+
+        assert text == "There is no workflow 'nope' you can start. Call find_workflows first."
+        enqueue.assert_not_called()
+
+    async def test_missing_inputs_are_refused_before_anything_starts(self, user):
+        slug = await a_stored_workflow(user)
+
+        with patch(ENQUEUE) as enqueue:
+            text = await call(start_workflow_tool, user, workflow=slug, inputs={})
+
+        assert text.startswith("Not started:") and "topic" in text
+        enqueue.assert_not_called()
+
+    async def test_inputs_that_are_not_an_object_are_refused(self, user):
+        slug = await a_stored_workflow(user)
+
+        text = await call(start_workflow_tool, user, workflow=slug, inputs=["tea"])
+
+        assert text == "inputs must be an object of name: value."
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestCheckWorkflowStart:
+    async def test_a_valid_start_has_no_refusal(self, user):
+        slug = await a_stored_workflow(user)
+
+        assert await check_workflow_start(slug, {"topic": "tea"}, user=user) is None
+
+    async def test_a_user_who_may_not_run_workflows_is_refused(self, user):
+        with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
+            refusal = await check_workflow_start("x", {}, user=user)
+
+        assert refusal == "You may not start workflows."
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestCheckWorkflowRun:
+    async def test_a_running_run_tells_its_status(self, user):
+        run = await a_run(user, await a_stored_workflow(user), status="running")
+
+        assert await call(check_workflow_run_tool, user, run_id=str(run.id)) == (
+            f"{run.workflow_key} is running."
+        )
+
+    async def test_a_waiting_run_names_the_step_and_its_question(self, user):
+        from django_ai_sdk.workflows.models import StepRun
+
+        run = await a_run(user, await a_stored_workflow(user), status="running")
+        await StepRun.objects.acreate(
+            run=run, sequence=1, step_name="approve", status="waiting", detail="Refund 40 EUR?"
+        )
+
+        text = await call(check_workflow_run_tool, user, run_id=str(run.id))
+
+        assert text == f"{run.workflow_key} is waiting for a decision on approve: Refund 40 EUR?."
+
+    async def test_a_finished_run_gives_its_last_output(self, user):
+        run = await a_run(
+            user, await a_stored_workflow(user), status="completed", outputs={"result": "Done."}
+        )
+
+        assert await call(check_workflow_run_tool, user, run_id=str(run.id)) == "Done."
+
+    async def test_a_failed_run_says_why(self, user):
+        run = await a_run(
+            user, await a_stored_workflow(user), status="failed", error="provider 503"
+        )
+
+        assert await call(check_workflow_run_tool, user, run_id=str(run.id)) == (
+            f"{run.workflow_key} failed: provider 503"
+        )
+
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    async def test_an_unknown_or_malformed_id_is_no_run(self, user, run_id):
+        assert await call(check_workflow_run_tool, user, run_id=run_id) == "No run with that id."
+
+    async def test_someone_elses_run_is_no_run(self, user):
+        from tests.factories.db import UserFactory
+
+        run = await a_run(user, await a_stored_workflow(user))
+        other = await UserFactory.acreate()
+
+        assert await call(check_workflow_run_tool, other, run_id=str(run.id)) == (
+            "No run with that id."
+        )
