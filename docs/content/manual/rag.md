@@ -97,7 +97,7 @@ The agent gets RAG as one retrieval tool per memory, and the model decides when 
 spec = await memory.get_tool_spec()  # -> ToolSpec(name="search_documents", ...)
 ```
 
-Tool names are namespaced per memory, so unrelated memories don't collide. If two memories produce the same name, the SDK suffixes the later one with a short memory-ID hash and logs a warning. It skips memories with zero documents, also with a warning. Retrieval results stream back as numbered `SourceEvent`s.
+Tool names are namespaced per memory, so unrelated memories don't collide. If two memories produce the same name, the SDK suffixes the later one with a short memory-ID hash and logs a warning. When two of an agent's tools still share a name, for example a memory named like one of the agent's own tools, the model gets only the first, the agent's own tools first, and the SDK logs a warning naming the tool. It skips memories with zero documents, also with a warning. Retrieval results stream back as numbered `SourceEvent`s.
 
 :::tool[search_documents]
 The parameters every retrieval tool takes. The name and description come from the memory's `ToolSpec`.
