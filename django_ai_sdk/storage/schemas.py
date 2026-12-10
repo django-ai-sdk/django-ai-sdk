@@ -22,6 +22,10 @@ class ThreadInfo(BaseModel):
     message_count: int = 0
     file_memory_id: str | None = None
 
+    @property
+    def source(self) -> str:
+        return str(self.metadata.get("source") or self.metadata.get("integration") or "")
+
 
 class ThreadDetail(BaseModel):
     thread: ThreadInfo

@@ -70,7 +70,7 @@ class ThreadViewSet(ApiViewSet):
     def list(self, request: Request) -> Response:
         limit, offset = self.page(request)
         threads = thread_services.list_threads(user=request.user, limit=limit, offset=offset)
-        return Response(s.ThreadSerializer(threads, many=True).data)
+        return Response(s.ThreadListSerializer(threads, many=True).data)
 
     def create(self, request: Request) -> Response:
         serializer = self.get_serializer(data=request.data)

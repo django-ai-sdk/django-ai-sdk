@@ -1,5 +1,7 @@
 import pytest
 
+from django_ai_sdk.conversation.models import Thread
+
 JSON = "application/json"
 
 
@@ -25,6 +27,38 @@ class TestThreads:
         assert [t["id"] for t in client.get("/drf/threads/").json()] == [thread_id]
         assert client.delete(f"/drf/threads/{thread_id}/").status_code == 204
         assert client.get("/drf/threads/").json() == []
+
+    def test_the_list_names_where_each_thread_came_from(self, client, users, mock_agents_registry):
+        client.force_login(users[0])
+        created = client.post(
+            "/drf/threads/", {"messages": [], "agent_id": "test-agent"}, content_type=JSON
+        )
+        webhook = Thread.objects.create(
+            user=users[0], metadata={"created_via": "webhook", "integration": "telegram"}
+        )
+        workflow = Thread.objects.create(user=users[0], metadata={"source": "workflow"})
+
+        threads = client.get("/drf/threads/").json()
+
+        sources = {t["id"]: t["source"] for t in threads}
+        assert sources == {
+            created.json()["thread_id"]: "",
+            str(webhook.id): "telegram",
+            str(workflow.id): "workflow",
+        }
+        assert set(threads[0]) == {
+            "id",
+            "title",
+            "agent_id",
+            "model",
+            "user_id",
+            "created_at",
+            "updated_at",
+            "metadata",
+            "message_count",
+            "file_memory_id",
+            "source",
+        }
 
     def test_paging_follows_limit_offset_pagination(self, client, users):
         from unittest.mock import patch

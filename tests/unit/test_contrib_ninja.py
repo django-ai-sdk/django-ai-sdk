@@ -4,6 +4,7 @@ import pytest
 from ninja import NinjaAPI
 
 from django_ai_sdk.contrib import ninja as ai_sdk_routers
+from django_ai_sdk.conversation.models import Thread
 from tests.urls import api
 
 MOUNTS = {"ninja": "/api/workflows/", "drf": "/drf/workflows/"}
@@ -87,6 +88,32 @@ class TestThreads:
 
         assert client.delete(f"/api/threads/{thread_id}/").status_code == 200
         assert client.get("/api/threads/").json()["threads"] == []
+
+    def test_the_list_names_where_each_thread_came_from(self, client, users, mock_agents_registry):
+        client.force_login(users[0])
+        chat_id = post_json(client, "/api/threads/", {"messages": [], "agent_id": "test-agent"})
+        webhook = Thread.objects.create(
+            user=users[0], metadata={"created_via": "webhook", "integration": "telegram"}
+        )
+        workflow = Thread.objects.create(user=users[0], metadata={"source": "workflow"})
+
+        threads = client.get("/api/threads/").json()["threads"]
+
+        sources = {t["id"]: t["source"] for t in threads}
+        assert sources == {
+            chat_id.json()["thread_id"]: "",
+            str(webhook.id): "telegram",
+            str(workflow.id): "workflow",
+        }
+        assert set(threads[0]) == {
+            "id",
+            "title",
+            "agent_id",
+            "created_at",
+            "updated_at",
+            "message_count",
+            "source",
+        }
 
 
 @pytest.mark.django_db(transaction=True)

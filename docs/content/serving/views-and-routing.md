@@ -60,6 +60,8 @@ async def export_thread(request, thread_id: str):
 api.add_router("/", router)
 ```
 
+Each thread in `GET /threads/` (Ninja and DRF alike) has a `source`, so a client can show where the thread came from: the integration name (`telegram`, `slack`, `github`, ...) for a [webhook](../manual/webhooks.md) thread, the value of `metadata["source"]` when whoever created the thread set one (for example `"workflow"`), and `""` for a thread started in the app or over the API.
+
 List endpoints take `?limit=&offset=`. `limit` defaults to 100 and is capped at 100, the same bound as the DRF layer. A larger value is a 422. The services themselves accept `limit=None` to return everything. Over HTTP a client pages through with `offset`. An endpoint that must return everything is one you write yourself.
 
 `exclude` takes endpoint function names, which are also the OpenAPI `operationId`s; a misspelt name raises at startup. Your own routers can live on the same `NinjaAPI`, which is how the studio demo adds its health, digest and account endpoints ([`app/studio/views/ninja.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/views/ninja.py)).
