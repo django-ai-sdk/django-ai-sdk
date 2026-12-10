@@ -4,12 +4,16 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.admin.sites import AdminSite
-from django_ai_sdk.integrations.models import IntegrationAccount
+from django_ai_sdk.integrations.models import IntegrationAccount, LinkedAccount
 from django_ai_sdk.integrations.registry import register, reset_registry
 from django_ai_sdk.integrations.telegram.integration import TelegramIntegration
 
 with patch("django.contrib.admin.sites.site", AdminSite()):
-    from django_ai_sdk.admin import IntegrationAccountAdmin, IntegrationAccountForm
+    from django_ai_sdk.admin import (
+        IntegrationAccountAdmin,
+        IntegrationAccountForm,
+        LinkedAccountAdmin,
+    )
 
 pytestmark = pytest.mark.django_db
 
@@ -89,3 +93,16 @@ class TestAdminForm:
         shown = model_admin.stored_secret_keys(build_account())
         assert shown == "ALLOW_FROM, BOT_TOKEN, WEBHOOK_SECRET"
         assert "777:support" not in shown
+
+
+class TestLinkedAccountAdmin:
+    def test_it_lists_who_is_linked_where(self):
+        model_admin = LinkedAccountAdmin(LinkedAccount, AdminSite())
+        assert model_admin.list_display == (
+            "user",
+            "integration_name",
+            "external_user_id",
+            "created_at",
+        )
+        assert model_admin.raw_id_fields == ("user",)
+        assert model_admin.list_filter == ("integration_name",)

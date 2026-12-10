@@ -9,6 +9,9 @@ from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
+
+    from django_ai_sdk.integrations.models import LinkedAccount
     from django_ai_sdk.integrations.webhooks.base import InboundEvent
 
 logger = get_logger(__name__)
@@ -34,6 +37,9 @@ class MessengerIntegration:
             thread_ref=event.thread_ref,
         )
 
+    def is_direct_message(self, event: InboundEvent) -> bool:
+        return bool(event.external_user_id) and event.conversation_id == event.external_user_id
+
     async def send(self, to: Recipient, text: str) -> bool:
         """Format, split and post Markdown text; False when the platform did not take it."""
         logger.warning("%s does not implement send(); nothing was sent", type(self).__name__)
@@ -50,6 +56,60 @@ async def send(to: Recipient, text: str) -> None:
         raise NotDelivered(f"{to.integration!r} is not an integration that can send messages.")
     if not await integration.send(to, text):
         raise NotDelivered(f"{to.integration!r} did not accept the message.")
+
+
+async def send_to_user(user: AbstractBaseUser, text: str, *, via: str = "") -> Recipient:
+    """Send to the user's newest linked account, or their account on ``via``; raises NotDelivered."""
+    from django_ai_sdk.integrations.models import LinkedAccount
+
+    links = LinkedAccount.objects.filter(user=user)
+    if via:
+        links = links.filter(integration_name=via)
+    link = await links.afirst()
+    if link is None:
+        where = f" on {via!r}" if via else ""
+        raise NotDelivered(f"No linked account{where} to send to.")
+    recipient = link.get_recipient()
+    await send(recipient, text)
+    return recipient
+
+
+async def link_account(
+    user: AbstractBaseUser, event: InboundEvent, *, display_name: str = ""
+) -> LinkedAccount:
+    """Link the sender of event to user; a sender linked before moves to user."""
+    from django_ai_sdk.integrations.models import LinkedAccount
+
+    if not event.external_user_id:
+        raise UserError("The event names no sender to link.")
+    integration = (await get_integrations([event.integration])).get(event.integration)
+    defaults: dict[str, object] = {"user": user}
+    if isinstance(integration, MessengerIntegration) and integration.is_direct_message(event):
+        defaults["conversation_id"] = event.conversation_id
+    if display_name:
+        defaults["display_name"] = display_name
+    link, _ = await LinkedAccount.objects.aupdate_or_create(
+        integration_name=event.integration,
+        external_user_id=event.external_user_id,
+        defaults=defaults,
+    )
+    return link
+
+
+async def get_linked_user(event: InboundEvent) -> AbstractBaseUser | None:
+    """The active user the sender of event is linked to, or None."""
+    from django_ai_sdk.integrations.models import LinkedAccount
+
+    if not event.external_user_id:
+        return None
+    link = (
+        await LinkedAccount.objects.select_related("user")
+        .filter(integration_name=event.integration, external_user_id=event.external_user_id)
+        .afirst()
+    )
+    if link is None or not link.user.is_active:
+        return None
+    return link.user
 
 
 def split_text(text: str, max_length: int) -> list[str]:
@@ -74,6 +134,9 @@ __all__ = [
     "MessengerIntegration",
     "NotDelivered",
     "Recipient",
+    "get_linked_user",
+    "link_account",
     "send",
+    "send_to_user",
     "split_text",
 ]
