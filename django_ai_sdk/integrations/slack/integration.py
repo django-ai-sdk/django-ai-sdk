@@ -92,12 +92,7 @@ class SlackIntegration(WebhookIntegration, MessengerIntegration):
         return event.get("type") == "message" and event.get("channel_type") == "im"
 
     async def reply(self, event: InboundEvent, text: str) -> None:
-        to = Recipient(
-            integration=self.name,
-            conversation_id=event.conversation_id,
-            thread_ref=event.thread_ref,
-        )
-        await self.post_messages(to, [{"text": text}])
+        await self.send(self.get_recipient(event), text)
 
     def format_reply(self, markdown: str) -> list[dict[str, Any]]:
         """The Block Kit blocks a reply's Markdown is sent as; [] sends the text field alone."""

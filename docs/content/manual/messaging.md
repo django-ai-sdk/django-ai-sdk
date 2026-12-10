@@ -76,6 +76,8 @@ Both shipped webhook integrations implement the mixin, and so does every [accoun
 
 ::install[django-ai-sdk[slack]]{tools="uv pip"}
 
+Their webhook `reply()` sends through the mixin too, so an answer to an inbound message is formatted and split the same way. See [How replies look](webhooks.md#how-replies-look).
+
 | | Telegram | Slack |
 | --- | --- | --- |
 | Formatting | Plain text plus Telegram message entities for bold, italic, code, links and the like, from `format_reply(markdown)`. | A Block Kit `markdown` block from `format_reply(markdown)`, with the Markdown also in `text` for notifications. |

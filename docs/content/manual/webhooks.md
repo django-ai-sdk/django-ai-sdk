@@ -71,6 +71,14 @@ The run is `agent.run(history + [question], tools=True, user=<RUN_AS>, thread_id
 
 While the agent runs, the event is available as `django_ai_sdk.integrations.webhooks.current_event`, a `ContextVar`. A tool can use it to answer in the channel itself, for example to upload a file to the same thread.
 
+## How replies look
+
+Telegram and Slack implement [`MessengerIntegration`](messaging.md), so their `reply()` sends through it: `send(get_recipient(event), text)`. Telegram gets the agent's Markdown as text with message entities, so bold, code and links show as such. Slack gets it as a Block Kit `markdown` block, with the Markdown also in `text` for notifications. A long answer is split into several messages.
+
+:::caution
+**Changed behaviour.** Replies used to be posted as raw Markdown, and Telegram cut them at 4,096 characters. They are now formatted and split. To keep raw Markdown, subclass the integration and override `format_reply()`; the text is then sent unchanged, but still split. See [Messaging](messaging.md#telegram-and-slack).
+:::
+
 ## Who the agent acts as
 
 `RUN_AS` names one account. The SDK matches it on the user model's `USERNAME_FIELD`, and the account must be active. The SDK answers every admitted sender as that account, so give it only what the bot needs. An unset, unknown or ambiguous `RUN_AS` runs anonymously, which reaches no integration. The account also owns the persisted thread.
@@ -153,7 +161,7 @@ curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
   -d 'allowed_updates=["message"]'
 ```
 
-Telegram echoes the secret in `X-Telegram-Bot-Api-Secret-Token`, and `verify` compares it in constant time. The integration answers text messages, strips a leading `@botname`, and threads the reply under the question. Telegram signs no timestamp, so the dedup window of a week is also the replay bound.
+Telegram echoes the secret in `X-Telegram-Bot-Api-Secret-Token`, and `verify` compares it in constant time. The integration answers text messages, strips a leading `@botname`, and threads the reply under the question, formatted with Telegram message entities. Telegram signs no timestamp, so the dedup window of a week is also the replay bound.
 
 ## Slack
 
@@ -168,7 +176,7 @@ Slack takes these keys:
 
 Subscribe the app to `app_mention` and `message.im`, and point its Event Subscriptions URL at `.../api/integrations/slack/webhook/`. The integration answers the URL handshake itself.
 
-Signatures are Slack's v0 HMAC. The integration refuses a signature older than 300 seconds and ignores bot messages and edits. Replies go into the Slack thread that asked.
+Signatures are Slack's v0 HMAC. The integration refuses a signature older than 300 seconds and ignores bot messages and edits. Replies go into the Slack thread that asked, as a Block Kit `markdown` block.
 
 ## GitHub
 

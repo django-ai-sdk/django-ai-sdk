@@ -160,9 +160,28 @@ class TestReply:
         assert post.await_args.kwargs == {
             "channel": "C024BE91L",
             "text": "ahoy",
+            "blocks": [{"type": "markdown", "text": "ahoy"}],
             "thread_ts": "1700000000.000100",
         }
         assert post.await_args.args[0].token == "xoxb-test"
+
+    async def test_the_answer_is_a_markdown_block_with_a_text_fallback(self, slack):
+        with patch.object(
+            AsyncWebClient, "chat_postMessage", autospec=True, return_value={"ok": True}
+        ) as post:
+            await slack.reply(self._event(), "**ahoy** [map](https://x.io)")
+        payload = post.await_args.kwargs
+        assert payload["text"] == "**ahoy** [map](https://x.io)"
+        assert payload["blocks"] == [{"type": "markdown", "text": "**ahoy** [map](https://x.io)"}]
+
+    async def test_a_long_answer_is_split_into_messages_in_the_thread(self, slack):
+        with patch.object(
+            AsyncWebClient, "chat_postMessage", autospec=True, return_value={"ok": True}
+        ) as post:
+            await slack.reply(self._event(), "a" * 8000 + "\n\n" + "b" * 8000)
+        payloads = [call.kwargs for call in post.await_args_list]
+        assert [p["text"] for p in payloads] == ["a" * 8000, "b" * 8000]
+        assert {p["thread_ts"] for p in payloads} == {"1700000000.000100"}
 
     async def test_a_refused_post_is_logged(self, slack, caplog):
         refused = SlackApiError("refused", {"ok": False, "error": "invalid_auth"})
