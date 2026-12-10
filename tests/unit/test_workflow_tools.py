@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 
 from django_ai_sdk.permissions import PermissionDenied
+from django_ai_sdk.utils import scoped
 from django_ai_sdk.workflows.schemas import FieldDefinition, StepDefinition, WorkflowDefinition
 from django_ai_sdk.workflows.services import WorkflowService
 from django_ai_sdk.workflows.tools import (
@@ -201,3 +202,44 @@ class TestCheckWorkflowRun:
         assert await call(check_workflow_run_tool, other, run_id=str(run.id)) == (
             "No run with that id."
         )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestInsideAWorkflowRun:
+    async def test_the_runner_marks_every_step_it_runs(self):
+        from django_ai_sdk.workflows.runner import run_steps
+        from django_ai_sdk.workflows.steps import is_in_workflow_run
+
+        from tests.mocks.workflow import FakeStep
+
+        seen = []
+
+        class Probe(FakeStep):
+            async def run(self, ctx):
+                seen.append(is_in_workflow_run())
+                return await super().run(ctx)
+
+        await run_steps([Probe("a")])
+
+        assert seen == [True]
+        assert not is_in_workflow_run()
+
+    async def test_start_workflow_refuses_inside_a_run(self, user):
+        from django_ai_sdk.workflows.steps import workflow_step_running
+
+        slug = await a_stored_workflow(user)
+
+        with patch(ENQUEUE) as enqueue, scoped(workflow_step_running, True):
+            text = await call(start_workflow_tool, user, workflow=slug, inputs={"topic": "tea"})
+
+        assert text == "Not available inside a workflow run."
+        enqueue.assert_not_called()
+
+    async def test_find_and_check_still_work_inside_a_run(self, user):
+        from django_ai_sdk.workflows.steps import workflow_step_running
+
+        slug = await a_stored_workflow(user)
+
+        with scoped(workflow_step_running, True):
+            assert slug in await call(find_workflows_tool, user)

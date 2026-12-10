@@ -13,6 +13,7 @@ from django_ai_sdk.utils import is_signed_in
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.runs import validate_inputs
 from django_ai_sdk.workflows.services import WorkflowService
+from django_ai_sdk.workflows.steps import is_in_workflow_run
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -33,6 +34,7 @@ FINISHED_STATUSES = frozenset(
 NOT_ALLOWED = "You may not start workflows."
 NO_RUN = "No run with that id."
 INPUTS_NOT_AN_OBJECT = "inputs must be an object of name: value."
+IN_A_RUN = "Not available inside a workflow run."
 
 
 def no_such_workflow(workflow: str) -> str:
@@ -124,6 +126,8 @@ async def start_workflow(
     thread_id: str,
     on_started: OnStarted | None,
 ) -> str:
+    if is_in_workflow_run():
+        return IN_A_RUN
     if refusal := await check_workflow_start(workflow, inputs, user=user):
         return refusal
     try:

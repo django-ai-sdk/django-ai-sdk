@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType, SimpleNamespace
@@ -309,6 +310,14 @@ def _as_text(value: Any) -> str:
     return json.dumps(value, default=str, indent=2)
 
 
+workflow_step_running: ContextVar[bool] = ContextVar("workflow_step_running", default=False)
+
+
+def is_in_workflow_run() -> bool:
+    """True while a workflow step runs: tools that start, resume or decide runs refuse then."""
+    return workflow_step_running.get()
+
+
 __all__ = [
     "AgentStep",
     "ApprovalConfig",
@@ -320,4 +329,6 @@ __all__ = [
     "StepAlreadyRecorded",
     "WorkflowContext",
     "WorkflowStopped",
+    "is_in_workflow_run",
+    "workflow_step_running",
 ]
