@@ -143,6 +143,10 @@ async def run_press(payload: dict[str, Any]) -> None:
     await integration.acknowledge_press(press)
 
 
+def get_source(integration: Any) -> str:
+    return integration.account.integration_type if integration.account else integration.name
+
+
 async def load_conversation(
     agent: Agent,
     integration: WebhookIntegration,
@@ -168,6 +172,7 @@ async def load_conversation(
                 metadata={
                     **thread_metadata(agent.agent_id, agent, "webhook"),
                     "integration": event.integration,
+                    "source": get_source(integration),
                     "conversation_id": event.conversation_id,
                     "thread_ref": event.thread_ref,
                     "external_user_id": event.external_user_id,
