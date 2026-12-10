@@ -72,6 +72,24 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_INTEGRATION_CACHE_TTL` | `900` | Seconds tool lists and statuses are cached. |
 | `AI_SDK_INTEGRATION_CB_COOLDOWN` | `60` | Seconds a failed integration stays open-circuited before retry. |
 
+## Encrypted values
+
+The SDK encrypts the credentials it stores, such as MCP OAuth tokens and MCP server secrets, with `django_ai_sdk.integrations.secrets`. It reads two Django settings and adds none of its own.
+
+| Setting | Purpose |
+| --- | --- |
+| `SECRET_KEY` | Encrypts every value the SDK writes. |
+| `SECRET_KEY_FALLBACKS` | Still opens values written with an older key. |
+
+To change `SECRET_KEY`, move the old key into `SECRET_KEY_FALLBACKS`. Stored values stay readable, and each one moves to the new key the next time it is saved. The SDK has no re-encryption command. Remove the old key only once nothing written with it is left: a value no key opens reads as empty, and the SDK logs it.
+
+```python
+from django_ai_sdk.integrations.secrets import decrypt, encrypt
+
+token = encrypt("xoxb-...")
+decrypt(token)  # "xoxb-..."
+```
+
 ## Permissions
 
 | Setting | Default | Purpose |
