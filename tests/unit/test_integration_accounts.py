@@ -212,7 +212,7 @@ class TestWebhook:
     @pytest.fixture
     def enqueue(self):
         stub = Mock(aenqueue=AsyncMock())
-        with patch("django_ai_sdk.integrations.webhooks.views.handle_inbound", stub):
+        with patch("django_ai_sdk.integrations.webhooks.inbound.handle_inbound", stub):
             yield stub.aenqueue
 
     async def test_a_row_is_served_on_its_own_name(self, rf, enqueue):

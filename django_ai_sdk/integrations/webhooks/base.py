@@ -117,8 +117,11 @@ class WebhookIntegration(Integration):
     ANY = "*"
 
     def allows(self, event: InboundEvent) -> bool:
-        return self.admits("ALLOW_FROM", event.external_user_id) and self.admits(
-            "ALLOW_WORKSPACES", event.workspace_id
+        return self.allows_sender(event.external_user_id, event.workspace_id)
+
+    def allows_sender(self, external_user_id: str, workspace_id: str = "") -> bool:
+        return self.admits("ALLOW_FROM", external_user_id) and self.admits(
+            "ALLOW_WORKSPACES", workspace_id
         )
 
     def has_audience(self) -> bool:

@@ -86,6 +86,10 @@ Every member has a default, and the defaults degrade rather than raise:
 | `get_recipient(event) -> Recipient` | The event's own conversation and thread, so a reply lands where the question was. |
 | `is_direct_message(event) -> bool` | Whether the conversation is the sender's own: its id equals the sender's. Slack checks for a `D…` channel. |
 | `ask(to, text, choices) -> bool` | Sends `text` with one button per `(label, value)` choice. The default sends the text alone. |
+| `parse_press(request) -> ButtonPress \| None` | The button press a verified request carries. The default finds none. |
+| `acknowledge_press(press)` | Tells the platform a press was handled. The default does nothing. |
+| `listen(on_event, *, on_press=None, replace_webhook=False)` | Receives messages without a webhook. The default raises `ListenRefused`. |
+| `can_send_buttons` | Class attribute: whether `ask()` sends real buttons. The default is `False`; Telegram and Slack set it to `True`. |
 
 `split_text(text, max_length)` from `django_ai_sdk.integrations.messaging` cuts text into pieces at a paragraph, line or word.
 
@@ -127,3 +131,52 @@ class PlainSlack(SlackIntegration):
 `TelegramIntegration.send()` still takes a chat id string as before: `send("848151", text, reply_to="11")` posts the raw text, cut at 4,096 characters, with no formatting or splitting. Pass a `Recipient` to get both; its `thread_ref` names the message to reply to, so `reply_to` with a `Recipient` raises `TypeError`.
 
 Each `send()` or `ask()` call opens one HTTP connection and posts all its parts over it, including Slack's `conversations.open`.
+
+## Buttons
+
+`ask()` sends a question with buttons. What a press does is up to the host: the SDK queues each press and sends the `button_pressed` signal (`django_ai_sdk.integrations.webhooks.signals`) from the worker with a `ButtonPress`.
+
+```python
+from django.dispatch import receiver
+
+from django_ai_sdk.integrations.messaging import Recipient
+from django_ai_sdk.integrations.webhooks.signals import button_pressed
+
+await telegram.ask(Recipient(integration="telegram", conversation_id="848151"),
+                   "**Deploy to production?**", [("Deploy", "deploy:42:yes"), ("Skip", "deploy:42:no")])
+
+
+@receiver(button_pressed)
+async def on_press(sender, press, **kwargs):
+    ...  # press.value == "deploy:42:yes", press.external_user_id, press.recipient
+```
+
+A `ButtonPress` carries `integration`, `value`, `press_id`, `recipient` (the conversation and thread of the message with the buttons), `message_ref`, `external_user_id` and `workspace_id`. The press must pass the integration's `ALLOW_FROM` and `ALLOW_WORKSPACES`. The worker drops a repeated `press_id`, sends the signal, and calls `acknowledge_press`. Telegram uses it to stop the button's spinner.
+
+Telegram delivers a press to the bot's webhook as a `callback_query` update, so add it to `allowed_updates` when you call `setWebhook`. Slack posts presses to a second URL. Set the Slack app's **Interactivity** Request URL to `api/integrations/<name>/interaction/`:
+
+| Response | When |
+| --- | --- |
+| 405 | Not a POST. |
+| 404 | Unknown name, an integration without buttons (`can_send_buttons` is `False`), or a missing credential. |
+| 401 | The signature does not match. |
+| 200 | The press is queued, or ignored because it is not a button press or its sender is not admitted. |
+
+## Listening without a public URL
+
+A messaging integration can also receive messages itself instead of waiting for webhooks: `listen(on_event, *, on_press=None, replace_webhook=False)` runs until cancelled. The mixin's default raises `ListenRefused`, since a platform may have no such mode. Telegram polls `getUpdates`, and Slack uses Socket Mode.
+
+```bash
+python manage.py ai_sdk_listen                    # every messaging integration
+python manage.py ai_sdk_listen telegram-support   # only these names
+python manage.py ai_sdk_listen --replace-webhook  # remove a Telegram webhook first
+```
+
+The command hands each message to `queue_inbound` and each press to `queue_press` (`django_ai_sdk.integrations.webhooks.inbound`). Those apply the same allowlist, rate limit and text bound as the webhook view, then queue the work for the same worker. Run a task worker next to it: the command warns at startup when the default django-tasks backend is `ImmediateBackend`, which would run each agent inside the command and hold up polling. The command restarts a listener that fails, such as on a dropped connection, waiting 1, 2, 4 and up to 30 seconds between attempts. It stops one that refuses to run (`ListenRefused`), such as one without its token or with a token Telegram or Slack rejects.
+
+| | Telegram | Slack |
+| --- | --- | --- |
+| Needs | `BOT_TOKEN` | `BOT_TOKEN`, `APP_TOKEN` (an app-level `xapp-…` token with `connections:write`), and Socket Mode on |
+| Webhook | Telegram sends updates to a webhook or to polling, not both. `listen()` refuses while one is set, unless `replace_webhook=True` removes it. | No effect. |
+
+A listener does not need `WEBHOOK_SECRET` or `SIGNING_SECRET`, since nothing comes in over HTTP.

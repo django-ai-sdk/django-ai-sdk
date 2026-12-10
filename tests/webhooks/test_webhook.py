@@ -32,7 +32,7 @@ def _clean_registry():
 @pytest.fixture
 def enqueue():
     stub = Mock(aenqueue=AsyncMock())
-    with patch("django_ai_sdk.integrations.webhooks.views.handle_inbound", stub):
+    with patch("django_ai_sdk.integrations.webhooks.inbound.handle_inbound", stub):
         yield stub.aenqueue
 
 
