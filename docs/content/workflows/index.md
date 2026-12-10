@@ -10,6 +10,10 @@ Workflows run a pipeline of steps, agent steps and plain Python steps, and keep 
 Declare steps in Python
 :::
 
+:::card[Workflow Tools for Agents]{href="workflow-tools.md"}
+Let an agent find, start and check workflows
+:::
+
 :::card[Workflows internals]{href="../manual/workflows.md"}
 The engine, in the Developer Manual
 :::
