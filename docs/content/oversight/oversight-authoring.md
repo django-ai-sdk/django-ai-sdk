@@ -61,7 +61,8 @@ The catalog lists what a definition may use:
 | `judge_kinds` | The judges a definition may write inline, with their arguments: `{"all_checks": ["checks"], "pattern": ["keywords"]}`. |
 | `actions`, `modes`, `operators`, `stages`, `subjects` | What rules, conditions and lenses may use. |
 | `policies`, `must_extend` | The policies to extend, and `MUST_EXTEND`. |
- A definition that does not check is 400 with every reason. A save replaces the policy's definition. The last save wins.
+
+A definition that does not check is 400 with every reason. A save replaces the policy's definition. The last save wins.
 
 ## A definition
 

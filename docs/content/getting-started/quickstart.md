@@ -42,10 +42,6 @@ you copy code from the [studio demo](https://github.com/django-ai-sdk/studio), i
 what it uses yourself too: allauth, DRF, django-cors-headers or a `django-tasks` backend.
 :::
 
-::install[django-ai-sdk[haystack]]{tools="uv pip"}
-
-The `haystack` extra pulls in Haystack and the components agents run on. That's all you need to start.
-
 Want the full set of extras (MCP, vector stores, document parsing, providers)?
 
 ::install[django-ai-sdk[all]]{tools="uv pip"}
