@@ -5,6 +5,7 @@ import contextlib
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from asgiref.sync import sync_to_async
 from dbos import DBOS, error
 from django.http import HttpResponse, StreamingHttpResponse
 
@@ -69,6 +70,11 @@ async def queue_permitted_turn(
     user: AbstractBaseUser | AnonymousUser | None,
 ) -> StreamingHttpResponse:
     stream_id = streams.generate_stream_id()
+    if await sync_to_async(runtime.is_worker_missing)():
+        logger.error("No ai_sdk_worker runs, so chat turn %s was not queued", stream_id)
+        return durable_stream_response(
+            agent, failure_sse(agent.protocol_handler, TurnInterrupted(stream_id))
+        )
     await set_active_stream(thread_id, stream_id)
     await runtime.enqueue(
         CHAT_WORKFLOW,
@@ -92,7 +98,7 @@ async def follow_new_turn(agent: Agent, stream_id: str, thread_id: str) -> Async
             async for chunk in failure_sse(agent.protocol_handler, TurnInterrupted(stream_id)):
                 yield chunk
             return
-        async for chunk in streams.follow(stream):
+        async for chunk in follow_turn(agent, stream, 0, thread_id):
             yield chunk
 
 
@@ -110,18 +116,38 @@ async def withdraw_turn(
     return None
 
 
-async def resume_turn(agent: Agent, stream_id: str, offset: int) -> HttpResponseBase:
+async def resume_turn(
+    agent: Agent, stream_id: str, offset: int, thread_id: str | None = None
+) -> HttpResponseBase:
     """204 only when the turn ended: a queued turn has no stream yet, but still answers."""
     if not await streams.has_stream(stream_id) and not await is_turn_alive(stream_id):
         return HttpResponse(status=204)
-    return durable_stream_response(agent, follow_existing_turn(stream_id, offset))
+    return durable_stream_response(agent, follow_existing_turn(stream_id, offset, agent, thread_id))
 
 
-async def follow_existing_turn(stream_id: str, offset: int) -> AsyncGenerator[bytes]:
+async def follow_existing_turn(
+    stream_id: str, offset: int, agent: Agent | None = None, thread_id: str | None = None
+) -> AsyncGenerator[bytes]:
     async with streams.open_store() as store:
         stream = await streams.wait_for_stream(store, stream_id, partial(is_turn_alive, stream_id))
         if stream is not None:
-            async for chunk in streams.follow(stream, offset):
+            async for chunk in follow_turn(agent, stream, offset, thread_id):
+                yield chunk
+
+
+async def follow_turn(
+    agent: Agent | None, stream: AsyncDurableStream, offset: int, thread_id: str | None
+) -> AsyncGenerator[bytes]:
+    """End with an error when the turn ended without closing its log: no worker writes it."""
+    try:
+        async for chunk in streams.follow(stream, offset, partial(is_turn_alive, stream.name)):
+            yield chunk
+    except streams.TurnAbandoned:
+        logger.warning("Chat turn %s ended without closing its stream", stream.name)
+        if thread_id is not None:
+            await clear_active_stream(thread_id, stream.name)
+        if agent is not None:
+            async for chunk in failure_sse(agent.protocol_handler, TurnInterrupted(stream.name)):
                 yield chunk
 
 
@@ -241,6 +267,7 @@ __all__ = [
     "clear_active_stream",
     "follow_existing_turn",
     "follow_new_turn",
+    "follow_turn",
     "queue_permitted_turn",
     "resume_turn",
     "set_active_stream",

@@ -6,7 +6,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
-from django.db import close_old_connections
+from django.db import DEFAULT_DB_ALIAS, close_old_connections, connections
 
 from django_ai_sdk.durable.conf import database_url, setting
 
@@ -52,6 +52,20 @@ async def fresh_connections() -> AsyncGenerator[None]:
         yield
     finally:
         await sync_to_async(close_old_connections)()
+
+
+def get_worker_lock_key() -> str:
+    return f"ai_sdk_worker:{setting('APP_NAME')}"
+
+
+def is_worker_missing() -> bool:
+    """Only Postgres tells: a running worker holds its advisory lock until it stops."""
+    connection = connections[DEFAULT_DB_ALIAS]
+    if connection.vendor != "postgresql":
+        return False
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_try_advisory_xact_lock(hashtext(%s))", [get_worker_lock_key()])
+        return bool(cursor.fetchone()[0])
 
 
 def launch() -> None:
@@ -132,6 +146,8 @@ __all__ = [
     "cancel",
     "client",
     "enqueue",
+    "get_worker_lock_key",
+    "is_worker_missing",
     "launch",
     "send",
     "status",

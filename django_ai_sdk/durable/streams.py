@@ -25,6 +25,11 @@ START_TIMEOUT_SECONDS = 120
 OPEN_RETRY_SECONDS = 0.05
 TURN_CHECK_SECONDS = 1.0
 
+
+class TurnAbandoned(Exception):
+    """The turn ended while its log stayed open: nothing writes to it any more."""
+
+
 running_on_worker: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "running_on_worker", default=False
 )
@@ -107,11 +112,54 @@ async def wait_for_stream(
     return None
 
 
-async def follow(stream: AsyncDurableStream, offset: int = 0) -> AsyncGenerator[bytes]:
+async def follow(
+    stream: AsyncDurableStream,
+    offset: int = 0,
+    is_turn_alive: Callable[[], Awaitable[bool]] | None = None,
+) -> AsyncGenerator[bytes]:
+    """Raises TurnAbandoned when the turn ended but its log stays open."""
     position = max(offset, 0)
-    async for record in stream.subscribe(position):
-        yield with_event_id(position, record)
-        position += 1
+    records = stream.subscribe(position)
+    try:
+        while True:
+            try:
+                record = await read_next_record(stream, records, position, is_turn_alive)
+            except StopAsyncIteration:
+                return
+            yield with_event_id(position, record)
+            position += 1
+    finally:
+        await records.aclose()
+
+
+async def read_next_record(
+    stream: AsyncDurableStream,
+    records: AsyncGenerator[bytes],
+    position: int,
+    is_turn_alive: Callable[[], Awaitable[bool]] | None,
+) -> bytes:
+    next_record = asyncio.ensure_future(anext(records))
+    try:
+        while not next_record.done():
+            await asyncio.wait({next_record}, timeout=TURN_CHECK_SECONDS)
+            if not next_record.done() and await is_abandoned(stream, position, is_turn_alive):
+                raise TurnAbandoned(stream.name)
+        return next_record.result()
+    finally:
+        if not next_record.done():
+            next_record.cancel()
+            await asyncio.wait({next_record})
+
+
+async def is_abandoned(
+    stream: AsyncDurableStream,
+    position: int,
+    is_turn_alive: Callable[[], Awaitable[bool]] | None,
+) -> bool:
+    if is_turn_alive is None or await is_turn_alive():
+        return False
+    await stream.refresh()
+    return not stream.closed and stream.next_offset <= position
 
 
 async def has_stream(stream_id: str) -> bool:
@@ -162,14 +210,17 @@ __all__ = [
     "get_root",
     "get_stop_marker",
     "has_stream",
+    "is_abandoned",
     "is_enabled",
     "is_finished_before",
     "is_stop_requested",
     "open_store",
     "open_stream",
+    "read_next_record",
     "request_stop",
     "running_on_worker",
     "should_queue_turn",
+    "TurnAbandoned",
     "wait_for_stream",
     "with_event_id",
 ]
