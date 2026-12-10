@@ -133,6 +133,15 @@ class IntegrationStatusOut(Schema):
     tool_names: list[str]
 
 
+class SkillOut(Schema):
+    name: str
+    description: str
+
+
+class SkillsResponse(Schema):
+    skills: list[SkillOut]
+
+
 class ToolsResponse(Schema):
     tools: list[Tool]
     integrations: list[IntegrationStatusOut] = []
@@ -147,6 +156,7 @@ class AgentSettingsOut(Schema):
     system_prompt: str
     tools: list[str]
     integrations: list[str]
+    skills: list[str] = []
     memories: list[str]
     suggestion_enabled: bool
     title_generation: bool

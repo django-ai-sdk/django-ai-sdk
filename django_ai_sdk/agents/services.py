@@ -17,6 +17,7 @@ from django_ai_sdk.permissions import (
     get_agent_permissions,
     has_perms,
 )
+from django_ai_sdk.skills.services import aset_skill_keys, check_skill_keys
 from django_ai_sdk.utils import resolve_setting
 
 _logger = get_logger(__name__)
@@ -53,6 +54,7 @@ class AgentCreateData(TypedDict, total=False):
     system_prompt: str
     tools: list[str]
     integrations: list[str]
+    skills: list[str]
     memories: list[str]
     suggestion_enabled: bool
     title_generation: bool
@@ -69,6 +71,7 @@ class AgentUpdateData(TypedDict, total=False):
     system_prompt: str
     tools: list[str]
     integrations: list[str]
+    skills: list[str]
     memories: list[str]
     suggestion_enabled: bool
     title_generation: bool
@@ -500,6 +503,7 @@ class AgentService(PermissionsMixin):
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
+        check_skill_keys(data.get("skills", []))
 
         config = AgentSettings(
             name=data["name"],
@@ -518,6 +522,8 @@ class AgentService(PermissionsMixin):
             required_tools=data.get("required_tools", []),
         )
         await config.asave()
+        if skill_keys := data.get("skills"):
+            await aset_skill_keys(config, skill_keys)
         if user is not None and bool(user.is_authenticated):
             await AgentUser.objects.aupdate_or_create(
                 agent=config,
@@ -549,8 +555,11 @@ class AgentService(PermissionsMixin):
         if data.get("model") is not None:
             _check_model_allowed(data["model"])
 
+        skill_keys = data.get("skills")
+        check_skill_keys(skill_keys or [])
+        settings_data = {field: value for field, value in data.items() if field != "skills"}
         update_fields: list[str] = []
-        for field, value in data.items():
+        for field, value in settings_data.items():
             if value is None and not AgentSettings._meta.get_field(field).null:
                 raise UserError(f"{field} cannot be empty")
             setattr(config, field, value)
@@ -559,6 +568,8 @@ class AgentService(PermissionsMixin):
         if update_fields:
             update_fields.append("updated_at")
             await config.asave(update_fields=update_fields)
+        if skill_keys is not None:
+            await aset_skill_keys(config, skill_keys)
 
         return config
 

@@ -4,6 +4,9 @@ from typing import TYPE_CHECKING, Any
 
 from django.core.checks import Error, Warning  # noqa: A004
 
+from django_ai_sdk.skills import conf as skills_conf
+from django_ai_sdk.skills.conf import SKILLS_APP
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -43,6 +46,28 @@ def check_oversight_installed(app_configs: Any = None, **kwargs: Any) -> list[An
                 )
             )
     return messages
+
+
+def check_skills_installed(app_configs: Any = None, **kwargs: Any) -> list[Any]:
+    if skills_conf.is_installed():
+        return []
+    from django_ai_sdk.agents.registry import registered_agent_classes
+
+    skill_owners = [
+        f"Agent {cls.__qualname__}"
+        for cls in registered_agent_classes()
+        if getattr(cls, "skills", None)
+    ]
+    if skills_conf.get_skill_registry():
+        skill_owners.append("AI_SDK_SKILLS")
+    return [
+        Error(
+            f"{owner} has skills, but {SKILLS_APP} is not installed.",
+            hint=f"Add {SKILLS_APP!r} to INSTALLED_APPS.",
+            id=f"{PREFIX}.E030",
+        )
+        for owner in skill_owners
+    ]
 
 
 _UNSHARED_CACHES = (
@@ -172,6 +197,7 @@ def _asks_for_policy(cls: type) -> bool:
 __all__ = [
     "check_durable_streams",
     "check_oversight_installed",
+    "check_skills_installed",
     "check_webhook_dedup_cache",
     "dict_setting_errors",
 ]

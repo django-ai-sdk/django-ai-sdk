@@ -12,6 +12,8 @@ from haystack.dataclasses import ChatMessage, ToolCallResult
 from pydantic import BaseModel
 
 from django_ai_sdk.logger import get_logger
+from django_ai_sdk.skills import conf as skills_conf
+from django_ai_sdk.skills.requests import LoadRequestedSkillHook
 from django_ai_sdk.utils import resolve_setting
 
 logger = get_logger(__name__)
@@ -214,8 +216,11 @@ class RequireToolsHook:
 
 
 def default_hooks(agent: Any) -> dict[str, list[Any]]:
+    hooks: dict[str, list[Any]] = {"before_tool": [LogToolCallsHook()]}
+    if skills_conf.is_installed():
+        hooks["before_run"] = [LoadRequestedSkillHook()]
     return _tool_hooks(
-        {"before_tool": [LogToolCallsHook()]},
+        hooks,
         max_tool_calls=agent.max_tool_calls,
         max_output_chars=None,
         required_tools=getattr(agent, "required_tools", None),

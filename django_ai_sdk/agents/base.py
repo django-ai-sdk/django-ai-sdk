@@ -40,6 +40,8 @@ from django_ai_sdk.permissions import (
 from django_ai_sdk.prompts import build_title_generation_prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.rags import queryset_to_rag_documents
+from django_ai_sdk.skills.definitions import Skill, SkillPack, unpack_skills
+from django_ai_sdk.skills.tools import build_skill_tools
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
 from django_ai_sdk.storage.schemas import ThreadDetail
 from django_ai_sdk.storage.services import ThreadService
@@ -50,6 +52,7 @@ if TYPE_CHECKING:
 
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
+    from haystack.skill_stores.types import SkillStore
 
     from django_ai_sdk.adapters.citations import NumberedSource
     from django_ai_sdk.adapters.suggestions import SuggestionGenerator
@@ -143,6 +146,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     memories: list[str] = []
 
     tools: list[str] = []
+    skills: list[Skill | SkillPack | SkillStore] = []
 
     artifacts: list[type[BaseModel]] = []
 
@@ -416,6 +420,25 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         """The subagents for this turn: classes, or instances such as a RuntimeAgent."""
         return list(self.agents)
 
+    async def get_turn_tools(
+        self,
+        thread_id: str = "",
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> list[Any]:
+        """The tools the model gets in a turn: `get_tools()`, then the skill tools."""
+        tools = await self.get_tools(thread_id=thread_id, user=user)
+        if skills := await self.get_skills(thread_id, user):
+            tools.extend(await build_skill_tools(skills))
+        return tools
+
+    async def get_skills(
+        self,
+        thread_id: str = "",
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> list[Skill | SkillStore]:
+        """The skills this agent offers in this turn, packs unpacked, in order: first name wins."""
+        return unpack_skills(self.skills)
+
     async def get_agent_tools(
         self,
         thread_id: str = "",
@@ -668,7 +691,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 sent,
                 rendered_prompt,
                 response_format=resolved,
-                tools=await self.get_tools(thread_id=thread_id or "", user=user)
+                tools=await self.get_turn_tools(thread_id=thread_id or "", user=user)
                 if with_tools
                 else None,
                 max_agent_steps=self.max_agent_steps if with_tools else None,
@@ -768,7 +791,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         generator = self.get_llm()
         citation_registry = self.get_citation_registry()
         tools = [
-            *await self.get_tools(thread_id=thread_id or "", user=user),
+            *await self.get_turn_tools(thread_id=thread_id or "", user=user),
             *await self.get_rag_tools(
                 thread_id or "",
                 citation_registry=citation_registry,

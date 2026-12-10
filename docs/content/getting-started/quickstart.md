@@ -128,7 +128,7 @@ class PersonalAgent(Agent):
             config=ToolAgentConfig(
                 model=self.get_model(),
                 system_prompt=await self.get_turn_prompt(thread_id or "", user),
-                tools=await self.get_tools(thread_id=thread_id or "", user=user),
+                tools=await self.get_turn_tools(thread_id=thread_id or "", user=user),
                 max_agent_steps=self.max_agent_steps,
                 hooks=default_hooks(self),
             ),
