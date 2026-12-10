@@ -21,13 +21,21 @@ def get_title_sanity_limit() -> int:
     return resolve_setting("AI_SDK_TITLE_SANITY_LIMIT", TITLE_SANITY_LIMIT_DEFAULT)
 
 
+def get_file_names(message: ChatMessage) -> ChatMessage:
+    attachments = [
+        a.model_copy(update={"data": "", "context": f'[Attached "{a.filename}"]'})
+        for a in message.attachments
+    ]
+    return message.model_copy(update={"attachments": attachments})
+
+
 async def generate_thread_title(
     agent: Agent,
     messages: list[ChatMessage],
     thread_id: str | None = None,
     user: AbstractBaseUser | AnonymousUser | None = None,
 ) -> str | None:
-    user_messages = [m for m in messages if m.role == "user"]
+    user_messages = [get_file_names(m) for m in messages if m.role == "user"]
     if not user_messages:
         return None
 
