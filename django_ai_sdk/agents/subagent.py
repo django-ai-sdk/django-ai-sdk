@@ -404,7 +404,7 @@ async def build_subagent(
         agent = ToolAgent.build_agent(
             llm,
             tools,
-            subagent.get_system_prompt(),
+            await subagent.get_turn_prompt(thread_id or "", user),
             user_prompt=prompt("""\
                 This is a task delegated to you by your coordinator.
                 Complete it to the best of your ability using your tools,

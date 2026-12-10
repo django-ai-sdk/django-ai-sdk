@@ -71,7 +71,7 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     tool_agent = ToolAgent(
         config=ToolAgentConfig(
             model=self.get_model(),
-            system_prompt=self.get_system_prompt(),
+            system_prompt=await self.get_turn_prompt(thread_id or "", user),
             tools=[*await self.get_tools(thread_id=thread_id, user=user), *rag_tools],
         ),
         generator=generator,

@@ -47,6 +47,23 @@ The main class attributes are below. The [Agents guide](../agents/agents.md) has
 
 `Agent.__init__` instantiates `self.protocol()` into `self.protocol_handler`.
 
+## Per-turn instructions
+
+`get_system_prompt()` is the agent's fixed prompt: the agent-info endpoints show it and oversight fingerprints it. For text that depends on the user or the thread, such as what the agent remembers about the user, override `get_turn_instructions(thread_id, user)`. It is async, so it can read the database, and it returns `""` by default.
+
+```python
+class SupportAgent(Agent):
+    instructions = "You help Acme customers with their orders."
+
+    async def get_turn_instructions(self, thread_id="", user=None) -> str:
+        if user is None or not user.is_authenticated:
+            return ""
+        plan = await Subscription.objects.filter(user=user).values_list("plan", flat=True).afirst()
+        return f"The customer is on the {plan or 'free'} plan."
+```
+
+Each turn sends `await get_turn_prompt(thread_id, user)`: the system prompt, a blank line, then the turn's instructions. The default chat pipeline, `run()` without a `system_prompt`, and a delegated subagent all use it. An exception in `get_turn_instructions` fails the turn.
+
 ## Adapter hooks
 
 The SDK calls two adapter hooks. By default, `get_pipeline_adapter` returns a `Stream` over a `ToolAgent` built from the agent's generator, tools and prompt. `get_run_adapter` returns `Run(generator=self.get_llm())` by default and must return a `Run`.
@@ -62,8 +79,10 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     tool_agent = ToolAgent(
         config=ToolAgentConfig(
             model=self.get_model(),
-            system_prompt=self.get_system_prompt(),
+            system_prompt=await self.get_turn_prompt(thread_id or "", user),
             tools=await self.get_tools(thread_id=thread_id or "", user=user),
+            max_agent_steps=self.max_agent_steps,
+            hooks=default_hooks(self),
         ),
         generator=generator,
     )
@@ -74,7 +93,7 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     )
 ```
 
-The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools and its limits. Override it for another pipeline.
+The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the tool budget do nothing.
 
 ## Storage resolution
 
