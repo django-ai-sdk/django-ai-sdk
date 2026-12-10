@@ -8,6 +8,7 @@ from django.test import modify_settings
 from django_ai_sdk.agents import Agent
 from django_ai_sdk.permissions import AllowAll
 from django_ai_sdk.skills import Skill, SkillPack
+from django_ai_sdk.skills.services import aget_skill_keys
 
 notes = Skill(name="release-notes", description="Use for release notes.", instructions="Group by type.")
 tone = Skill(name="brand-tone", description="Use for customer-facing text.", instructions="Be warm.")
@@ -37,6 +38,11 @@ class TestSkillsWithoutTheApp:
     def test_an_agent_with_skills_needs_the_app(self):
         with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
             assert self.ids(WithSkills(), Plain()) == ["ai_sdk.E030"]
+
+    def test_a_skills_catalog_needs_the_app(self, settings):
+        settings.AI_SDK_SKILLS = {"notes": "tests.unit.test_agent_skills.notes"}
+        with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
+            assert self.ids() == ["ai_sdk.E030"]
 
     def test_installed_says_nothing(self):
         assert self.ids(WithSkills()) == []
@@ -246,3 +252,150 @@ def test_without_the_app_no_hook_reads_slash_names():
         hooks = default_hooks(Plain())
 
     assert "before_run" not in hooks
+
+
+writing_pack = SkillPack(name="writing", description="House style", skills=[tone])
+CATALOG = {
+    "writing": "tests.unit.test_agent_skills.writing_pack",
+    "release-notes": "tests.unit.test_agent_skills.notes",
+}
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRuntimeAgentSkills:
+    async def test_a_runtime_agent_offers_the_catalog_entries_its_settings_pick(self, settings):
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+        from django_ai_sdk.agents.services import AgentService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["writing", "release-notes"]}, user=user
+        )
+
+        agent = get_runtime_agent_class(config.agent)(config)
+
+        assert await aget_skill_keys(config) == ["writing", "release-notes"]
+        assert await agent.get_skills() == [tone, notes]
+
+    async def test_a_key_no_longer_in_the_catalog_is_skipped(self, settings):
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+        from django_ai_sdk.agents.services import AgentService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["writing", "release-notes"]}, user=user
+        )
+        settings.AI_SDK_SKILLS = {"writing": CATALOG["writing"]}
+
+        assert await get_runtime_agent_class(config.agent)(config).get_skills() == [tone]
+
+    async def test_an_unknown_key_is_refused_on_create_and_update(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.errors import UserError
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        with pytest.raises(UserError, match="Unknown skills: nope"):
+            await AgentService.create_runtime_agent(
+                {"name": "Writer", "skills": ["writing", "nope"]}, user=user
+            )
+        config = await AgentService.create_runtime_agent({"name": "Writer"}, user=user)
+
+        with pytest.raises(UserError, match="Unknown skills: nope, gone"):
+            await AgentService.update_runtime_agent(
+                str(config.id), {"skills": ["nope", "writing", "gone"]}, user=user
+            )
+        assert await aget_skill_keys(config) == []
+
+    async def test_updating_the_picks_changes_the_skills(self, settings):
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+        from django_ai_sdk.agents.services import AgentService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        config = await AgentService.create_runtime_agent({"name": "Writer"}, user=user)
+
+        config = await AgentService.update_runtime_agent(
+            str(config.id), {"skills": ["release-notes"]}, user=user
+        )
+
+        assert await get_runtime_agent_class(config.agent)(config).get_skills() == [notes]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/runtimes/skills/", "/drf/runtime-agents/skills/"])
+def test_the_catalog_is_listed_for_runtime_agent_forms(client, django_user_model, settings, url):
+    settings.AI_SDK_SKILLS = CATALOG
+    client.force_login(django_user_model.objects.create_user(email="u@example.com"))
+
+    assert client.get(url).json() == [{"key": key, "path": path} for key, path in CATALOG.items()]
+
+
+@pytest.mark.django_db
+def test_picking_an_unknown_skill_is_a_bad_request(client, django_user_model, settings):
+    settings.AI_SDK_SKILLS = CATALOG
+    client.force_login(django_user_model.objects.create_user(email="u@example.com"))
+
+    response = client.post(
+        "/api/agents/runtimes/",
+        {"name": "Writer", "skills": ["nope"]},
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert "nope" in response.json()["message"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/runtimes/", "/drf/runtime-agents/"])
+def test_listing_runtime_agents_reads_their_skills_in_one_query(
+    client, django_user_model, settings, url
+):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from django_ai_sdk.agents import services as agent_services
+
+    settings.AI_SDK_SKILLS = CATALOG
+    user = django_user_model.objects.create_user(email="u@example.com")
+    for name in ["One", "Two", "Three"]:
+        agent_services.create_runtime_agent({"name": name, "skills": ["writing"]}, user=user)
+    client.force_login(user)
+
+    with CaptureQueriesContext(connection) as queries:
+        body = client.get(url).json()
+
+    assert [agent["skills"] for agent in body] == [["writing"]] * 3
+    skill_queries = [q for q in queries.captured_queries if "django_ai_sdk_skills_agentskills" in q["sql"]]
+    assert len(skill_queries) == 1
+
+
+@pytest.mark.django_db(transaction=True)
+class TestRuntimeAgentSkillsWithoutTheApp:
+    async def test_picking_skills_is_refused(self):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.errors import UserError
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate()
+        with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
+            with pytest.raises(UserError, match="django_ai_sdk.skills"):
+                await AgentService.create_runtime_agent({"name": "W", "skills": ["notes"]}, user=user)
+            config = await AgentService.create_runtime_agent({"name": "W", "skills": []}, user=user)
+
+            assert await aget_skill_keys(config) == []
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/runtimes/skills/", "/drf/runtime-agents/skills/"])
+def test_without_the_app_the_catalog_is_not_found(client, django_user_model, url):
+    client.force_login(django_user_model.objects.create_user(email="u@example.com"))
+
+    with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
+        assert client.get(url).status_code == 404

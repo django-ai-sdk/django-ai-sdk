@@ -7,6 +7,7 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
+from django_ai_sdk.skills.services import get_skill_keys
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
@@ -117,6 +118,7 @@ class RuntimeAgentCreateSerializer(serializers.Serializer):
     integrations = serializers.ListField(
         child=serializers.CharField(), required=False, default=list
     )
+    skills = serializers.ListField(child=serializers.CharField(), required=False, default=list)
     memories = serializers.ListField(child=serializers.CharField(), required=False, default=list)
     users = AddUserSerializer(many=True, required=False, default=list)
     groups = AddGroupSerializer(many=True, required=False, default=list)
@@ -137,6 +139,7 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     system_prompt = serializers.CharField(required=False, allow_blank=True)
     tools = serializers.ListField(child=serializers.CharField(), required=False)
     integrations = serializers.ListField(child=serializers.CharField(), required=False)
+    skills = serializers.ListField(child=serializers.CharField(), required=False)
     memories = serializers.ListField(child=serializers.CharField(), required=False)
     suggestion_enabled = serializers.BooleanField(required=False)
     title_generation = serializers.BooleanField(required=False)
@@ -307,6 +310,8 @@ class AgentSkillsSerializer(serializers.Serializer):
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
+    skills = serializers.SerializerMethodField()
+
     class Meta:
         model = AgentSettings
         fields = [
@@ -318,6 +323,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "system_prompt",
             "tools",
             "integrations",
+            "skills",
             "memories",
             "suggestion_enabled",
             "title_generation",
@@ -329,6 +335,11 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_skills(self, obj: AgentSettings) -> list[str]:
+        if (skill_keys := self.context.get("skill_keys_by_agent")) is not None:
+            return skill_keys.get(obj.id, [])
+        return get_skill_keys(obj)
 
 
 class AgentMemberSerializer(serializers.Serializer):
