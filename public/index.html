@@ -2925,7 +2925,7 @@ pip install django-ai-sdk</code></pre>
       <!-- Step 2 -->
       <div class="min-w-0">
         <h3 class="font-display font-semibold text-lg mb-2">2. Define your agent</h3>
-        <p class="text-text-secondary mb-4">Create a class with name, model, and instructions. It streams through a Haystack <code>ToolAgent</code> by default.</p>
+        <p class="text-text-secondary mb-4">Create a class with name, model, and instructions.</p>
         <div class="code-pane">
           <div class="code-pane-bar">
             <span class="code-pane-dot"></span><span class="code-pane-dot"></span><span class="code-pane-dot"></span>
@@ -3678,7 +3678,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
         }
       };
 
-      var STAGES = ['request', 'as_view()', 'oversight', 'ToolAgent', 'tools', 'stream', 'stored'];
+      var STAGES = ['request', 'as_view()', 'oversight', 'agent', 'tools', 'stream', 'stored'];
 
       function initStream(mount) {
         var w = makeWindow(mount, 'chat > workspace-assistant');
@@ -3837,7 +3837,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
           add(500, function () {
             stage(3);
             srv('get_pipeline_adapter()  ->  Stream(ToolAgent) with ' + a.tools + ' tools');
-            say('The agent built its ToolAgent pipeline.');
+            say('The agent loaded its instructions and tools.');
           });
           add(400, function () {
             send({ type: 'start', messageId: msgId }, 'MessageStartEvent(message_id="' + msgId + '")');
