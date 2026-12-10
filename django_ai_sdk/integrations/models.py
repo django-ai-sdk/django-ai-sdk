@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from django_ai_sdk.integrations.messaging import Recipient
 from django_ai_sdk.integrations.registry import get_registered_integration, invalidate_db_rows_cache
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
@@ -132,6 +133,46 @@ class IntegrationAccount(models.Model):
         integration.label = self.label or registered.label
         integration.account = self
         return integration
+
+
+class LinkedAccount(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="linked_accounts"
+    )
+    integration_name = models.CharField(
+        max_length=100, help_text="Registry name, e.g. 'telegram' or 'telegram-support'."
+    )
+    external_user_id = models.CharField(max_length=100, help_text="Their id on the platform.")
+    conversation_id = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Their direct chat with the bot; empty messages external_user_id.",
+    )
+    display_name = models.CharField(max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    user_id: int
+
+    class Meta:
+        app_label = "django_ai_sdk"
+        ordering = ["-created_at"]
+        verbose_name = "Linked account"
+        verbose_name_plural = "Linked accounts"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["integration_name", "external_user_id"],
+                name="django_ai_sdk_linkedaccount_one_user_per_sender",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.integration_name}:{self.external_user_id}"
+
+    def get_recipient(self) -> Recipient:
+        return Recipient(
+            integration=self.integration_name,
+            conversation_id=self.conversation_id or self.external_user_id,
+        )
 
 
 def invalidate_cached_rows(**kwargs: Any) -> None:

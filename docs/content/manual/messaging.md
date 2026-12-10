@@ -24,6 +24,26 @@ A `Recipient` says where a message goes:
 
 A `Recipient` is a Pydantic model, so it can be stored as JSON or put on a queue. `send()` takes Markdown. The integration formats it for its platform and splits it into messages that fit. `send()` raises `NotDelivered`, a `UserError`, when the name is unknown, the integration cannot message, or the platform refuses.
 
+## Reaching a user
+
+A `LinkedAccount` ties a person's account on one integration to a user of the host project. The host decides when to link, for example after the user pastes a pairing code to the bot:
+
+```python
+from django_ai_sdk.integrations.messaging import get_linked_user, link_account, send_to_user
+
+await link_account(request.user, event, display_name="Ada")   # event: the InboundEvent with the code
+await send_to_user(user, "Your report is ready.")             # their newest linked account
+await send_to_user(user, "Your report is ready.", via="telegram")
+```
+
+- `link_account(user, event)` links the event's sender. A sender has one link per integration, so linking again moves it to the new user. When the event came from the sender's own chat with the bot (`is_direct_message(event)`), the link remembers that chat.
+- `get_linked_user(event)` returns the active user the sender is linked to, or `None`.
+- `send_to_user(user, text, *, via="")` sends to the user's newest link, or to their link on `via`, and returns the `Recipient` it used. Without a chat it messages the sender's id, which Telegram and Slack open as a direct message. It raises `NotDelivered` when there is no link or the platform refuses.
+
+A link stores the registry name in `integration_name`, the sender's `external_user_id`, and their chat in `conversation_id`. The admin lists the links.
+
+A webhook event from a linked sender runs as that user instead of `RUN_AS`. See [Who the agent acts as](webhooks.md#who-the-agent-acts-as).
+
 ## Adding your own messenger
 
 A new platform needs one integration package of its own and no change to the SDK: a class that implements the `MessengerIntegration` mixin, an app that registers it, and, when the platform needs a library, an extra that installs it. How replies are formatted is the integration's own business, so put the conversion from Markdown in a method of the class that a host can override.
@@ -64,6 +84,7 @@ Every member has a default, and the defaults degrade rather than raise:
 | --- | --- |
 | `send(to, text) -> bool` | Logs and returns `False`. Implement it: format, split at `max_chunk_length` (3,500 by default) and post. |
 | `get_recipient(event) -> Recipient` | The event's own conversation and thread, so a reply lands where the question was. |
+| `is_direct_message(event) -> bool` | Whether the conversation is the sender's own: its id equals the sender's. Slack checks for a `D…` channel. |
 | `ask(to, text, choices) -> bool` | Sends `text` with one button per `(label, value)` choice. The default sends the text alone. |
 
 `split_text(text, max_length)` from `django_ai_sdk.integrations.messaging` cuts text into pieces at a paragraph, line or word.

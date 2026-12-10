@@ -63,7 +63,7 @@ The worker claims the event id with `cache.aadd` for `dedup_ttl` seconds, so it 
 :::
 
 :::step[Run]{icon="bot"}
-The worker loads the conversation's thread and runs the agent as `RUN_AS` with `AI_SDK_WEBHOOK_TIMEOUT`. It persists the turn and calls `reply(event, text)`. A failing or slow run still replies, with an error or timeout message.
+The worker loads the conversation's thread and runs the agent as the sender's [linked user](#who-the-agent-acts-as), else `RUN_AS`, with `AI_SDK_WEBHOOK_TIMEOUT`. It persists the turn and calls `reply(event, text)`. A failing or slow run still replies, with an error or timeout message.
 :::
 ::::
 
@@ -81,13 +81,13 @@ Telegram and Slack implement [`MessengerIntegration`](messaging.md), so their `r
 
 ## Who the agent acts as
 
-`RUN_AS` names one account. The SDK matches it on the user model's `USERNAME_FIELD`, and the account must be active. The SDK answers every admitted sender as that account, so give it only what the bot needs. An unset, unknown or ambiguous `RUN_AS` runs anonymously, which reaches no integration. The account also owns the persisted thread.
+A sender the host has linked to a user with [`link_account`](messaging.md#reaching-a-user) is answered as that user, when the user is active. Every other sender is answered as `RUN_AS`, which names one account. The SDK matches it on the user model's `USERNAME_FIELD`, and the account must be active. The SDK answers every unlinked admitted sender as that account, so give it only what the bot needs. An unset, unknown or ambiguous `RUN_AS` runs anonymously, which reaches no integration. The user a new thread is created for owns it, and in a group chat each linked sender has a [thread of their own](#conversations). Link a sender only after they prove who they are, such as with a pairing code: the link gives the platform account that user's access.
 
 A signature proves that the platform sent the event. It does not prove who asked or which installation the event came from. A second Slack workspace that runs the same app passes verification. The allowlists cover that gap.
 
 ## Conversations
 
-`thread_scope(event)` maps a conversation to a stable key. The SDK hashes the key into a thread id, so every process finds the same thread. By default there is one thread per conversation, such as a Telegram chat. Set `thread_per_ref = True` for one thread per `thread_ref` instead. Slack does this with one thread per Slack thread, and GitHub with one per pull request. Return `None` to answer statelessly. A new thread gets the agent's `memories` linked, as the thread endpoints do.
+`thread_scope(event)` maps a conversation to a stable key. The SDK hashes the key into a thread id, so every process finds the same thread. By default there is one thread per conversation, such as a Telegram chat. Set `thread_per_ref = True` for one thread per `thread_ref` instead. Slack does this with one thread per Slack thread, and GitHub with one per pull request. When the conversation is not a direct message, a linked sender gets a thread of their own within that scope, owned by their user. Unlinked senders share the conversation's thread, and a direct message keeps its one thread. Return `None` to answer statelessly. A new thread gets the agent's `memories` linked, as the thread endpoints do.
 
 ## Writing an integration
 

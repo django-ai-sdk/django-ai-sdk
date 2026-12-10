@@ -6,7 +6,7 @@ from django import forms
 from django.contrib import admin
 
 from django_ai_sdk.conversation.models import Message, MessageFeedback, Thread
-from django_ai_sdk.integrations.models import IntegrationAccount
+from django_ai_sdk.integrations.models import IntegrationAccount, LinkedAccount
 
 
 class MessageFeedbackInline(admin.TabularInline):
@@ -105,3 +105,13 @@ class IntegrationAccountAdmin(admin.ModelAdmin):
     @admin.display(description="Stored keys")
     def stored_secret_keys(self, obj: IntegrationAccount) -> str:
         return ", ".join(sorted(obj.get_secrets())) or "-"
+
+
+@admin.register(LinkedAccount)
+class LinkedAccountAdmin(admin.ModelAdmin):
+    list_display = ("user", "integration_name", "external_user_id", "created_at")
+    list_filter = ("integration_name",)
+    list_select_related = ("user",)
+    search_fields = ("integration_name", "external_user_id", "display_name")
+    raw_id_fields = ("user",)
+    readonly_fields = ("created_at",)

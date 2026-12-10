@@ -10,7 +10,7 @@ from .conversation.models import (
     Message,
     Thread,
 )
-from .integrations.models import IntegrationAccount
+from .integrations.models import IntegrationAccount, LinkedAccount
 from .memories.models import (
     Entry,
     EntryDocument,
@@ -34,4 +34,5 @@ __all__ = [
     "AgentSettings",
     "AgentUser",
     "IntegrationAccount",
+    "LinkedAccount",
 ]
