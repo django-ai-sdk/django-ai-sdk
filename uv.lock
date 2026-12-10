@@ -883,6 +883,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
     { name = "cashews" },
+    { name = "cryptography" },
     { name = "django" },
     { name = "django-tasks" },
     { name = "haystack-ai" },
@@ -1031,6 +1032,7 @@ requires-dist = [
     { name = "authlib", marker = "extra == 'mcp'", specifier = ">=1.9.10" },
     { name = "cashews", specifier = ">=7.6.0,<9" },
     { name = "chroma-haystack", marker = "extra == 'chroma'", specifier = ">=5.1.1" },
+    { name = "cryptography", specifier = ">=46.0.0" },
     { name = "dbos", marker = "extra == 'dbos'", specifier = ">=3.5.0,<4" },
     { name = "django", specifier = ">=5.2.6,<6.2" },
     { name = "django-ai-sdk", extras = ["anthropic", "huggingface", "mistral", "ollama", "openrouter"], marker = "extra == 'providers'" },

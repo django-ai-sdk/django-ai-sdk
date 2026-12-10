@@ -32,6 +32,7 @@ keywords = ["django", "ai-agents", "agentic-framework", "multi-agent", "llm-agen
 dependencies = [
   "aiofiles>=25.1.0",
   "cashews>=7.6.0,<9",
+  "cryptography>=46.0.0",
   "django>=5.2.6,<6.2",
   "haystack-ai>=3.5.0",
   "django-tasks>=0.12.0",
