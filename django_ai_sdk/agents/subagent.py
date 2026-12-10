@@ -407,7 +407,7 @@ async def build_subagent(
     token = _build_chain.set((*chain, path))
     try:
         subagent = entry() if isinstance(entry, type) else entry
-        tools = await subagent.get_tools(thread_id=thread_id, user=user)
+        tools = await subagent.get_turn_tools(thread_id=thread_id, user=user)
         llm = subagent.get_llm()
         agent = ToolAgent.build_agent(
             llm,
