@@ -80,7 +80,7 @@ outcomes = await run_steps(
 | --- | --- |
 | `agent` | An `Agent` subclass, for a step written in code. |
 | `agent_id` | An id resolved through `AgentService`, for a step compiled from JSON. |
-| `schema` | A pydantic model, passed as the agent's `response_format`. Nested output is expressible. A result that does not come back as that model fails the step. |
+| `schema` | A pydantic model, passed as the agent's `response_format`. Nested output is expressible. A result that does not come back as that model fails the step. The step's output is the model dumped to JSON, a dict, not a model instance. |
 | `instructions` | A system prompt replacing the agent's own. Empty keeps the agent's. Only code steps set it. A JSON definition cannot. |
 | `history` | Names of the inputs to send as the conversation. The author names them per step, whether the step comes from code or JSON. A `str` input is one user turn; a `list` is a conversation of messages, message dicts, or strings. Only user and assistant turns are allowed. A `system` message fails the step. |
 

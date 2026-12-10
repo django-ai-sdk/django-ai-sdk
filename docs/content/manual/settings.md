@@ -38,7 +38,7 @@ The SDK reads settings with `getattr(settings, ...)` at call time, and caches th
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `AI_SDK_ALLOWED_FILES` | `{}` | Extra file-extension → MIME mapping used as a fallback when magic-byte detection fails (`files/processors.py`). |
+| `AI_SDK_ALLOWED_FILES` | `{}` | Extra file-extension → MIME mapping used as a fallback when magic-byte detection fails (`files/processors.py`). Text, Markdown and CSV have no magic bytes, so they need an entry here to upload. See [Files](files.md#processors). |
 | `AI_SDK_MAX_UPLOAD_SIZE` | `10 MB` | Largest file a document or thread upload accepts (larger ones get a 400); surfaced to the frontend by `get_upload_settings()`. |
 | `AI_SDK_SOURCE_FILE_DOWNLOAD` | `True` | Whether the original file of a cited knowledge-base document may be opened (`MemoryService.get_source_file()`, the contrib `/source/document/{doc_id}/file` views). `False` refuses with a 403. |
 | `AI_SDK_MEMORY_FILE_PIPELINE` | `None` | Dotted path (or list of paths) to a zero-argument callable returning a `FilePipeline`: the default pipeline for uploads without agent context. The first pipeline whose `accepts(file)` matches is used. See [Files](files.md). |

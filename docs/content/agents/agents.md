@@ -344,11 +344,23 @@ Declare `integrations = ["linear", "weather"]` and every tool that integration e
 Agents can submit structured results as artifacts. Each `ArtifactSchema` subclass in the `artifacts` list becomes a submission tool the model can call during a turn:
 
 ```python
-class MyArtifact(ArtifactSchema):
-    kind = "report"
-    title: str
-    content: str
+from typing import ClassVar
+
+from django_ai_sdk.artifacts.schemas import ArtifactModel, ArtifactSchema, ArtifactType
+
+
+class ReleaseData(ArtifactModel):
+    code: str
+    label: str | None = None
+
+
+class ReleaseTag(ArtifactSchema):
+    artifact_type: ClassVar[ArtifactType] = ArtifactType.SNIPPET
+    system_prompt_hint: ClassVar[str] = "Use it to show the release tag the user can copy."
+    data: ReleaseData
 ```
+
+`artifact_type` picks the frontend component that renders it, so it is one of the shipped `ArtifactType` values. The tool's arguments are the single `data` field, validated by its model.
 
 ```python
 class MyAgent(Agent):
@@ -377,7 +389,7 @@ class MyAgent(Agent):
     tool_artifacts = {"lookup_file": ToolArtifact(FileArtifact, looked_up_file)}
 ```
 
-When the stream sees the tool's result, the builder gets the tool's arguments and its result (a returned list or dict comes back as one). The SDK then stores the artifact and streams it right after the result as its own `artifact_*` tool part. The frontend renders it with the component it already has, and the SDK saves it with the message. The model only gets the tool's own result. The SDK logs and skips data the artifact rejects. Only streamed chats show it. In `Agent.run()` the tool runs as usual. It works for any tool of the run: your own, package, MCP or RAG tools, including ones your `get_pipeline_adapter` adds after `get_tools()`.
+When the stream sees the tool's result, the builder gets the tool's arguments and its result (a returned list or dict comes back as one). The SDK then stores the artifact and streams it right after the result as its own `artifact_*` tool part. The frontend renders it with the component it already has, and the SDK saves it with the message. The model only gets the tool's own result. The SDK logs and skips data the artifact rejects. Only streamed chats show it, and only from the agent that streams the chat: on a subagent it never fires, while the agent that streams fires it for its subagents' tools too. The artifact is stored on the thread, so a chat without a stored thread shows none. In `Agent.run()` the tool runs as usual. It works for any tool of the run: your own, package, MCP or RAG tools, including ones your `get_pipeline_adapter` adds after `get_tools()`.
 
 ### Tool receipts
 
