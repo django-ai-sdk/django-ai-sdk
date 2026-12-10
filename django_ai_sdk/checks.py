@@ -77,6 +77,61 @@ def check_webhook_dedup_cache(app_configs: Any = None, **kwargs: Any) -> list[An
     ]
 
 
+def can_lock_files() -> bool:
+    """durastream needs flock to tell a stream's writer from its readers in other processes."""
+    try:
+        import fcntl  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def check_durable_streams(app_configs: Any = None, **kwargs: Any) -> list[Any]:
+    from importlib.util import find_spec
+
+    from django.apps import apps
+    from django.conf import settings
+
+    if not getattr(settings, "AI_SDK_DURABLE_STREAMS", False):
+        return []
+    errors = []
+    if find_spec("durastream") is None:
+        errors.append(
+            Error(
+                "AI_SDK_DURABLE_STREAMS is on, but durastream is not installed.",
+                hint="Install django-ai-sdk[durable-streams].",
+                id=f"{PREFIX}.E020",
+            )
+        )
+    if not getattr(settings, "AI_SDK_DURABLE_STREAMS_PATH", ""):
+        errors.append(
+            Error(
+                "AI_SDK_DURABLE_STREAMS is on, but AI_SDK_DURABLE_STREAMS_PATH is not set.",
+                hint="Set a folder the web processes and the worker share.",
+                id=f"{PREFIX}.E021",
+            )
+        )
+    if not apps.is_installed("django_ai_sdk.durable"):
+        errors.append(
+            Error(
+                "AI_SDK_DURABLE_STREAMS is on, but django_ai_sdk.durable is not installed: "
+                "no worker runs the turns.",
+                hint="Add 'django_ai_sdk.durable' to INSTALLED_APPS and run ai_sdk_worker.",
+                id=f"{PREFIX}.E022",
+            )
+        )
+    if not can_lock_files():
+        errors.append(
+            Error(
+                "AI_SDK_DURABLE_STREAMS is on, but this platform has no flock (Windows): "
+                "a request following a turn never sees the worker's events and hangs.",
+                hint="Run the web server and the worker on Linux or macOS, or turn the setting off.",
+                id=f"{PREFIX}.E023",
+            )
+        )
+    return errors
+
+
 def dict_setting_errors(
     name: str, accepts: dict[str, tuple[Callable[[Any], bool], str]], prefix: str
 ) -> list[Error]:
@@ -114,4 +169,9 @@ def _asks_for_policy(cls: type) -> bool:
     return getattr(cls, "get_oversight", None) is not Agent.get_oversight
 
 
-__all__ = ["check_oversight_installed", "check_webhook_dedup_cache", "dict_setting_errors"]
+__all__ = [
+    "check_durable_streams",
+    "check_oversight_installed",
+    "check_webhook_dedup_cache",
+    "dict_setting_errors",
+]

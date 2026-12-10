@@ -56,7 +56,7 @@ Changelog = "https://github.com/django-ai-sdk/django-ai-sdk/releases"
 
 [project.optional-dependencies]
 # Leaves out typesafe: it is a paid hosted service, so a host opts in on purpose.
-all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos]"]
+all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos,durable-streams]"]
 providers = ["django-ai-sdk[anthropic,huggingface,mistral,ollama,openrouter]"]
 rag = ["django-ai-sdk[chroma,qdrant]"]
 # Kept so the documented `django-ai-sdk[haystack]` keeps working; it is a core
@@ -96,6 +96,9 @@ local = ["onnxruntime>=1.32.0", "tokenizers>=0.23.3", "huggingface-hub>=0.23", "
 # Durable workflows, their cron and event triggers, and the task queue on DBOS
 # (django_ai_sdk.durable): state in the project's own Postgres, no extra service.
 dbos = ["dbos>=3.5.0,<4"]
+# Durable chat streams (AI_SDK_DURABLE_STREAMS): turns run on the DBOS worker into a
+# log on disk, so a client can leave and continue where it left off.
+durable-streams = ["durastream>=0.0.1a5", "django-ai-sdk[dbos]"]
 
 [dependency-groups]
 dev = [

@@ -70,6 +70,9 @@ class TextEndEvent(StreamEvent):
     event_type: Literal["text_end"] = "text_end"
 
 
+CANCELLED = "cancelled"
+
+
 class MessageEndEvent(StreamEvent):
     event_type: Literal["message_end"] = "message_end"
     finish_reason: str | None = None

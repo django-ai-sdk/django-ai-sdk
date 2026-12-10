@@ -21,6 +21,7 @@ WORKFLOW_MODULES = (
     "django_ai_sdk.durable.tasks",
     "django_ai_sdk.workflows.durable",
     "django_ai_sdk.oversight.durable",
+    "django_ai_sdk.durable.chat",
 )
 
 _client: DBOSClient | None = None

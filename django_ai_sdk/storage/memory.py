@@ -14,6 +14,7 @@ from django_ai_sdk.storage.base import (
     StorageType,
 )
 from django_ai_sdk.storage.schemas import ThreadInfo
+from django_ai_sdk.utils import get_user_id
 
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
@@ -228,7 +229,7 @@ class MemoryStorageAdapter(BaseStorageAdapter):
         thread_id = thread_id or str(uuid.uuid4())
         agent_id = metadata.get("agent_id", "") if metadata else ""
         model = metadata.get("model", "") if metadata else ""
-        user_id = str(user.pk) if user and user.is_authenticated else None
+        user_id = get_user_id(user)
 
         MemoryStore.create_thread(
             thread_id=thread_id,
@@ -268,7 +269,7 @@ class MemoryStorageAdapter(BaseStorageAdapter):
         limit: int | None = None,
         offset: int = 0,
     ) -> list[ThreadInfo]:
-        user_id = str(user.pk) if user and user.is_authenticated else None
+        user_id = get_user_id(user)
         threads = MemoryStore.list_threads(user_id, limit=limit, offset=offset)
         result = []
         for thread in threads:
@@ -349,7 +350,7 @@ class MemoryStorageAdapter(BaseStorageAdapter):
         feedback: str = "",
         user: AbstractBaseUser | AnonymousUser | None = None,
     ) -> bool:
-        user_id = str(user.pk) if user and user.is_authenticated else None
+        user_id = get_user_id(user)
         success = MemoryStore.rate_message(self.thread_id, message_id, rating, feedback, user_id)
         if success:
             logger.debug(f"Rated message {message_id}: {rating}")

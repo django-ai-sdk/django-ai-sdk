@@ -109,7 +109,16 @@ A system check validates every settings dict of the SDK, `AI_SDK_OVERSIGHT` and 
 | `AI_SDK_DBOS["APP_NAME"]` | `"django-ai-sdk"` | Who owns the workflows, queues and schedules in those tables. |
 | `AI_SDK_DBOS["VERSION"]` | `"1"` | Pinned, so a deploy recovers the runs the last one left. Change it only when step code changes in a way an unfinished run cannot replay: a worker runs only its own version's runs, and warns at start about the ones left under another. See [Durable runs on DBOS](workflows.md#durable-runs-on-dbos). |
 | `AI_SDK_DBOS["USE_LISTEN_NOTIFY"]` | `True` | `False` behind a pooler in transaction mode (PgBouncer), which drops `LISTEN`. Web processes may use the pooler; the worker must reach Postgres directly, because it holds a session advisory lock that transaction pooling releases. |
-| `AI_SDK_DBOS["QUEUES"]` | `{"workflows": {}, "default": {"worker_concurrency": 8}}` | Queues by name, with DBOS `register_queue` options. A task's `queue_name` must be one of them. Leave `workflows` uncapped: a run waiting for an approval holds a slot for as long as it waits. |
+| `AI_SDK_DBOS["QUEUES"]` | `{"workflows": {}, "default": {"worker_concurrency": 8}, "chat": {"worker_concurrency": 64}}` | Queues by name, with DBOS `register_queue` options, merged over these defaults. A task's `queue_name` must be one of them. Leave `workflows` uncapped: a run waiting for an approval holds a slot for as long as it waits. `chat` runs [durable chat streams](../serving/views-and-routing.md#durable-chat-streams)' turns; its cap is how many run at once, the rest wait their turn. |
+
+## Durable chat streams
+
+:badge[durable-streams extra]{variant="outline"} Off by default: chat streams in the request, as before. On, a chat turn runs on the DBOS worker and the client follows its log, so it can leave and continue. Needs the `django_ai_sdk.durable` app and a running `ai_sdk_worker`. See [Durable chat streams](../serving/views-and-routing.md#durable-chat-streams).
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `AI_SDK_DURABLE_STREAMS` | `False` | Run chat turns on a thread on the worker, streamed through a log on disk. Leaving the page no longer stops a turn; `POST /threads/{id}/stop/` does. |
+| `AI_SDK_DURABLE_STREAMS_PATH` | `""` | Folder for the stream logs. The web processes and the worker must share it (one disk or volume). Required when `AI_SDK_DURABLE_STREAMS` is on. |
 
 ## Webhooks
 

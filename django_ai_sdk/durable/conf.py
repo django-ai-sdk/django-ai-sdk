@@ -14,7 +14,11 @@ DEFAULTS: dict[str, Any] = {
     "APP_NAME": "django-ai-sdk",
     "VERSION": "1",
     "USE_LISTEN_NOTIFY": True,
-    "QUEUES": {"workflows": {}, "default": {"worker_concurrency": 8}},
+    "QUEUES": {
+        "workflows": {},
+        "default": {"worker_concurrency": 8},
+        "chat": {"worker_concurrency": 64},
+    },
 }
 
 

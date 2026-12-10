@@ -407,3 +407,46 @@ AI_SDK_WORKFLOWS = {
 :::note
 `stream_response()` (used by `as_view()`) sets SSE headers, plus the `x-vercel-ai-ui-message-stream: v1` header when it streams the Vercel protocol. CORS is the host project's choice: the SDK does not depend on a CORS package. Install one such as `django-cors-headers` to cover every endpoint, preflight `OPTIONS` requests and credentials, or set `AI_SDK_STREAM_CORS_ORIGIN` to allow a single origin on stream responses only.
 :::
+
+## Durable chat streams
+
+:badge[durable-streams extra]{variant="outline"} By default a turn streams in the request: close the tab and the turn is cancelled. With durable chat streams on, the turn runs on the [DBOS worker](../manual/workflows.md#durable-runs-on-dbos) instead and writes every SSE event to a log on disk ([durastream](https://github.com/terminalkitten/durastream)). The chat request, and any later request, follows that log. A client can leave, come back on any web worker, and continue where it left off.
+
+```bash
+pip install "django-ai-sdk[durable-streams]"
+```
+
+```python
+INSTALLED_APPS = [..., "django_ai_sdk.workflows", "django_ai_sdk.durable"]
+
+AI_SDK_DURABLE_STREAMS = True
+AI_SDK_DURABLE_STREAMS_PATH = BASE_DIR / "var" / "streams"  # shared by web and worker
+```
+
+Run `python manage.py ai_sdk_worker` next to the web server. Only chats on a thread go through the worker; a chat without a thread streams in the request as before.
+
+Turns wait in the `chat` queue, which runs 64 at a time per worker by default. A turn no worker starts within two minutes, because every slot is busy or no worker runs, is withdrawn: it leaves the queue, the thread's `active_stream_id` is cleared and the client gets an error. Resending the question then never gets two answers. The system checks cannot see whether a worker runs, only whether the apps are installed.
+
+:::caution
+Durable chat streams need Linux or macOS. durastream tells a stream's writer from its readers with `flock`, which Windows lacks; there a request following a turn would never see the worker's events. With the setting on, the check `ai_sdk.E023` fails on Windows.
+:::
+
+Every event of a durable stream starts with an `id:` line, its offset in the log. Two endpoints come with it, in the Ninja router and the DRF URLs alike:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /threads/{id}/stream/?offset=<n>` | Follow the thread's running turn from offset `n` (the last `id:` seen plus one): every event from there, then the new ones until the turn ends. A `Last-Event-ID` header works too. A turn still waiting in the queue is followed too, once a worker starts it. `204` when no turn is queued or running: the reply is in the thread. |
+| `POST /threads/{id}/stop/` | Cancel the running turn. The worker stops between events, stores the reply as cancelled and ends the stream with an `abort` chunk, which `useChat` treats as a stop, not an error. `204` either way. |
+
+Both check `CHAT` on the thread, as chat does. The thread's `metadata["active_stream_id"]` is set while a turn runs, so a client that opens a thread can see whether to resume.
+
+A client that comes back:
+
+1. Reads the thread (`GET /threads/{id}/`). If `metadata.active_stream_id` is set, a turn is running.
+2. Calls `GET /threads/{id}/stream/?offset=<last id + 1>`, or `offset=0` when it has nothing of that turn yet, and appends what arrives.
+3. On `204`, reloads the thread: the turn ended while it was away.
+
+:::note
+A turn cut off by a stopped worker is not run again: the restarted worker ends its stream with an error, so the model is never asked twice. Closed logs are deleted a minute after the turn ends.
+:::
+

@@ -443,3 +443,22 @@ class TestVercelProtocolHandler:
             "sdk": {"agent": "Research Planner"}
         }
         assert "callProviderMetadata" not in tool_parts[1]
+
+
+async def ending(reason):
+    yield MessageEndEvent(finish_reason=reason)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_turn_ends_with_a_bare_abort_chunk():
+    [chunk] = [c async for c in VercelProtocolHandler().handle_stream(ending("cancelled"))]
+
+    assert chunk.model_dump(exclude_none=True, by_alias=True) == {"type": "abort"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("reason", "sent"), [(None, "stop"), ("content-filter", "content-filter")])
+async def test_other_endings_send_a_finish_reason_the_client_accepts(reason, sent):
+    [chunk] = [c async for c in VercelProtocolHandler().handle_stream(ending(reason))]
+
+    assert chunk.model_dump(exclude_none=True, by_alias=True) == {"type": "finish", "finishReason": sent}

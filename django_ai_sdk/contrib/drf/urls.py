@@ -13,7 +13,7 @@ from django_ai_sdk.contrib.drf.views import (
     ThreadViewSet,
     WorkflowViewSet,
 )
-from django_ai_sdk.views.chat import ChatView
+from django_ai_sdk.views.chat import ChatView, ResumeChat, StopChat
 
 router = DefaultRouter()
 router.register("threads", ThreadViewSet, basename="ai-sdk-thread")
@@ -27,5 +27,7 @@ router.register("integrations", IntegrationViewSet, basename="ai-sdk-integration
 
 urlpatterns = [
     path("threads/<str:thread_id>/chat/", ChatView.as_view(), name="ai-sdk-chat"),
+    path("threads/<str:thread_id>/stream/", ResumeChat.as_view(), name="ai-sdk-chat-resume"),
+    path("threads/<str:thread_id>/stop/", StopChat.as_view(), name="ai-sdk-chat-stop"),
     *router.urls,
 ]

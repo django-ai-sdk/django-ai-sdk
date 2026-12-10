@@ -28,6 +28,15 @@ def serialize(value: Any) -> Any:
     return dump(mode="json") if callable(dump) else str(value)
 
 
+def to_jsonable(value: Any) -> Any:
+    dump = getattr(value, "model_dump", None)
+    return dump(mode="json", by_alias=True) if callable(dump) else value
+
+
+def get_user_id(user: Any) -> str | None:
+    return str(user.pk) if user is not None and user.is_authenticated else None
+
+
 def isoformat_or_none(value: Any) -> str | None:
     return value.isoformat() if value else None
 
