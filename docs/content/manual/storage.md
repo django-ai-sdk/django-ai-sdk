@@ -71,7 +71,7 @@ await DbStorageAdapter.delete_thread(thread_id)            # -> bool
 
 `list_threads` paginates with `limit` and `offset`. By default (`limit=None`) it returns everything.
 
-`ThreadInfo` has `id`, `title`, `agent_id`, `model`, `user_id`, `created_at`, `updated_at`, `metadata`, `message_count`, `file_memory_id`.
+`ThreadInfo` has `id`, `title`, `agent_id`, `model`, `user_id`, `created_at`, `updated_at`, `metadata`, `message_count`, `file_memory_id`. Its `source` property names where the thread came from: `metadata["source"]`, else the webhook `integration`, else `""`.
 
 ### Instance methods: thread-specific operations
 

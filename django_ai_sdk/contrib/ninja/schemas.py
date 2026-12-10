@@ -25,6 +25,7 @@ class ThreadListItem(Schema):
     created_at: str
     updated_at: str
     message_count: int
+    source: str = ""
 
 
 class ThreadListResponse(Schema):

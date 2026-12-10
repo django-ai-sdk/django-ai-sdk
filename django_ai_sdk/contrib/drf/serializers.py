@@ -211,6 +211,10 @@ class ThreadSerializer(serializers.Serializer):
     file_memory_id = serializers.CharField(allow_null=True)
 
 
+class ThreadListSerializer(ThreadSerializer):
+    source = serializers.CharField()
+
+
 class ThreadDetailSerializer(serializers.Serializer):
     thread = ThreadSerializer()
     messages = serializers.ListField(child=serializers.DictField())

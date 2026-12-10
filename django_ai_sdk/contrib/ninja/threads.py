@@ -60,6 +60,7 @@ async def list_threads(
                 created_at=t.created_at.isoformat(),
                 updated_at=t.updated_at.isoformat(),
                 message_count=t.message_count,
+                source=t.source,
             )
             for t in threads
         ]
