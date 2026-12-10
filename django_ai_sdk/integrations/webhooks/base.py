@@ -64,7 +64,7 @@ class WebhookIntegration(Integration):
     def parse(self, request: HttpRequest) -> InboundEvent | HttpResponse | None:
         """Turn a verified request into an event; None ignores, HttpResponse answers directly."""
 
-    def _json(self, request: HttpRequest) -> dict[str, Any] | None:
+    def read_json_body(self, request: HttpRequest) -> dict[str, Any] | None:
         try:
             body = json.loads(request.body)
         except ValueError:
@@ -84,12 +84,19 @@ class WebhookIntegration(Integration):
     async def reply(self, event: InboundEvent, text: str) -> None:
         pass
 
-    async def _post_reply(
-        self, url: str, *, json: dict[str, Any], headers: dict[str, str] | None = None
+    async def post_reply(
+        self,
+        url: str,
+        *,
+        json: dict[str, Any],
+        headers: dict[str, str] | None = None,
+        client: httpx2.AsyncClient | None = None,
     ) -> httpx2.Response | None:
         try:
-            async with httpx2.AsyncClient(timeout=REPLY_TIMEOUT_SECONDS) as client:
+            if client is not None:
                 return await client.post(url, json=json, headers=headers)
+            async with httpx2.AsyncClient(timeout=REPLY_TIMEOUT_SECONDS) as own_client:
+                return await own_client.post(url, json=json, headers=headers)
         except httpx2.HTTPError as exc:
             # Class only: the message may hold the URL, with Telegram's bot token.
             logger.error("%s could not be reached to reply: %s", self.label, type(exc).__name__)
@@ -117,7 +124,7 @@ class WebhookIntegration(Integration):
     def has_audience(self) -> bool:
         return bool(self.get_config().get("ALLOW_FROM"))
 
-    def _missing_audience(self, senders: str) -> str | None:
+    def missing_audience(self, senders: str) -> str | None:
         if self.has_audience():
             return None
         return (
@@ -158,21 +165,21 @@ class WebhookIntegration(Integration):
             )
         return user
 
-    _detail: str | None = None
+    detail_override: str | None = None
 
     @property
     def detail(self) -> str | None:
-        return self._detail or self.missing_config() or self._missing_agent()
+        return self.detail_override or self.missing_config() or self.missing_agent()
 
     @detail.setter
     def detail(self, value: str | None) -> None:
-        self._detail = value
+        self.detail_override = value
 
     def missing_config(self) -> str | None:
         """Why the credentials are incomplete, or None."""
         return None
 
-    def _missing_secrets(self, *keys: str, hint: str) -> str | None:
+    def missing_secrets(self, *keys: str, hint: str) -> str | None:
         missing = [key for key in keys if not self.secret(key)]
         if not missing:
             return None
@@ -180,7 +187,7 @@ class WebhookIntegration(Integration):
             f"Missing {', '.join(missing)}. Set them in AI_SDK_INTEGRATIONS[{self.name!r}]: {hint}"
         )
 
-    def _missing_agent(self) -> str | None:
+    def missing_agent(self) -> str | None:
         if self.agent_path():
             return None
         return (

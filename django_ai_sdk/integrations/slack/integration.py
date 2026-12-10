@@ -3,13 +3,21 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+import aiohttp
 from django.http import JsonResponse
+from slack_sdk.errors import SlackApiError, SlackClientError
+from slack_sdk.http_retry.builtin_async_handlers import (
+    AsyncRateLimitErrorRetryHandler,
+    async_default_handlers,
+)
+from slack_sdk.signature import SignatureVerifier
+from slack_sdk.web.async_client import AsyncWebClient
 
-from django_ai_sdk.integrations.slack.verify import is_signed_by_slack
+from django_ai_sdk.integrations.messaging import MessengerIntegration, Recipient, split_text
 from django_ai_sdk.integrations.webhooks.base import (
+    REPLY_TIMEOUT_SECONDS,
     InboundEvent,
     WebhookIntegration,
-    json_body,
 )
 from django_ai_sdk.logger import get_logger
 
@@ -18,38 +26,41 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-POST_MESSAGE_URL = "https://slack.com/api/chat.postMessage"
-
 TIMESTAMP_HEADER = "X-Slack-Request-Timestamp"
 SIGNATURE_HEADER = "X-Slack-Signature"
 
-_MENTION = re.compile(r"<@[A-Z0-9]+>")
+MENTION_PATTERN = re.compile(r"<@[A-Z0-9]+>")
+
+USER_ID = re.compile(r"^[UW][A-Z0-9]+$")
 
 
-class SlackIntegration(WebhookIntegration):
+class SlackIntegration(WebhookIntegration, MessengerIntegration):
     name = "slack"
     label = "Slack"
+    max_chunk_length = 11000
     # A top-level message uses its own ts, so its replies land in the same thread.
     thread_per_ref = True
 
     def missing_config(self) -> str | None:
-        return self._missing_secrets(
+        return self.missing_secrets(
             "BOT_TOKEN",
             "SIGNING_SECRET",
             hint="the bot token from the Slack app's Install page, the signing secret from "
             "its Basic Information page.",
-        ) or self._missing_audience("Slack member ids (U…)")
+        ) or self.missing_audience("Slack member ids (U…)")
 
     def verify(self, request: HttpRequest) -> bool:
-        return is_signed_by_slack(
-            self.secret("SIGNING_SECRET"),
-            request.headers.get(TIMESTAMP_HEADER, ""),
-            request.headers.get(SIGNATURE_HEADER, ""),
+        signing_secret = self.secret("SIGNING_SECRET")
+        if not signing_secret.strip():
+            return False
+        return SignatureVerifier(signing_secret).is_valid(
             request.body,
+            request.headers.get(TIMESTAMP_HEADER),
+            request.headers.get(SIGNATURE_HEADER),
         )
 
     def parse(self, request: HttpRequest) -> InboundEvent | HttpResponse | None:
-        body = self._json(request)
+        body = self.read_json_body(request)
         if body is None:
             return None
 
@@ -57,10 +68,10 @@ class SlackIntegration(WebhookIntegration):
             return JsonResponse({"challenge": body.get("challenge", "")})
 
         event = body.get("event") or {}
-        if not self._is_answerable(event):
+        if not self.is_answerable(event):
             return None
 
-        text = _MENTION.sub("", event.get("text", "")).strip()
+        text = MENTION_PATTERN.sub("", event.get("text", "")).strip()
         return InboundEvent(
             integration=self.name,
             event_id=body.get("event_id", ""),
@@ -72,7 +83,7 @@ class SlackIntegration(WebhookIntegration):
         )
 
     @staticmethod
-    def _is_answerable(event: dict[str, Any]) -> bool:
+    def is_answerable(event: dict[str, Any]) -> bool:
         # bot_id: our own reply came back (would loop). subtype: an edit, join or file share.
         if event.get("bot_id") or event.get("subtype"):
             return False
@@ -81,16 +92,84 @@ class SlackIntegration(WebhookIntegration):
         return event.get("type") == "message" and event.get("channel_type") == "im"
 
     async def reply(self, event: InboundEvent, text: str) -> None:
-        response = await self._post_reply(
-            POST_MESSAGE_URL,
-            json={"channel": event.conversation_id, "text": text, "thread_ts": event.thread_ref},
-            headers={"Authorization": f"Bearer {self.secret('BOT_TOKEN')}"},
+        to = Recipient(
+            integration=self.name,
+            conversation_id=event.conversation_id,
+            thread_ref=event.thread_ref,
         )
-        if response is None:
-            return
-        # Slack returns 200 with ok=false on errors, so check the body.
-        body = json_body(response)
-        if not body.get("ok"):
-            logger.error(
-                "Slack refused a reply to %s: %s", event.conversation_id, body.get("error")
-            )
+        await self.post_messages(to, [{"text": text}])
+
+    def format_reply(self, markdown: str) -> list[dict[str, Any]]:
+        """The Block Kit blocks a reply's Markdown is sent as; [] sends the text field alone."""
+        return [{"type": "markdown", "text": markdown}]
+
+    async def send(self, to: Recipient, text: str) -> bool:
+        """Format, split and post; a member id (U…) as conversation_id opens a direct message."""
+        chunks = split_text(text, max_length=self.max_chunk_length)
+        return await self.post_messages(to, self.get_messages(chunks))
+
+    async def ask(self, to: Recipient, text: str, choices: list[tuple[str, str]]) -> bool:
+        chunks = split_text(text, max_length=self.max_chunk_length)
+        return await self.post_messages(to, self.get_messages(chunks, choices=choices))
+
+    def get_messages(
+        self, chunks: list[str], *, choices: list[tuple[str, str]] | None = None
+    ) -> list[dict[str, Any]]:
+        messages = []
+        for index, chunk in enumerate(chunks):
+            blocks = self.format_reply(chunk)
+            if choices and index == len(chunks) - 1:
+                blocks = [*blocks, get_buttons_block(choices)]
+            messages.append({"text": chunk, "blocks": blocks or None})
+        return messages
+
+    def get_web_client(self, session: aiohttp.ClientSession) -> AsyncWebClient:
+        return AsyncWebClient(
+            token=self.secret("BOT_TOKEN"),
+            session=session,
+            retry_handlers=[*async_default_handlers(), AsyncRateLimitErrorRetryHandler()],
+        )
+
+    async def post_messages(self, to: Recipient, messages: list[dict[str, Any]]) -> bool:
+        timeout = aiohttp.ClientTimeout(total=REPLY_TIMEOUT_SECONDS)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            client = self.get_web_client(session)
+            try:
+                channel = await self.get_channel_id(client, to.conversation_id)
+                for message in messages:
+                    await client.chat_postMessage(
+                        channel=channel, thread_ts=to.thread_ref or None, **message
+                    )
+            except SlackApiError as exc:
+                logger.error(
+                    "Slack refused a message to %s: %s",
+                    to.conversation_id,
+                    exc.response.get("error"),
+                )
+                return False
+            except (SlackClientError, aiohttp.ClientError, TimeoutError) as exc:
+                logger.error("Slack could not be reached: %s", type(exc).__name__)
+                return False
+        return True
+
+    async def get_channel_id(self, client: AsyncWebClient, conversation_id: str) -> str:
+        if not USER_ID.match(conversation_id):
+            return conversation_id
+        response = await client.conversations_open(users=conversation_id)
+        return str(response["channel"]["id"])
+
+
+def get_buttons_block(choices: list[tuple[str, str]]) -> dict[str, Any]:
+    return {
+        "type": "actions",
+        "elements": [
+            {
+                "type": "button",
+                "text": {"type": "plain_text", "text": label},
+                "value": value,
+                "action_id": value,
+                **({"style": "primary"} if index == 0 else {}),
+            }
+            for index, (label, value) in enumerate(choices)
+        ],
+    }

@@ -1,6 +1,6 @@
 setup_extras := "--extra qdrant --extra mcp --extra files --extra dbos"
 # Leaves out local: its onnxruntime stack is heavy, and the tests fake the model.
-test_extras := setup_extras + " --extra chroma --extra providers --extra ninja --extra drf --extra typesafe"
+test_extras := setup_extras + " --extra chroma --extra providers --extra ninja --extra drf --extra typesafe --extra slack --extra telegram"
 
 # Override on the command line or from the environment, for example:
 #   just UV_RUN_ARGS='--with "django==5.2.*"' TEST_PATHS=tests/oversight test

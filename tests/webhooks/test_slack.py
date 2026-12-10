@@ -4,14 +4,19 @@ import hashlib
 import hmac
 import json
 import time
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import patch
 
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 from django.http import JsonResponse
 from django.test import override_settings
+from django_ai_sdk.integrations.slack.apps import SlackConfig
 from django_ai_sdk.integrations.slack.integration import SlackIntegration
-from django_ai_sdk.integrations.slack.verify import MAX_AGE_SECONDS, is_signed_by_slack
 from django_ai_sdk.integrations.webhooks.base import InboundEvent
+from slack_sdk.errors import SlackApiError
+from slack_sdk.web.async_client import AsyncWebClient
+
+MAX_AGE_SECONDS = 300
 
 SECRET = "8f742231b10e8888abcd99yyyzzz85a5"
 CONFIG = {
@@ -80,11 +85,13 @@ class TestSignatureVerification:
         old = str(int(time.time()) - MAX_AGE_SECONDS - 1)
         assert slack.verify(_request(rf, _mention(), timestamp=old)) is False
 
-    def test_a_non_numeric_timestamp_fails(self):
-        assert is_signed_by_slack(SECRET, "not-a-time", "v0=abc", b"{}") is False
+    def test_a_non_numeric_timestamp_fails(self, slack, rf):
+        assert slack.verify(_request(rf, _mention(), timestamp="not-a-time")) is False
 
-    def test_an_unconfigured_secret_fails(self):
-        assert is_signed_by_slack("", "1700000000", "v0=abc", b"{}") is False
+    def test_an_unconfigured_secret_fails(self, rf):
+        config = {"slack": {**CONFIG["slack"], "SIGNING_SECRET": ""}}
+        with override_settings(AI_SDK_INTEGRATIONS=config):
+            assert SlackIntegration().verify(_request(rf, _mention())) is False
 
 
 class TestParse:
@@ -146,23 +153,20 @@ class TestReply:
         )
 
     async def test_it_posts_into_the_thread(self, slack):
-        post = AsyncMock(return_value=Mock(json=Mock(return_value={"ok": True})))
-        with patch("httpx2.AsyncClient.post", post):
+        with patch.object(
+            AsyncWebClient, "chat_postMessage", autospec=True, return_value={"ok": True}
+        ) as post:
             await slack.reply(self._event(), "ahoy")
-        assert post.await_args.kwargs["json"] == {
+        assert post.await_args.kwargs == {
             "channel": "C024BE91L",
             "text": "ahoy",
             "thread_ts": "1700000000.000100",
         }
-        assert post.await_args.kwargs["headers"]["Authorization"] == "Bearer xoxb-test"
+        assert post.await_args.args[0].token == "xoxb-test"
 
     async def test_a_refused_post_is_logged(self, slack, caplog):
-        # Slack answers 200 with ok=false for a revoked token, so the status code
-        # alone would report a lost reply as delivered.
-        post = AsyncMock(
-            return_value=Mock(json=Mock(return_value={"ok": False, "error": "invalid_auth"}))
-        )
-        with patch("httpx2.AsyncClient.post", post):
+        refused = SlackApiError("refused", {"ok": False, "error": "invalid_auth"})
+        with patch.object(AsyncWebClient, "chat_postMessage", autospec=True, side_effect=refused):
             await slack.reply(self._event(), "ahoy")
         assert "invalid_auth" in caplog.text
 
@@ -190,3 +194,11 @@ class TestConfiguration:
 
     def test_it_is_a_webhook_kind(self, slack):
         assert slack.kind == "webhook"
+
+    def test_the_app_needs_the_slack_extra(self):
+        config = SlackConfig.create("django_ai_sdk.integrations.slack")
+        with (
+            patch("django_ai_sdk.integrations.slack.apps.find_spec", return_value=None),
+            pytest.raises(ImproperlyConfigured, match=r"django-ai-sdk\[slack\]"),
+        ):
+            config.ready()

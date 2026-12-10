@@ -10,6 +10,12 @@ An **agent** answers a webhook, not a workflow. An inbound message is a turn in 
 
 ## Setup
 
+Telegram needs the `telegram` extra and Slack the `slack` extra. While either app is in `INSTALLED_APPS` without its extra, Django stops at startup with `ImproperlyConfigured`.
+
+::install[django-ai-sdk[telegram]]{tools="uv pip"}
+
+::install[django-ai-sdk[slack]]{tools="uv pip"}
+
 ```python
 # settings.py
 INSTALLED_APPS += [
@@ -150,6 +156,10 @@ curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 Telegram echoes the secret in `X-Telegram-Bot-Api-Secret-Token`, and `verify` compares it in constant time. The integration answers text messages, strips a leading `@botname`, and threads the reply under the question. Telegram signs no timestamp, so the dedup window of a week is also the replay bound.
 
 ## Slack
+
+The Slack integration needs the `slack` extra, which installs Slack's `slack_sdk`:
+
+::install[django-ai-sdk[slack]]{tools="uv pip"}
 
 Slack takes these keys:
 
