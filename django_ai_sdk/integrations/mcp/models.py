@@ -1,54 +1,16 @@
 from __future__ import annotations
 
-import base64
-import hashlib
-import ipaddress
-import socket
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
 
-from cryptography.fernet import Fernet, InvalidToken
 from django.conf import settings
 from django.db import models
 from django.utils import timezone as tz
 
-from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.security import decrypt, encrypt, validate_public_url
 from django_ai_sdk.logger import get_logger
 
 logger = get_logger(__name__)
-
-_BLOCKED_HOSTNAMES = {"localhost", "metadata.google.internal"}
-_BLOCKED_HOSTNAME_SUFFIXES = (".local", ".internal", ".localhost")
-
-
-def _validate_public_url(url: str) -> None:
-    host = (urlparse(url).hostname or "").lower()
-    if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_HOSTNAME_SUFFIXES):
-        raise UserError(f"{url!r} points at a local/internal hostname ({host!r})")
-    for ip in _resolve(host):
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise UserError(f"{url!r} resolves to a non-public address ({ip})")
-
-
-def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    try:
-        return [ipaddress.ip_address(host)]
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except (socket.gaierror, UnicodeError):
-        return []
-    return [ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos]
-
-
-def _get_fernet() -> Fernet:
-    secret = settings.SECRET_KEY
-    if isinstance(secret, str):
-        secret = secret.encode()
-    key = base64.urlsafe_b64encode(hashlib.sha256(secret).digest())
-    return Fernet(key)
 
 
 class MCPOAuthToken(models.Model):
@@ -73,13 +35,12 @@ class MCPOAuthToken(models.Model):
         return f"{self.user}:{self.server_name}"
 
     def set_tokens(self, token_response: dict[str, Any]) -> None:
-        f = _get_fernet()
         if access := token_response.get("access_token"):
-            self.access_token = f.encrypt(access.encode()).decode()
+            self.access_token = encrypt(access)
         else:
             logger.warning("set_tokens called without access_token for %s", self)
         if refresh := token_response.get("refresh_token"):
-            self.refresh_token = f.encrypt(refresh.encode()).decode()
+            self.refresh_token = encrypt(refresh)
         self.token_type = token_response.get("token_type", "Bearer")
         self.scope = token_response.get("scope", "")
         if expires_in := token_response.get("expires_in"):
@@ -91,22 +52,10 @@ class MCPOAuthToken(models.Model):
             self.expires_at = None
 
     def get_access_token(self) -> str:
-        if not self.access_token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.access_token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt access token for %s", self)
-            return ""
+        return decrypt(self.access_token, "access token for %s", self)
 
     def get_refresh_token(self) -> str:
-        if not self.refresh_token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.refresh_token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt refresh token for %s", self)
-            return ""
+        return decrypt(self.refresh_token, "refresh token for %s", self)
 
     def is_expired(self) -> bool:
         return bool(self.expires_at and self.expires_at <= tz.now() + timedelta(seconds=60))
@@ -126,21 +75,11 @@ class MCPOAuthClient(models.Model):
         return f"OAuthClient({self.server_name})"
 
     def set_credentials(self, client_id: str, client_secret: str) -> None:
-        f = _get_fernet()
         self.client_id = client_id
-        if client_secret:
-            self.client_secret = f.encrypt(client_secret.encode()).decode()
-        else:
-            self.client_secret = ""
+        self.client_secret = encrypt(client_secret)
 
     def get_client_secret(self) -> str:
-        if not self.client_secret:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.client_secret.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt client_secret for %s", self)
-            return ""
+        return decrypt(self.client_secret, "client_secret for %s", self)
 
 
 class MCPServerConfig(models.Model):
@@ -190,34 +129,20 @@ class MCPServerConfig(models.Model):
         return self.name
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        _validate_public_url(self.url)
+        validate_public_url(self.url)
         super().save(*args, **kwargs)
 
     def set_token(self, token: str) -> None:
-        self.token = _get_fernet().encrypt(token.encode()).decode() if token else ""
+        self.token = encrypt(token)
 
     def get_token(self) -> str:
-        if not self.token:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.token.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt token for MCPServerConfig %r", self.name)
-            return ""
+        return decrypt(self.token, "token for MCPServerConfig %r", self.name)
 
     def set_client_secret(self, client_secret: str) -> None:
-        self.client_secret = (
-            _get_fernet().encrypt(client_secret.encode()).decode() if client_secret else ""
-        )
+        self.client_secret = encrypt(client_secret)
 
     def get_client_secret(self) -> str:
-        if not self.client_secret:
-            return ""
-        try:
-            return _get_fernet().decrypt(self.client_secret.encode()).decode()
-        except InvalidToken:
-            logger.error("Failed to decrypt client_secret for MCPServerConfig %r", self.name)
-            return ""
+        return decrypt(self.client_secret, "client_secret for MCPServerConfig %r", self.name)
 
     def to_integration(self) -> Any:
         """Build this row's ``DynamicMCPIntegration``; a bad row needs setup, never raises."""
