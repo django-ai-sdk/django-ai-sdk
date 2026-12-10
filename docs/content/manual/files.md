@@ -34,7 +34,7 @@ result.data     # parsed transform output (dict or list), used as entry metadata
 
 Processors validate the MIME type and extract text. `is_valid(file)` checks magic bytes with `puremagic`. When detection fails, it falls back to the `AI_SDK_ALLOWED_FILES` map from extension to MIME type.
 
-Plain text, Markdown and CSV have no magic bytes, and `AI_SDK_ALLOWED_FILES` is empty by default. So until you map their extensions, every `.txt`, `.md` and `.csv` upload fails as "Unsupported or empty file":
+Plain text, Markdown and CSV have no magic bytes, so the default map covers their extensions:
 
 ```python
 AI_SDK_ALLOWED_FILES = {
@@ -43,6 +43,8 @@ AI_SDK_ALLOWED_FILES = {
     ".csv": "text/csv",
 }
 ```
+
+Setting `AI_SDK_ALLOWED_FILES` replaces this map, it does not extend it. Keep these three entries in your own map, or `.txt`, `.md` and `.csv` uploads fail as "Unsupported or empty file".
 
 `CSVFileProcessor` also accepts `text/plain`, and the first pipeline that accepts a file wins. List the text pipeline before the CSV one, or a `.txt` file is parsed as CSV.
 

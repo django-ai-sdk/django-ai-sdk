@@ -24,10 +24,16 @@ type FileSource = str | Path | File | IO[bytes]
 
 logger = get_logger(__name__)
 
+DEFAULT_ALLOWED_FILES: dict[str, str] = {
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".csv": "text/csv",
+}
+
 
 @lru_cache
 def get_allowed_files() -> dict[str, str]:
-    return resolve_setting("AI_SDK_ALLOWED_FILES", {})
+    return resolve_setting("AI_SDK_ALLOWED_FILES", DEFAULT_ALLOWED_FILES)
 
 
 def get_file_name(file: FileSource) -> str | None:
