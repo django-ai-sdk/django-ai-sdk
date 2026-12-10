@@ -67,3 +67,40 @@ Every member has a default, and the defaults degrade rather than raise:
 | `ask(to, text, choices) -> bool` | Sends `text` with one button per `(label, value)` choice. The default sends the text alone. |
 
 `split_text(text, max_length)` from `django_ai_sdk.integrations.messaging` cuts text into pieces at a paragraph, line or word.
+
+## Telegram and Slack
+
+Both shipped webhook integrations implement the mixin, and so does every [account row](webhooks.md#bots-stored-as-rows) of them. Telegram needs the `telegram` extra, Slack the `slack` extra:
+
+::install[django-ai-sdk[telegram]]{tools="uv pip"}
+
+::install[django-ai-sdk[slack]]{tools="uv pip"}
+
+| | Telegram | Slack |
+| --- | --- | --- |
+| Formatting | Plain text plus Telegram message entities for bold, italic, code, links and the like, from `format_reply(markdown)`. | A Block Kit `markdown` block from `format_reply(markdown)`, with the Markdown also in `text` for notifications. |
+| Split at | 4,096 UTF-16 units of formatted text, at a line break where there is one. | 11,000 characters of Markdown, at a paragraph, line or word. |
+| `conversation_id` | A chat id. A user's id is their private chat with the bot. | A channel id, or a member id (`U…`), which opens a direct message first. |
+| `thread_ref` | The message the first part replies to. | The thread every part goes into. |
+| `ask()` | An inline keyboard. Telegram limits each value to 64 bytes. | A Block Kit `actions` block, the first button styled primary. |
+
+To change how replies look, subclass the integration and override its `format_reply()`. Telegram's returns the text and its entities, Slack's returns the blocks:
+
+```python
+from django_ai_sdk.integrations.slack.integration import SlackIntegration
+from django_ai_sdk.integrations.telegram.integration import TelegramIntegration
+
+
+class RawTelegram(TelegramIntegration):
+    def format_reply(self, markdown):
+        return markdown, []  # the Markdown as it is, no entities
+
+
+class PlainSlack(SlackIntegration):
+    def format_reply(self, markdown):
+        return []  # no blocks: Slack shows the text field as mrkdwn
+```
+
+`TelegramIntegration.send()` still takes a chat id string as before: `send("848151", text, reply_to="11")` posts the raw text, cut at 4,096 characters, with no formatting or splitting. Pass a `Recipient` to get both; its `thread_ref` names the message to reply to, so `reply_to` with a `Recipient` raises `TypeError`.
+
+Each `send()` or `ask()` call opens one HTTP connection and posts all its parts over it, including Slack's `conversations.open`.
