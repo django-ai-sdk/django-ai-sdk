@@ -121,7 +121,10 @@ class TestAutoHoldsTheAnswer:
 
         from django_ai_sdk.views.schemas import Message
 
+        finish_started = asyncio.Event()
+
         async def slow(text, context):
+            finish_started.set()
             await asyncio.sleep(0.5)
             return True
 
@@ -152,7 +155,7 @@ class TestAutoHoldsTheAnswer:
                     pass
 
             task = asyncio.create_task(consume())
-            await asyncio.sleep(0.25)
+            await asyncio.wait_for(finish_started.wait(), timeout=10)
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
