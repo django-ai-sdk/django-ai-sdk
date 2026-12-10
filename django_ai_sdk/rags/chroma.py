@@ -280,7 +280,7 @@ class MultiQueryChromaRetriever(BaseMultiQueryRetriever):
         document_store: Any,
         top_k: int = 3,
     ) -> None:
-        super().__init__(document_store, top_k)
+        BaseMultiQueryRetriever.__init__(self, document_store, top_k)
 
         self._retriever = ChromaQueryTextRetriever(
             document_store=document_store,
