@@ -6,7 +6,7 @@ from django.utils.module_loading import import_string
 
 from django_ai_sdk.adapters.suggestions import DefaultSuggestionGenerator
 from django_ai_sdk.agents.base import Agent
-from django_ai_sdk.agents.schemas import SubAgent, SubAgentConfig, as_subagent
+from django_ai_sdk.agents.schemas import SUBAGENTS, SubAgent
 from django_ai_sdk.common import prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.db import DbStorageAdapter
@@ -60,10 +60,7 @@ class RuntimeAgent(Agent):
         return str(self._config.id)
 
     def get_configured_subagents(self) -> list[SubAgent]:
-        return [
-            as_subagent(SubAgentConfig.model_validate(entry))
-            for entry in self._config.subagents or []
-        ]
+        return SUBAGENTS.validate_python(self._config.subagents or [])
 
     async def get_agents(
         self, user: AbstractBaseUser | AnonymousUser | None = None

@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from pydantic import ValidationError as PydanticValidationError
 
 from django_ai_sdk.agents.registry import registry
-from django_ai_sdk.agents.schemas import SubAgentConfig, normalize_subagent_configs
+from django_ai_sdk.agents.schemas import SubAgent, dump_subagents
 from django_ai_sdk.errors import Blocked, NotFound, UserError
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
@@ -61,7 +61,7 @@ class AgentCreateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
-    subagents: list[SubAgentConfig | dict[str, Any] | str]
+    subagents: list[SubAgent | dict[str, Any] | str]
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -78,7 +78,7 @@ class AgentUpdateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
-    subagents: list[SubAgentConfig | dict[str, Any] | str]
+    subagents: list[SubAgent | dict[str, Any] | str]
     active: bool
 
 
@@ -586,7 +586,7 @@ class AgentService(PermissionsMixin):
 
 def clean_subagents(entries: Any) -> list[dict[str, Any]]:
     try:
-        return normalize_subagent_configs(entries)
+        return dump_subagents(entries)
     except PydanticValidationError as exc:
         raise UserError(f"Invalid subagents: {exc.errors(include_url=False)}") from None
 

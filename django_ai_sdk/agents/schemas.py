@@ -1,31 +1,24 @@
 from __future__ import annotations
 
-import dataclasses
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+)
+from pydantic.dataclasses import dataclass
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
-
-    from django_ai_sdk.agents.base import Agent
+    from collections.abc import Iterable
 
 
-@dataclasses.dataclass(frozen=True)
+@dataclass(frozen=True, config=ConfigDict(extra="forbid"))
 class SubAgent:
-    agent: str | type[Agent] | Agent
-    description: str = ""
-    max_tool_calls: int | None = None
-
-    def __post_init__(self) -> None:
-        if self.max_tool_calls is not None and self.max_tool_calls < 1:
-            raise ValueError("SubAgent.max_tool_calls must be at least 1, or None.")
-
-
-class SubAgentConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    agent: str = Field(min_length=1)
+    agent: Annotated[Any, WithJsonSchema({"type": "string", "minLength": 1})]
     description: str = ""
     max_tool_calls: int | None = Field(default=None, ge=1)
 
@@ -34,16 +27,23 @@ class SubAgentConfig(BaseModel):
     def accept_plain_id(cls, value: Any) -> Any:
         return {"agent": value} if isinstance(value, str) else value
 
+    @field_validator("agent")
+    @classmethod
+    def check_agent(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            if not value:
+                raise ValueError("agent cannot be empty")
+        elif not hasattr(value, "agent_id"):
+            raise ValueError("agent must be an agent id, a name, or an Agent")
+        return value
 
-def as_subagent(entry: SubAgent | SubAgentConfig | str | type[Agent] | Agent) -> SubAgent:
-    if isinstance(entry, SubAgent):
-        return entry
-    if isinstance(entry, SubAgentConfig):
-        return SubAgent(**entry.model_dump())
-    return SubAgent(agent=entry)
+
+SUBAGENTS = TypeAdapter(list[SubAgent])
 
 
-def normalize_subagent_configs(
-    entries: Iterable[SubAgentConfig | Mapping[str, Any] | str] | None,
-) -> list[dict[str, Any]]:
-    return [SubAgentConfig.model_validate(entry).model_dump() for entry in entries or []]
+def as_subagent(entry: Any) -> SubAgent:
+    return entry if isinstance(entry, SubAgent) else SubAgent(agent=entry)
+
+
+def dump_subagents(entries: Iterable[Any] | None) -> list[dict[str, Any]]:
+    return SUBAGENTS.dump_python(SUBAGENTS.validate_python(list(entries or [])))

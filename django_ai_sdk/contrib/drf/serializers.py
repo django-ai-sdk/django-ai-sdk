@@ -7,7 +7,7 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
-from django_ai_sdk.agents.schemas import normalize_subagent_configs
+from django_ai_sdk.agents.schemas import dump_subagents
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
@@ -114,14 +114,14 @@ class SubAgentsField(serializers.JSONField):
         if not isinstance(value, list):
             raise serializers.ValidationError("Expected a list of subagents.")
         try:
-            return normalize_subagent_configs(value)
+            return dump_subagents(value)
         except PydanticValidationError as exc:
             raise serializers.ValidationError(
                 [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
             ) from None
 
     def to_representation(self, value: Any) -> list[dict[str, Any]]:
-        return normalize_subagent_configs(value)
+        return dump_subagents(value)
 
 
 class RuntimeAgentCreateSerializer(serializers.Serializer):

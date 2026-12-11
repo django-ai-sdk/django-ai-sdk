@@ -12,11 +12,7 @@ from django_ai_sdk.agents.registry import registry
 from django_ai_sdk.agents.runtime import RuntimeAgent
 from django_ai_sdk.agents.services import AgentService
 from django_ai_sdk.agents.subagent import build_subagent
-from django_ai_sdk.agents.schemas import (
-    SubAgentConfig,
-    as_subagent,
-    normalize_subagent_configs,
-)
+from django_ai_sdk.agents.schemas import SUBAGENTS, as_subagent, dump_subagents
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
@@ -26,6 +22,7 @@ from haystack.tools import Tool
 from pydantic import ValidationError
 
 from tests.factories.db import UserFactory
+from tests.urls import api
 
 MOCK_MODEL = "gpt-4o-mini"
 JSON = "application/json"
@@ -114,17 +111,24 @@ class TestSubAgentSpec:
             SubAgent(agent=ForecastAgent, max_tool_calls=0)
 
     def test_legacy_ids_are_normalized_to_objects(self):
-        assert normalize_subagent_configs(["a1", {"agent": "b2", "max_tool_calls": 4}]) == [
+        assert dump_subagents(["a1", {"agent": "b2", "max_tool_calls": 4}]) == [
             {"agent": "a1", "description": "", "max_tool_calls": None},
             {"agent": "b2", "description": "", "max_tool_calls": 4},
         ]
 
     @pytest.mark.parametrize(
-        "entry", [{"agent": ""}, {"agent": "a", "max_tool_calls": 0}, {"agent": "a", "x": 1}, 3]
+        "entry",
+        ["", {"agent": ""}, {"agent": "a", "max_tool_calls": 0}, {"agent": "a", "x": 1}, 3],
     )
     def test_a_bad_entry_is_refused(self, entry):
         with pytest.raises(ValidationError):
-            SubAgentConfig.model_validate(entry)
+            SUBAGENTS.validate_python([entry])
+
+    def test_the_api_schema_takes_the_agent_as_a_string(self):
+        schema = api.get_openapi_schema()["components"]["schemas"]["SubAgent"]
+
+        assert schema["properties"]["agent"] == {"minLength": 1, "title": "Agent", "type": "string"}
+        assert schema["required"] == ["agent"]
 
 
 class TestClassForm:
