@@ -446,7 +446,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             subagent_cls = entry if isinstance(entry, type) else type(entry)
 
             try:
-                await AgentService.has_perms(user, Operation.VIEW_AGENT, agent=entry)
+                # Membership of a runtime agent is checked on its row, as in get_agent_info
+                config = None if isinstance(entry, type) or not entry.is_runtime else entry.config
+                await AgentService.has_perms(user, Operation.VIEW_AGENT, obj=config, agent=entry)
             except PermissionDenied:
                 logger.info(
                     f"Skipping subagent {subagent_cls.__name__!r}: user lacks VIEW_AGENT permission"

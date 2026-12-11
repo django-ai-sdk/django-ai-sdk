@@ -852,7 +852,9 @@ class TestCoordinatorGetAgentTools:
         from django_ai_sdk.agents.runtime import RuntimeAgent
 
         def row(name: str) -> AgentSettings:
-            return AgentSettings(id=uuid4(), name=name, slug=str(uuid4()), agent="test")
+            return AgentSettings(
+                id=uuid4(), name=name, slug=str(uuid4()), agent="test", is_public=True
+            )
 
         hr, it, own = row("Helper"), row("Helper"), row("Coordinator")
 
@@ -868,6 +870,38 @@ class TestCoordinatorGetAgentTools:
             tools = await Coordinator(own).get_agent_tools(thread_id="t1", user=user)
 
         assert [t.name for t in tools] == ["helper", f"helper_{str(it.id).replace('-', '')[:6]}"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.django_db(transaction=True)
+    async def test_private_runtime_agents_are_only_subagents_for_their_members(self):
+        from uuid import uuid4
+
+        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+        from django_ai_sdk.agents.runtime import RuntimeAgent
+
+        from tests.factories.db import UserFactory
+
+        def row(name: str) -> AgentSettings:
+            return AgentSettings(name=name, slug=str(uuid4()), agent="test")
+
+        private, own = row("Private"), row("Coordinator")
+        await private.asave()
+        member, stranger = await UserFactory.acreate(), await UserFactory.acreate()
+        await AgentUser.objects.acreate(agent=private, user=member)
+
+        class Coordinator(RuntimeAgent):
+            async def get_agents(self, user=None):
+                return [RuntimeAgent(private)]
+
+        with patch(
+            "django_ai_sdk.agents.base.Agent.get_llm",
+            return_value=MockChatGenerator(responses=["ok"]),
+        ):
+            for_member = await Coordinator(own).get_agent_tools(thread_id="t1", user=member)
+            for_stranger = await Coordinator(own).get_agent_tools(thread_id="t1", user=stranger)
+
+        assert [t.name for t in for_member] == ["private"]
+        assert for_stranger == []
 
 
 class TestSwarmEndToEnd:
