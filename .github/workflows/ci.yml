@@ -176,12 +176,16 @@ jobs:
 
       # The ignored chromadb advisories are for Chroma's own server, which the SDK
       # does not run; no fixed release exists yet.
+      # The ignored orjson advisories hit only Chroma's server and HTTP client; the
+      # SDK runs Chroma in-process. No fixed orjson release exists yet.
       - name: Audit dependencies
         run: |
           uv export --all-extras --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt" \
             --ignore-vuln PYSEC-2026-311 --ignore-vuln PYSEC-2026-3813 \
-            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815
+            --ignore-vuln PYSEC-2026-3814 --ignore-vuln PYSEC-2026-3815 \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406
 
   studio:
     name: Studio against this SDK
