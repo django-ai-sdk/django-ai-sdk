@@ -86,7 +86,7 @@ async def resolve_subagent(agent: str | type[Agent] | Agent) -> type[Agent] | Ag
     try:
         return await AgentService.get(agent)
     except NotFound:
-        logger.warning(f"Skipping subagent {agent!r}: no agent has this id or name")
+        logger.warning("Skipping subagent %r: no agent has this id or name", agent)
         return None
 
 

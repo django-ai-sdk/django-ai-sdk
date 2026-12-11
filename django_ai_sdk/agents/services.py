@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from pydantic import ValidationError as PydanticValidationError
 
 from django_ai_sdk.agents.registry import registry
-from django_ai_sdk.agents.subagent_spec import normalize_subagent_configs
+from django_ai_sdk.agents.schemas import SubAgentConfig, normalize_subagent_configs
 from django_ai_sdk.errors import Blocked, NotFound, UserError
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
@@ -61,7 +61,7 @@ class AgentCreateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
-    subagents: list[Any]
+    subagents: list[SubAgentConfig | dict[str, Any] | str]
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -78,7 +78,7 @@ class AgentUpdateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
-    subagents: list[Any]
+    subagents: list[SubAgentConfig | dict[str, Any] | str]
     active: bool
 
 
@@ -519,7 +519,7 @@ class AgentService(PermissionsMixin):
             file_upload=data.get("file_upload", False),
             vision=data.get("vision", False),
             required_tools=data.get("required_tools", []),
-            subagents=stored_subagents(data.get("subagents")),
+            subagents=clean_subagents(data.get("subagents")),
         )
         await config.asave()
         if user is not None and bool(user.is_authenticated):
@@ -558,7 +558,7 @@ class AgentService(PermissionsMixin):
             if value is None and not AgentSettings._meta.get_field(field).null:
                 raise UserError(f"{field} cannot be empty")
             if field == "subagents":
-                value = stored_subagents(value)
+                value = clean_subagents(value)
             setattr(config, field, value)
             update_fields.append(field)
 
@@ -584,7 +584,7 @@ class AgentService(PermissionsMixin):
         return config
 
 
-def stored_subagents(entries: Any) -> list[dict[str, Any]]:
+def clean_subagents(entries: Any) -> list[dict[str, Any]]:
     """Subagents in the stored shape; a plain id string becomes `{"agent": id}`."""
     try:
         return normalize_subagent_configs(entries)

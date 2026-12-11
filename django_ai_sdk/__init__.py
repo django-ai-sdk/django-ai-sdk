@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from django_ai_sdk.agents.base import Agent
-from django_ai_sdk.agents.subagent_spec import SubAgent
+from django_ai_sdk.agents.schemas import SubAgent
 from django_ai_sdk.artifacts import ArtifactSchema, ArtifactType
 from django_ai_sdk.artifacts.schemas import (
     ApprovalCardArtifact,

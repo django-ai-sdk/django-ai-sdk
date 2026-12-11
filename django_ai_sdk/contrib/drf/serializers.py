@@ -7,7 +7,7 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
-from django_ai_sdk.agents.subagent_spec import normalize_subagent_configs
+from django_ai_sdk.agents.schemas import normalize_subagent_configs
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 

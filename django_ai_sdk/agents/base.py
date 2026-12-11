@@ -16,7 +16,7 @@ from django_ai_sdk.adapters.citations import (
 from django_ai_sdk.agents.attachments import InlineFileCapability
 from django_ai_sdk.agents.mixins import AgentInfoMixin
 from django_ai_sdk.agents.registry import registry
-from django_ai_sdk.agents.subagent_spec import SubAgent, as_subagent
+from django_ai_sdk.agents.schemas import SubAgent, as_subagent
 from django_ai_sdk.common import (
     ChatMessage,
     Prompt,

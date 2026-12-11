@@ -8,12 +8,12 @@ from .registry import (
     auto_register,
     registry,
 )
+from .schemas import SubAgent, SubAgentConfig
 from .subagent import (
     build_subagent,
     subagent_response,
     subagent_tool_name,
 )
-from .subagent_spec import SubAgent, SubAgentConfig
 from .tool_agent import (
     LogToolCallsHook,
     ToolAgent,

@@ -6,7 +6,7 @@ from django.utils.module_loading import import_string
 
 from django_ai_sdk.adapters.suggestions import DefaultSuggestionGenerator
 from django_ai_sdk.agents.base import Agent
-from django_ai_sdk.agents.subagent_spec import SubAgent, SubAgentConfig, as_subagent
+from django_ai_sdk.agents.schemas import SubAgent, SubAgentConfig, as_subagent
 from django_ai_sdk.common import prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.db import DbStorageAdapter

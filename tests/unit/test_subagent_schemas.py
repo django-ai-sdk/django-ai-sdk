@@ -12,7 +12,7 @@ from django_ai_sdk.agents.registry import registry
 from django_ai_sdk.agents.runtime import RuntimeAgent
 from django_ai_sdk.agents.services import AgentService
 from django_ai_sdk.agents.subagent import build_subagent
-from django_ai_sdk.agents.subagent_spec import (
+from django_ai_sdk.agents.schemas import (
     SubAgentConfig,
     as_subagent,
     normalize_subagent_configs,

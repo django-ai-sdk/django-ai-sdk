@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from django_ai_sdk.agents.subagent_spec import SubAgentConfig
+from django_ai_sdk.agents.schemas import SubAgentConfig
 
 
 class MessagePart(BaseModel):

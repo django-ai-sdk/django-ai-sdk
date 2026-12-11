@@ -6,7 +6,7 @@ from uuid import UUID
 
 from ninja import Schema
 
-from django_ai_sdk.agents.subagent_spec import SubAgentConfig
+from django_ai_sdk.agents.schemas import SubAgentConfig
 from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.memories.schemas import MemoryOut
 from django_ai_sdk.permissions import ObjectPermissions
