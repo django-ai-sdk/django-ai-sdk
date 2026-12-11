@@ -13,4 +13,8 @@ Agents, tools, RAG, storage
 :::card[Integrations]{href="integrations.md"}
 GitHub, Linear, weather, MCP
 :::
+
+:::card[Integration accounts]{href="accounts.md"}
+Shared keys, owned accounts, per-user MCP
+:::
 ::::
