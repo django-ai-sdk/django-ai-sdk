@@ -13,14 +13,6 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class SubAgent:
-    """A subagent an agent may delegate to.
-
-    `agent` is an Agent class, an Agent instance, or a string: a registered agent's id or
-    name, or a runtime agent's id. `description` replaces the subagent's own description
-    as the delegation tool's description. `max_tool_calls` caps the subagent's tool calls
-    per delegated task; None keeps the subagent's own `max_tool_calls`.
-    """
-
     agent: str | type[Agent] | Agent
     description: str = ""
     max_tool_calls: int | None = None
@@ -31,8 +23,6 @@ class SubAgent:
 
 
 class SubAgentConfig(BaseModel):
-    """A subagent as a runtime agent stores it. A plain string is read as its `agent`."""
-
     model_config = ConfigDict(extra="forbid")
 
     agent: str = Field(min_length=1)
@@ -46,7 +36,6 @@ class SubAgentConfig(BaseModel):
 
 
 def as_subagent(entry: SubAgent | SubAgentConfig | str | type[Agent] | Agent) -> SubAgent:
-    """Any form `Agent.agents` takes, as a SubAgent with today's defaults where unset."""
     if isinstance(entry, SubAgent):
         return entry
     if isinstance(entry, SubAgentConfig):
@@ -57,5 +46,4 @@ def as_subagent(entry: SubAgent | SubAgentConfig | str | type[Agent] | Agent) ->
 def normalize_subagent_configs(
     entries: Iterable[SubAgentConfig | Mapping[str, Any] | str] | None,
 ) -> list[dict[str, Any]]:
-    """Subagents in the stored JSON shape. Raises pydantic.ValidationError on a bad entry."""
     return [SubAgentConfig.model_validate(entry).model_dump() for entry in entries or []]

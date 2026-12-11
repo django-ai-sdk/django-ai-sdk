@@ -109,10 +109,6 @@ class AddGroupSerializer(serializers.Serializer):
 
 
 class SubAgentsField(serializers.JSONField):
-    """A list of `{"agent", "description", "max_tool_calls"}` objects; plain id strings are
-    read as `{"agent": id}`.
-    """
-
     def to_internal_value(self, data: Any) -> list[dict[str, Any]]:
         value = super().to_internal_value(data)
         if not isinstance(value, list):

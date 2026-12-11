@@ -585,7 +585,6 @@ class AgentService(PermissionsMixin):
 
 
 def clean_subagents(entries: Any) -> list[dict[str, Any]]:
-    """Subagents in the stored shape; a plain id string becomes `{"agent": id}`."""
     try:
         return normalize_subagent_configs(entries)
     except PydanticValidationError as exc:

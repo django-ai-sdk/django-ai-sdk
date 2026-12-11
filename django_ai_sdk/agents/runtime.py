@@ -60,7 +60,6 @@ class RuntimeAgent(Agent):
         return str(self._config.id)
 
     def get_configured_subagents(self) -> list[SubAgent]:
-        """The subagents stored on this agent's row; a plain id string reads as one."""
         return [
             as_subagent(SubAgentConfig.model_validate(entry))
             for entry in self._config.subagents or []

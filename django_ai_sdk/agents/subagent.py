@@ -68,17 +68,12 @@ def subagent_key(agent: type[Agent] | Agent) -> str:
 
 
 def find_registered_agent(name_or_id: str) -> type[Agent] | None:
-    """A registered agent class by its registry id, or else by its `name`."""
     if (registered := registry.get(name_or_id)) is not None:
         return type(registered)
     return next((cls for cls in registered_agent_classes() if cls.name == name_or_id), None)
 
 
 async def resolve_subagent(agent: str | type[Agent] | Agent) -> type[Agent] | Agent | None:
-    """A string names a registered agent (id or name) or an active runtime agent (id).
-
-    None, with a warning, when nothing matches.
-    """
     if not isinstance(agent, str):
         return agent
     if (registered := find_registered_agent(agent)) is not None:
@@ -421,7 +416,7 @@ async def build_subagent(
 ) -> tuple[HaystackAgent, Agent] | None:
     """Build a bare Haystack Agent from an SDK Agent class or instance, and return both.
 
-    `max_tool_calls` replaces the subagent's own cap when set. None for a cyclic graph.
+    None for a cyclic graph.
     """
     path = subagent_key(entry)
     chain = _build_chain.get()

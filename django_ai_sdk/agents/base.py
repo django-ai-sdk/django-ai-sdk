@@ -149,7 +149,6 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     tool_artifacts: dict[str, ToolArtifact] = {}
 
-    # Agent classes or instances, id or name strings, or SubAgent specs.
     agents: list[SubAgent | str | type[Agent] | Agent] = []
 
     max_agent_steps: int = 6
@@ -416,9 +415,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     async def get_agents(
         self, user: AbstractBaseUser | AnonymousUser | None = None
     ) -> list[SubAgent | str | type[Agent] | Agent]:
-        """The subagents for this turn: classes, instances such as a RuntimeAgent, id or name
-        strings, or SubAgent specs.
-        """
+        """The subagents for this turn: classes, or instances such as a RuntimeAgent."""
         return list(self.agents)
 
     async def get_agent_tools(

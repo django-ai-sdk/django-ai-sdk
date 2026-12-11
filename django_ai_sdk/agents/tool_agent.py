@@ -214,7 +214,6 @@ class RequireToolsHook:
 
 
 def default_hooks(agent: Any, *, max_tool_calls: int | None = None) -> dict[str, list[Any]]:
-    """`max_tool_calls` replaces the agent's own cap when set."""
     return _tool_hooks(
         {"before_tool": [LogToolCallsHook()]},
         max_tool_calls=max_tool_calls if max_tool_calls is not None else agent.max_tool_calls,
