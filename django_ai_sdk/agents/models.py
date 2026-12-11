@@ -34,6 +34,7 @@ class AgentSettings(models.Model):
     file_upload = models.BooleanField(default=False)
     vision = models.BooleanField(default=False)
     required_tools = models.JSONField(default=list, blank=True)
+    subagents = models.JSONField(default=list, blank=True)
     active = models.BooleanField(default=True, db_index=True)
     is_public = models.BooleanField(default=False)
     position = models.PositiveSmallIntegerField(

@@ -8,6 +8,7 @@ from .registry import (
     auto_register,
     registry,
 )
+from .schemas import SubAgent
 from .subagent import (
     build_subagent,
     subagent_response,
@@ -27,6 +28,7 @@ __all__ = [
     "AgentRegistrationError",
     "AgentRegistry",
     "LogToolCallsHook",
+    "SubAgent",
     "ToolAgent",
     "ToolAgentConfig",
     "ToolCallBudgetHook",

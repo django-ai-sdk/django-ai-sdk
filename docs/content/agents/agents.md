@@ -81,7 +81,7 @@ These class attributes configure an agent's behavior:
 | `protocol` | `VercelProtocolHandler` | Protocol handler for message conversion |
 | `storage_adapter` | `MemoryStorageAdapter` | Storage used when a thread isn't found elsewhere |
 | `tools` | `[]` | Class-level tool providers |
-| `agents` | `[]` | Delegate-able subagent agent classes (see [Multi-Agent Swarms](#multi-agent-swarms)) |
+| `agents` | `[]` | Subagents: `Agent` classes or instances, id or name strings, or `SubAgent` specs (see [Multi-Agent Swarms](#multi-agent-swarms)) |
 | `max_agent_steps` | `6` | Loop limit when this agent runs as a subagent (`build_subagent`) |
 | `max_tool_calls` | `6` | Tool-call cap as a subagent; `None` disables it |
 | `integrations` | `[]` | Integration names whose tools reach this agent |
@@ -239,9 +239,40 @@ The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no
 
 A subagent with a `description` gets that as the tool's description instead.
 
+### Subagent settings
+
+Wrap an entry in `SubAgent` to set how the coordinator uses it:
+
+```python
+from django_ai_sdk import Agent, SubAgent
+
+
+class WorkspaceCoordinatorAgent(Agent):
+    name = "Workspace Coordinator"
+    model = settings.AI_SDK_DEFAULT_MODEL
+    agents = [
+        SubAgent(
+            agent=CalendarAgent,
+            description="Use this when the user asks about free time or meetings.",
+            max_tool_calls=10,
+        ),
+        TicketLookupAgent,
+    ]
+```
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `agent` | required | An `Agent` class or instance, or a string: a registered agent's id or `name`, or a runtime agent's id |
+| `description` | `""` | The delegation tool's description and the subagent's line in the `Available subagents:` roster. Empty keeps the subagent's own `description` |
+| `max_tool_calls` | `None` | The most tool calls the subagent makes per delegated task. `None` keeps the subagent's own `max_tool_calls` |
+
+A plain entry, such as `TicketLookupAgent` or `"ticket-lookup-id"`, works as `SubAgent(agent=...)` with these defaults. The SDK skips a string that names no agent and logs a warning. A subagent named by a string is not in the roster: its tool description introduces it.
+
 ### Subagents from the database
 
-A `RuntimeAgent` is built from its `AgentSettings` row, so it joins a crew as an instance. Override `get_agents(user)` to load the rows for the turn:
+A runtime agent's own subagents are stored on its row, in `subagents` (see [Runtime-configured agents](../serving/views-and-routing.md#runtime-configured-agents)). The string form also works in code: `SubAgent(agent=str(row.id))`.
+
+A `RuntimeAgent` is built from its `AgentSettings` row, so it also joins a crew as an instance. Override `get_agents(user)` to load the rows for the turn:
 
 ```python
 from django_ai_sdk.agents.config import get_runtime_agent_class
@@ -268,7 +299,7 @@ class MySubagent(Agent):
     instructions = prompt("You are a subagent. Complete delegated tasks concisely.")
 ```
 
-Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. `SubAgent(max_tool_calls=...)` replaces the subagent's cap for one coordinator. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
 
 ### Observability
 
