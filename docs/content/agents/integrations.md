@@ -184,6 +184,12 @@ Slow or dead integrations are bounded by `AI_SDK_INTEGRATION_TIMEOUT` (default 3
 
 ---
 
+## Integration accounts
+
+Credentials can also live in the database: a second account of an installed integration, an account owned by one user, or an MCP server each user connects with their own login. See [Integration accounts](accounts.md).
+
+---
+
 ## Permissions
 
 Every integration declares `permissions`, which gate `Operation.USE_INTEGRATION` (and manage operations). Before tools reach the model, the SDK checks the user against each integration's permissions and skips any they aren't allowed to use. An unauthorized integration's tools never reach the model.
