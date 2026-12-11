@@ -5,15 +5,15 @@ sidebar:
   order: 4
 ---
 
-A decision agent asks a Decisions model to pick one of your labels for a text, then runs the handler you attached to that label. It runs on Haystack's `OpenAIDecisionsTextRouter` and works with any OpenAI-compatible Decisions API, such as Nebul.
+A decision agent asks an OpenAI Decisions model to pick one of your labels for a text, then runs the handler you attached to that label. It runs on Haystack's `OpenAIDecisionsTextRouter` and works with the OpenAI Decisions API or any compatible endpoint.
 
 ## Settings
 
 | Setting | Default | Used for |
 | --- | --- | --- |
 | `DECISIONS_API_KEY` | `OPENAI_API_KEY` | API key |
-| `DECISIONS_API_URL` | `OPENAI_API_URL` | Base URL, e.g. `https://api.inference.nebul.io/v1` |
-| `DECISIONS_MODEL` | Haystack's default | Decisions model, e.g. `Qwen/Qwen3-0.6B` |
+| `DECISIONS_API_URL` | `OPENAI_API_URL` | Base URL of the Decisions API |
+| `DECISIONS_MODEL` | Haystack's default | Decisions model |
 
 ## Write a decision agent
 
@@ -100,7 +100,7 @@ from django_ai_sdk.decisions import Decision, DecisionAgent
 
 agent = DecisionAgent(
     [Decision("spam", "Unwanted advertising"), Decision("ham", "A real message")],
-    model="Qwen/Qwen3-0.6B",
+    model="gpt-6-luna",
 )
 agent.run("Win a free cruise!").decision  # "spam"
 ```

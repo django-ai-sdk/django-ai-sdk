@@ -91,10 +91,10 @@ class TestDecisionAgent:
     def test_sends_labels_descriptions_and_instructions(self, decide):
         client = mock_client(decision_response("bug"))
         decide.return_value = client
-        TicketTriage(model="Qwen/Qwen3-0.6B").run("It crashes.")
+        TicketTriage(model="gpt-6-luna").run("It crashes.")
         call = client.decisions.create.call_args.kwargs
         question = call["questions"][0]
-        assert call["model"] == "Qwen/Qwen3-0.6B"
+        assert call["model"] == "gpt-6-luna"
         assert question["instructions"] == "Which team should handle this ticket?"
         assert question["choices"][0] == {"value": "refund", "description": "Wants money back"}
         assert question["choices"][2] == {
@@ -138,15 +138,15 @@ class TestDecisionAgent:
 
 class TestOpenAIDecisionsRouter:
     @override_settings(
-        DECISIONS_API_KEY="nebul-key",
-        DECISIONS_API_URL="https://api.inference.nebul.io/v1",
-        DECISIONS_MODEL="Qwen/Qwen3-0.6B",
+        DECISIONS_API_KEY="decisions-key",
+        DECISIONS_API_URL="https://decisions.example.com/v1",
+        DECISIONS_MODEL="gpt-6-luna",
     )
     def test_reads_decisions_settings(self):
         router = openai_decisions_router(["a", "b"])
-        assert router.api_key.resolve_value() == "nebul-key"
-        assert router.api_base_url == "https://api.inference.nebul.io/v1"
-        assert router.model == "Qwen/Qwen3-0.6B"
+        assert router.api_key.resolve_value() == "decisions-key"
+        assert router.api_base_url == "https://decisions.example.com/v1"
+        assert router.model == "gpt-6-luna"
 
     @override_settings(OPENAI_API_KEY="sk-test", OPENAI_API_URL="https://example.test/v1")
     def test_falls_back_to_openai_settings(self):

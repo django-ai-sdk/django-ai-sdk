@@ -11,7 +11,6 @@ from django_ai_sdk.utils import resolve_setting
 def openai_decisions_router(
     labels: list[str] | dict[str, str | None], **kwargs: Any
 ) -> OpenAIDecisionsTextRouter:
-    """An OpenAIDecisionsTextRouter keyed from DECISIONS_API_KEY/URL, else OPENAI_API_KEY/URL."""
     return OpenAIDecisionsTextRouter(
         labels,
         **build_kwargs(

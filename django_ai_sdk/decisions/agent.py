@@ -19,11 +19,6 @@ REFUSED = "refused"
 
 @dataclass(frozen=True)
 class Decision:
-    """One label the model can pick, and the component or pipeline that handles it.
-
-    `handler` is a component, a Pipeline, or a callable that builds one (a class or a partial).
-    """
-
     label: str
     description: str = ""
     handler: Any = None
@@ -32,8 +27,6 @@ class Decision:
 
 @dataclass(frozen=True)
 class DecisionResult:
-    """The picked label (or low_confidence/refused) and what its handler returned."""
-
     decision: str
     text: str
     outputs: dict[str, Any] = field(default_factory=dict)
@@ -45,17 +38,12 @@ def build_handler(handler: Any) -> Any:
     return SuperComponent(handler) if isinstance(handler, Pipeline) else handler
 
 
-def read_result(text: str, result: dict[str, Any]) -> DecisionResult:
+def build_result(text: str, result: dict[str, Any]) -> DecisionResult:
     decision = next(iter(result[ROUTER]))
     return DecisionResult(decision=decision, text=text, outputs=result.get(decision, {}))
 
 
 class DecisionAgent:
-    """Routes a text to one of `decisions` and runs that decision's handler in one Pipeline.
-
-    Declare the attributes on a subclass, or pass them to the constructor.
-    """
-
     decisions: tuple[Decision, ...] = ()
     instructions: str = "Which category does this text belong to?"
     model: str | None = None
@@ -79,14 +67,15 @@ class DecisionAgent:
         self.instructions = instructions or self.instructions
         self.model = model or self.model
         self.min_confidence = min_confidence if min_confidence is not None else self.min_confidence
-        self.low_confidence = low_confidence or type(self).low_confidence
-        self.refused = refused or type(self).refused
+        self.low_confidence = (
+            low_confidence if low_confidence is not None else type(self).low_confidence
+        )
+        self.refused = refused if refused is not None else type(self).refused
         self.router_kwargs = {**self.router_kwargs, **router_kwargs}
         if self.low_confidence is not None and self.min_confidence is None:
             raise ValueError("A low_confidence handler needs min_confidence.")
 
     def get_routes(self) -> list[Decision]:
-        """The decisions plus the low_confidence and refused fallbacks that have a handler."""
         fallbacks = [
             Decision(LOW_CONFIDENCE, handler=self.low_confidence),
             Decision(REFUSED, handler=self.refused),
@@ -117,10 +106,10 @@ class DecisionAgent:
 
     def run(self, text: str) -> DecisionResult:
         result = self.pipeline.run({ROUTER: {"text": text}}, include_outputs_from={ROUTER})
-        return read_result(text, result)
+        return build_result(text, result)
 
     async def run_async(self, text: str) -> DecisionResult:
         result = await self.pipeline.run_async(
             {ROUTER: {"text": text}}, include_outputs_from={ROUTER}
         )
-        return read_result(text, result)
+        return build_result(text, result)
