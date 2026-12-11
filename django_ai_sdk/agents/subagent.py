@@ -19,7 +19,10 @@ from haystack.dataclasses import (
 )
 from haystack.tracing import tracer as haystack_tracer
 
+from django_ai_sdk.agents.registry import registered_agent_classes, registry
+from django_ai_sdk.agents.services import AgentService
 from django_ai_sdk.common import prompt
+from django_ai_sdk.errors import NotFound
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
@@ -62,6 +65,29 @@ def subagent_key(agent: type[Agent] | Agent) -> str:
     if isinstance(agent, type):
         return f"{agent.__module__}.{agent.__qualname__}"
     return agent.agent_id
+
+
+def find_registered_agent(name_or_id: str) -> type[Agent] | None:
+    """A registered agent class by its registry id, or else by its `name`."""
+    if (registered := registry.get(name_or_id)) is not None:
+        return type(registered)
+    return next((cls for cls in registered_agent_classes() if cls.name == name_or_id), None)
+
+
+async def resolve_subagent(agent: str | type[Agent] | Agent) -> type[Agent] | Agent | None:
+    """A string names a registered agent (id or name) or an active runtime agent (id).
+
+    None, with a warning, when nothing matches.
+    """
+    if not isinstance(agent, str):
+        return agent
+    if (registered := find_registered_agent(agent)) is not None:
+        return registered
+    try:
+        return await AgentService.get(agent)
+    except NotFound:
+        logger.warning(f"Skipping subagent {agent!r}: no agent has this id or name")
+        return None
 
 
 def subagent_tool_name(agent: type[Agent] | Agent) -> str:
@@ -390,10 +416,12 @@ async def build_subagent(
     entry: type[Agent] | Agent,
     thread_id: str = "",
     user: AbstractBaseUser | AnonymousUser | None = None,
+    *,
+    max_tool_calls: int | None = None,
 ) -> tuple[HaystackAgent, Agent] | None:
     """Build a bare Haystack Agent from an SDK Agent class or instance, and return both.
 
-    None for a cyclic graph.
+    `max_tool_calls` replaces the subagent's own cap when set. None for a cyclic graph.
     """
     path = subagent_key(entry)
     chain = _build_chain.get()
@@ -422,7 +450,7 @@ async def build_subagent(
             """),
             required_variables=["task"],
             max_agent_steps=subagent.max_agent_steps,
-            hooks=_with_final_response(default_hooks(subagent), llm),
+            hooks=_with_final_response(default_hooks(subagent, max_tool_calls=max_tool_calls), llm),
             stream_subagent_tools=True,
         )
         return agent, subagent

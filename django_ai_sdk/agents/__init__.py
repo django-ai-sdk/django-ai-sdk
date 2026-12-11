@@ -13,6 +13,7 @@ from .subagent import (
     subagent_response,
     subagent_tool_name,
 )
+from .subagent_spec import SubAgent, SubAgentConfig
 from .tool_agent import (
     LogToolCallsHook,
     ToolAgent,
@@ -27,6 +28,8 @@ __all__ = [
     "AgentRegistrationError",
     "AgentRegistry",
     "LogToolCallsHook",
+    "SubAgent",
+    "SubAgentConfig",
     "ToolAgent",
     "ToolAgentConfig",
     "ToolCallBudgetHook",
