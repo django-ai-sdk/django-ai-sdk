@@ -11,7 +11,7 @@ An integration runs with credentials. This page shows where those credentials li
 | --- | --- | --- |
 | [One shared key](#one-shared-key-in-settings) | `AI_SDK_INTEGRATIONS` | Every allowed user |
 | [A second shared account](#a-second-account-stored-as-a-row) | An `IntegrationAccount` row | Every allowed user |
-| [An account owned by one user](#an-account-owned-by-one-user) | An `IntegrationAccount` row with `owner` | Listed for its owner |
+| [An account owned by one user](#an-account-owned-by-one-user) | An `IntegrationAccount` row with `owner` | Its owner |
 | [An MCP server with a shared token](#an-mcp-server-with-a-shared-token) | An `MCPServerConfig` row | Every allowed user |
 | [An MCP server each user connects](#an-mcp-server-each-user-connects) | One `MCPOAuthToken` per user | Each user, with their own token |
 | [A chat bot per user](#a-chat-bot-per-user) | An `IntegrationAccount` row with `owner` | Senders the bot admits |
@@ -120,13 +120,15 @@ account.full_clean()
 await account.asave()
 ```
 
-The integrations list (`GET /integrations/`) shows a row with an `owner` only to that owner and to superusers. A row without an `owner` shows for everyone allowed to use it.
+A row with an `owner` is usable only by that owner and superusers. For anyone else:
 
-:::note
-`owner` filters the integrations list only. An agent that lists the row's name gets its tools for every user allowed to use the integration. Give the name only to agents that run for its owner.
-:::
+- The integrations list (`GET /integrations/`) leaves it out.
+- An agent that lists its name gets no tools from it.
+- Connect, reconnect and disconnect are refused.
 
-Deleting the owner keeps the row and clears `owner`, so it then shows for everyone. Delete the user's rows with the user when that is not what you want:
+A row without an `owner` is usable by everyone allowed to use the integration.
+
+Deleting the owner keeps the row and clears `owner`, so everyone can then use it. Delete the user's rows with the user when that is not what you want:
 
 ```python
 await IntegrationAccount.objects.filter(owner=user).adelete()

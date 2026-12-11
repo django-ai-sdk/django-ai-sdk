@@ -9,7 +9,7 @@ from cashews import Cache, CircuitBreakerOpen
 
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.permissions import Operation, PermissionDomain
+from django_ai_sdk.permissions import Operation, PermissionDenied, PermissionDomain
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -141,6 +141,10 @@ class Integration(ABC):
         from django_ai_sdk.permissions import get_integration_permissions
         from django_ai_sdk.permissions import has_perms as has_user_perms
 
+        if self.account is not None and not self.account.is_usable_by(user):
+            if raise_on_deny:
+                raise PermissionDenied(f"{self.name!r} belongs to another user")
+            return False
         return await has_user_perms(
             user,
             operation,

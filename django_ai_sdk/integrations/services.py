@@ -35,15 +35,6 @@ async def _safe_status_and_tools(
     return status, tool_names
 
 
-def is_listed_for(integration: Integration, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-    account = integration.account
-    if account is None or account.owner_id is None:
-        return True
-    if user is None or not user.is_authenticated:
-        return False
-    return bool(getattr(user, "is_superuser", False)) or account.owner_id == user.pk
-
-
 class IntegrationService:
     @classmethod
     async def get(cls, name: str) -> Integration | None:
@@ -58,8 +49,6 @@ class IntegrationService:
         integrations = await get_all_integrations()
 
         async def _row(name: str, integration: Integration) -> IntegrationOut | None:
-            if not is_listed_for(integration, user):
-                return None
             if not await integration.has_perms(user, Operation.USE_INTEGRATION):
                 return None
             status, _tool_names = await _safe_status_and_tools(name, integration, user)
