@@ -10,6 +10,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = {
+    "django_ai_sdk.decisions": ["agents/decisions.md"],
     "django_ai_sdk.oversight": ["oversight/oversight.md", "manual/oversight.md"],
     "django_ai_sdk.workflows": [
         "workflows/workflow-steps.md",
