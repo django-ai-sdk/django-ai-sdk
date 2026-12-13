@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Required, TypedDict
+from typing import TYPE_CHECKING, Any, Required, TypedDict
 
 from asgiref.sync import async_to_sync
 from django.core.exceptions import ValidationError
+from pydantic import ValidationError as PydanticValidationError
 
 from django_ai_sdk.agents.registry import registry
+from django_ai_sdk.agents.schemas import SubAgent, dump_subagents
 from django_ai_sdk.errors import Blocked, NotFound, UserError
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
@@ -23,7 +25,6 @@ _logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from typing import Any
 
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.agents.mixins import AgentInfo
@@ -60,6 +61,7 @@ class AgentCreateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
+    subagents: list[SubAgent | dict[str, Any] | str]
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -76,6 +78,7 @@ class AgentUpdateData(TypedDict, total=False):
     file_upload: bool
     vision: bool
     required_tools: list[str]
+    subagents: list[SubAgent | dict[str, Any] | str]
     active: bool
 
 
@@ -516,6 +519,7 @@ class AgentService(PermissionsMixin):
             file_upload=data.get("file_upload", False),
             vision=data.get("vision", False),
             required_tools=data.get("required_tools", []),
+            subagents=clean_subagents(data.get("subagents")),
         )
         await config.asave()
         if user is not None and bool(user.is_authenticated):
@@ -553,6 +557,8 @@ class AgentService(PermissionsMixin):
         for field, value in data.items():
             if value is None and not AgentSettings._meta.get_field(field).null:
                 raise UserError(f"{field} cannot be empty")
+            if field == "subagents":
+                value = clean_subagents(value)
             setattr(config, field, value)
             update_fields.append(field)
 
@@ -576,6 +582,13 @@ class AgentService(PermissionsMixin):
 
         await config.adelete()
         return config
+
+
+def clean_subagents(entries: Any) -> list[dict[str, Any]]:
+    try:
+        return dump_subagents(entries)
+    except PydanticValidationError as exc:
+        raise UserError(f"Invalid subagents: {exc.errors(include_url=False)}") from None
 
 
 def _check_model_allowed(model: str) -> None:

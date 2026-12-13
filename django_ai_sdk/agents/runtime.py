@@ -6,6 +6,7 @@ from django.utils.module_loading import import_string
 
 from django_ai_sdk.adapters.suggestions import DefaultSuggestionGenerator
 from django_ai_sdk.agents.base import Agent
+from django_ai_sdk.agents.schemas import SUBAGENTS, SubAgent
 from django_ai_sdk.common import prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.storage.db import DbStorageAdapter
@@ -57,6 +58,14 @@ class RuntimeAgent(Agent):
     @property
     def agent_id(self) -> str:
         return str(self._config.id)
+
+    def get_configured_subagents(self) -> list[SubAgent]:
+        return SUBAGENTS.validate_python(self._config.subagents or [])
+
+    async def get_agents(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> list[SubAgent | str | type[Agent] | Agent]:
+        return [*await super().get_agents(user), *self.get_configured_subagents()]
 
     async def get_tools(
         self,

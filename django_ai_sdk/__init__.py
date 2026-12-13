@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django_ai_sdk.agents.base import Agent
+from django_ai_sdk.agents.schemas import SubAgent
 from django_ai_sdk.artifacts import ArtifactSchema, ArtifactType
 from django_ai_sdk.artifacts.schemas import (
     ApprovalCardArtifact,
@@ -73,6 +74,7 @@ __all__ = [
     "SnippetArtifact",
     "StackTraceArtifact",
     "StreamChunk",
+    "SubAgent",
     "TaskArtifact",
     "TerminalArtifact",
     "TestResultsArtifact",

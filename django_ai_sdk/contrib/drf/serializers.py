@@ -7,6 +7,7 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
+from django_ai_sdk.agents.schemas import dump_subagents
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
@@ -107,6 +108,22 @@ class AddGroupSerializer(serializers.Serializer):
     can_manage = serializers.BooleanField(required=False, default=False)
 
 
+class SubAgentsField(serializers.JSONField):
+    def to_internal_value(self, data: Any) -> list[dict[str, Any]]:
+        value = super().to_internal_value(data)
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Expected a list of subagents.")
+        try:
+            return dump_subagents(value)
+        except PydanticValidationError as exc:
+            raise serializers.ValidationError(
+                [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+            ) from None
+
+    def to_representation(self, value: Any) -> list[dict[str, Any]]:
+        return dump_subagents(value)
+
+
 class RuntimeAgentCreateSerializer(serializers.Serializer):
     name = serializers.CharField()
     slug = serializers.CharField(required=False, allow_blank=True, default="")
@@ -128,6 +145,7 @@ class RuntimeAgentCreateSerializer(serializers.Serializer):
     required_tools = serializers.ListField(
         child=serializers.CharField(), required=False, default=list
     )
+    subagents = SubAgentsField(required=False, default=list)
 
 
 class RuntimeAgentUpdateSerializer(serializers.Serializer):
@@ -144,6 +162,7 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     file_upload = serializers.BooleanField(required=False)
     vision = serializers.BooleanField(required=False)
     required_tools = serializers.ListField(child=serializers.CharField(), required=False)
+    subagents = SubAgentsField(required=False)
     active = serializers.BooleanField(required=False)
 
 
@@ -298,6 +317,8 @@ class AgentToolsSerializer(serializers.Serializer):
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
+    subagents = SubAgentsField(read_only=True)
+
     class Meta:
         model = AgentSettings
         fields = [
@@ -316,6 +337,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "file_upload",
             "vision",
             "required_tools",
+            "subagents",
             "active",
             "created_at",
             "updated_at",

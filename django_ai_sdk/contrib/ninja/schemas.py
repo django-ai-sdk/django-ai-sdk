@@ -6,6 +6,7 @@ from uuid import UUID
 
 from ninja import Schema
 
+from django_ai_sdk.agents.schemas import SubAgent
 from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.memories.schemas import MemoryOut
 from django_ai_sdk.permissions import ObjectPermissions
@@ -154,6 +155,7 @@ class AgentSettingsOut(Schema):
     file_upload: bool
     vision: bool
     required_tools: list[str]
+    subagents: list[SubAgent] = []
     active: bool
     created_at: datetime
     updated_at: datetime
