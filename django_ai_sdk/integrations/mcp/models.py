@@ -1,44 +1,17 @@
 from __future__ import annotations
 
-import ipaddress
-import socket
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlparse
 
 from django.conf import settings
 from django.db import models
 from django.utils import timezone as tz
 
-from django_ai_sdk.errors import UserError
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
+from django_ai_sdk.integrations.security import validate_public_url
 from django_ai_sdk.logger import get_logger
 
 logger = get_logger(__name__)
-
-_BLOCKED_HOSTNAMES = {"localhost", "metadata.google.internal"}
-_BLOCKED_HOSTNAME_SUFFIXES = (".local", ".internal", ".localhost")
-
-
-def _validate_public_url(url: str) -> None:
-    host = (urlparse(url).hostname or "").lower()
-    if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_HOSTNAME_SUFFIXES):
-        raise UserError(f"{url!r} points at a local/internal hostname ({host!r})")
-    for ip in _resolve(host):
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
-            raise UserError(f"{url!r} resolves to a non-public address ({ip})")
-
-
-def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
-    try:
-        return [ipaddress.ip_address(host)]
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except (socket.gaierror, UnicodeError):
-        return []
-    return [ipaddress.ip_address(str(info[4][0]).split("%")[0]) for info in infos]
 
 
 class MCPOAuthToken(models.Model):
@@ -165,7 +138,7 @@ class MCPServerConfig(models.Model):
         return self.name
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        _validate_public_url(self.url)
+        validate_public_url(self.url)
         super().save(*args, **kwargs)
 
     def set_token(self, token: str) -> None:
