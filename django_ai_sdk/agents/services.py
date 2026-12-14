@@ -62,6 +62,7 @@ class AgentCreateData(TypedDict, total=False):
     vision: bool
     required_tools: list[str]
     subagents: list[SubAgent | dict[str, Any] | str]
+    hidden: bool
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -79,6 +80,7 @@ class AgentUpdateData(TypedDict, total=False):
     vision: bool
     required_tools: list[str]
     subagents: list[SubAgent | dict[str, Any] | str]
+    hidden: bool
     active: bool
 
 
@@ -217,7 +219,7 @@ class AgentService(PermissionsMixin):
         from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.models import AgentSettings
 
-        async for config in AgentSettings.objects.filter(active=True):
+        async for config in AgentSettings.objects.filter(active=True, hidden=False):
             try:
                 agent = get_runtime_agent_class(config.agent)(config)
             except Exception:
@@ -520,6 +522,7 @@ class AgentService(PermissionsMixin):
             vision=data.get("vision", False),
             required_tools=data.get("required_tools", []),
             subagents=clean_subagents(data.get("subagents")),
+            hidden=data.get("hidden", False),
         )
         await config.asave()
         if user is not None and bool(user.is_authenticated):

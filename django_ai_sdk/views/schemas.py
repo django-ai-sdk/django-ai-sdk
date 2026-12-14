@@ -126,6 +126,7 @@ class AgentSettingsCreateIn(BaseModel):
     vision: bool = False
     required_tools: list[str] = []
     subagents: list[SubAgent] = []
+    hidden: bool = False
 
 
 class AgentSettingsUpdateIn(BaseModel):
@@ -143,6 +144,7 @@ class AgentSettingsUpdateIn(BaseModel):
     vision: bool | None = None
     required_tools: list[str] | None = None
     subagents: list[SubAgent] | None = None
+    hidden: bool | None = None
     active: bool | None = None
 
 
