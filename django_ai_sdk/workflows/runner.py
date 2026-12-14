@@ -253,4 +253,37 @@ async def run_steps(
     ).run()
 
 
-__all__ = ["Perform", "Wait", "perform_now", "run_steps", "validate_steps"]
+async def run_one_step(
+    steps: Sequence[Step],
+    name: str,
+    *,
+    earlier: Mapping[str, Any] | None = None,
+    inputs: Mapping[str, Any] | None = None,
+    user: AbstractBaseUser | AnonymousUser | None = None,
+    workflow: str = "",
+) -> StepOutcome:
+    """Run step `name` alone, as a run would, with `earlier` as the completed steps' outputs.
+
+    No listener hears it and nothing is recorded.
+    """
+    validate_steps(steps)
+    position = next(index for index, step in enumerate(steps) if step.name == name)
+    target = steps[position]
+    target.listeners = ()
+    runner = _StepRunner(
+        steps,
+        listeners=(),
+        recorder=None,
+        completed={},
+        inputs=dict(inputs or {}),
+        user=user,
+        workflow=workflow,
+    )
+    supplied = dict(earlier or {})
+    for step in steps[:position]:
+        if step.name in supplied:
+            runner.outcomes[step.name] = StepOutcome(output=supplied[step.name])
+    return await runner._attempt(target)
+
+
+__all__ = ["Perform", "Wait", "perform_now", "run_one_step", "run_steps", "validate_steps"]

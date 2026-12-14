@@ -195,6 +195,12 @@ class WorkflowStartSerializer(serializers.Serializer):
     inputs = serializers.DictField(required=False, default=dict)
 
 
+class WorkflowStepTestSerializer(serializers.Serializer):
+    definition = WorkflowDefinitionField(required=False, allow_null=True, default=None)
+    inputs = serializers.DictField(required=False, default=dict)
+    earlier = serializers.DictField(required=False, default=dict)
+
+
 class WorkflowDecisionSerializer(serializers.Serializer):
     approved = serializers.BooleanField()
     note = serializers.CharField(required=False, default="", allow_blank=True, max_length=1000)

@@ -732,6 +732,7 @@ class WorkflowViewSet(ApiViewSet):
         "partial_update": s.WorkflowUpdateSerializer,
         "start": s.WorkflowStartSerializer,
         "decide": s.WorkflowDecisionSerializer,
+        "test_step": s.WorkflowStepTestSerializer,
         "pause_trigger": s.WorkflowTriggerPauseSerializer,
     }
 
@@ -777,6 +778,26 @@ class WorkflowViewSet(ApiViewSet):
     def destroy(self, request: Request, workflow_id: str) -> Response:
         workflow_services.delete_workflow(workflow_id, user=request.user)
         return Response(status=NO_CONTENT)
+
+    @action(detail=True, methods=["post"], url_path=rf"steps/(?P<step>{ID})/test")
+    def test_step(self, request: Request, workflow_id: str, step: str) -> Response:
+        """Run one step on sample data, of the stored definition or the unsaved one sent.
+
+        Nothing is recorded and no listener or trigger fires. Approval steps cannot be tested.
+        """
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(
+            workflow_services.test_workflow_step(
+                workflow_id,
+                step,
+                user=request.user,
+                workflow=data["definition"],
+                inputs=data["inputs"],
+                earlier=data["earlier"],
+            )
+        )
 
     @action(detail=False, methods=["get"], url_path="listeners")
     def list_listeners(self, request: Request) -> Response:

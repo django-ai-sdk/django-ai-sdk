@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
@@ -12,7 +13,7 @@ from django.utils import timezone
 from pydantic import ValidationError
 
 from django_ai_sdk.durable import runtime
-from django_ai_sdk.errors import ErrorCode, UserError
+from django_ai_sdk.errors import ErrorCode, NotFound, UserError
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
     Operation,
@@ -21,8 +22,9 @@ from django_ai_sdk.permissions import (
     PermissionsMixin,
     user_pk,
 )
+from django_ai_sdk.utils import serialize
 from django_ai_sdk.workflows.conf import setting
-from django_ai_sdk.workflows.definitions import inputs_json_schema
+from django_ai_sdk.workflows.definitions import compile_steps, inputs_json_schema
 from django_ai_sdk.workflows.listeners import get_listener_registry
 from django_ai_sdk.workflows.registry import (
     ADHOC,
@@ -35,8 +37,9 @@ from django_ai_sdk.workflows.registry import (
     stored_setup_issues,
     validate_definition,
 )
-from django_ai_sdk.workflows.runs import aenqueue_run, queue_run
-from django_ai_sdk.workflows.schemas import CronTrigger, WorkflowDefinition
+from django_ai_sdk.workflows.runner import run_one_step
+from django_ai_sdk.workflows.runs import aenqueue_run, queue_run, validate_inputs
+from django_ai_sdk.workflows.schemas import APPROVAL_STEP, CronTrigger, WorkflowDefinition
 from django_ai_sdk.workflows.steps import ApprovalConfig
 from django_ai_sdk.workflows.triggers import (
     FIRE_CRON,
@@ -572,6 +575,55 @@ class WorkflowService(PermissionsMixin):
         return record
 
     @classmethod
+    async def test_step(
+        cls,
+        workflow_id: str,
+        step: str,
+        *,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+        workflow: WorkflowDefinition | None = None,
+        inputs: dict[str, Any] | None = None,
+        earlier: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Run one step of a stored workflow (or of `workflow`, its unsaved edit) on sample
+        data. No run is recorded and no listener or trigger fires; the step acts as `user`.
+        """
+        record = await cls.get(workflow_id, user=user)
+        if workflow is None:
+            try:
+                workflow = WorkflowDefinition.model_validate(record.definition)
+            except ValidationError as exc:
+                raise UserError("This workflow no longer loads; save it again to fix it.") from exc
+        workflow = workflow.model_copy(update={"name": record.slug})
+        _validate_submitted(workflow, draft=True)
+        declared = next((s for s in workflow.steps if s.name == step), None)
+        if declared is None:
+            raise NotFound(f"Workflow {record.slug!r} has no step {step!r}.")
+        if declared.type == APPROVAL_STEP:
+            raise UserError("Approval steps can't be tested on their own.")
+        if issues := [issue for issue in setup_issues(workflow) if issue.step == step]:
+            raise UserError(describe_issues(issues))
+        try:
+            steps = compile_steps(workflow)
+        except ImproperlyConfigured as exc:
+            raise UserError(str(exc)) from exc
+        started = time.perf_counter()
+        outcome = await run_one_step(
+            steps,
+            step,
+            earlier=earlier,
+            inputs=validate_inputs(workflow, dict(inputs or {})),
+            user=user,
+            workflow=record.slug,
+        )
+        return {
+            "status": outcome.status,
+            "output": serialize(outcome.output),
+            "detail": outcome.detail,
+            "duration_ms": round((time.perf_counter() - started) * 1000),
+        }
+
+    @classmethod
     async def delete(
         cls,
         workflow_id: str,
@@ -754,6 +806,7 @@ list_workflow_listeners = async_to_sync(WorkflowService.list_listeners)
 create_workflow = async_to_sync(WorkflowService.create)
 update_workflow = async_to_sync(WorkflowService.update)
 delete_workflow = async_to_sync(WorkflowService.delete)
+test_workflow_step = async_to_sync(WorkflowService.test_step)
 get_workflow = async_to_sync(WorkflowService.get)
 list_workflows = async_to_sync(WorkflowService.list_workflows)
 list_runnable_workflows = async_to_sync(WorkflowService.list_runnable)

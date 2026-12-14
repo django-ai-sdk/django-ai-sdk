@@ -351,6 +351,12 @@ class WorkflowStartRequest(BaseModel):
     inputs: dict[str, Any] = {}
 
 
+class WorkflowStepTestRequest(BaseModel):
+    definition: WorkflowDefinition | None = None
+    inputs: dict[str, Any] = {}
+    earlier: dict[str, Any] = {}
+
+
 __all__ = [
     "MAX_STEPS",
     "FieldDefinition",
@@ -361,5 +367,6 @@ __all__ = [
     "WorkflowCreateRequest",
     "WorkflowDefinition",
     "WorkflowStartRequest",
+    "WorkflowStepTestRequest",
     "WorkflowUpdateRequest",
 ]

@@ -16,6 +16,7 @@ from django_ai_sdk.contrib.ninja.schemas import (
     WorkflowRunDetailOut,
     WorkflowRunOut,
     WorkflowRunResponse,
+    WorkflowStepTestOut,
     WorkflowTriggerItem,
     WorkflowTriggerPauseIn,
 )
@@ -25,6 +26,7 @@ from django_ai_sdk.workflows.registry import stored_setup_issues
 from django_ai_sdk.workflows.schemas import (
     WorkflowCreateRequest,
     WorkflowStartRequest,
+    WorkflowStepTestRequest,
     WorkflowUpdateRequest,
 )
 from django_ai_sdk.workflows.services import WorkflowService
@@ -186,6 +188,24 @@ async def update_workflow(
     return _item(record)
 
 
+@routes.post("/workflows/{workflow_id}/steps/{step}/test/", response=WorkflowStepTestOut)
+async def test_workflow_step(
+    request: HttpRequest, workflow_id: str, step: str, payload: WorkflowStepTestRequest
+) -> Any:
+    """Run one step on sample data, of the stored definition or the unsaved one sent.
+
+    Nothing is recorded and no listener or trigger fires. Approval steps cannot be tested.
+    """
+    return await WorkflowService.test_step(
+        workflow_id,
+        step,
+        user=request.user,
+        workflow=payload.definition,
+        inputs=payload.inputs,
+        earlier=payload.earlier,
+    )
+
+
 @routes.delete("/workflows/{workflow_id}/", response={204: None})
 async def delete_workflow(request: HttpRequest, workflow_id: str) -> Any:
     await WorkflowService.delete(workflow_id, user=request.user)
@@ -224,6 +244,7 @@ async def decide_workflow_step(
 def get_workflows_router(*, exclude: Collection[str] = (), **router_kwargs: Any) -> Router:
     """A new Router with the workflow endpoints; mount with ``api.add_router("/", ...)``.
 
-    Only registered or stored workflows run, by key; a definition sent in a request never runs.
+    Only registered or stored workflows run, by key; a definition sent in a request never runs,
+    though one step of it may be tested.
     """
     return routes.build(exclude=exclude, **router_kwargs)

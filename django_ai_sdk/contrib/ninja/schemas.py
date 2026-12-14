@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ninja import Schema
@@ -218,6 +218,13 @@ class UploadSettingsOut(Schema):
 class WorkflowRunResponse(Schema):
     run_id: str
     status: str
+
+
+class WorkflowStepTestOut(Schema):
+    status: Literal["completed", "failed", "skipped"]
+    output: Any = None
+    detail: str = ""
+    duration_ms: int
 
 
 class WorkflowListenerItem(Schema):
