@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.types import UserType
 
 
-def _one_line(agent: Any) -> str:
+def get_excerpt(agent: Any) -> str:
     lines = (getattr(agent, "description", None) or "").strip().splitlines()
     return lines[0].strip() if lines else ""
 
@@ -213,7 +213,7 @@ class AgentService(PermissionsMixin):
                     AgentSummary(
                         id=aid,
                         name=agent.name,
-                        description=_one_line(agent),
+                        description=get_excerpt(agent),
                         model=agent.model,
                         file_upload=getattr(agent, "file_upload", False),
                         vision=getattr(agent, "vision", False),
@@ -244,7 +244,7 @@ class AgentService(PermissionsMixin):
                 AgentSummary(
                     id=str(config.id),
                     name=config.name,
-                    description=_one_line(agent),
+                    description=get_excerpt(agent),
                     model=config.model,
                     file_upload=getattr(agent, "file_upload", False),
                     vision=getattr(agent, "vision", False),

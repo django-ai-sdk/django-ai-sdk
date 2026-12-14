@@ -842,7 +842,7 @@ class WorkflowViewSet(ApiViewSet):
         return Response({"run_id": str(run.id), "status": run.status})
 
     @action(detail=False, methods=["get"], url_path="approvals")
-    def approvals(self, request: Request) -> Response:
+    def list_approvals(self, request: Request) -> Response:
         """The approval steps waiting for a decision the current user may make, oldest first."""
         return Response(workflow_services.list_workflow_approvals(user=request.user))
 

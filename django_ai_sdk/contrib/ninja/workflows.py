@@ -22,7 +22,7 @@ from django_ai_sdk.contrib.ninja.schemas import (
 )
 from django_ai_sdk.errors import NotFound
 from django_ai_sdk.utils import isoformat_or_none
-from django_ai_sdk.workflows.registry import stored_setup_issues
+from django_ai_sdk.workflows.registry import get_stored_workflow_issues
 from django_ai_sdk.workflows.schemas import (
     WorkflowCreateRequest,
     WorkflowStartRequest,
@@ -35,7 +35,7 @@ routes = ApiRouter()
 
 
 def _item(record: Any) -> WorkflowItem:
-    issues = [issue.model_dump() for issue in stored_setup_issues(record)]
+    issues = [issue.model_dump() for issue in get_stored_workflow_issues(record)]
     return WorkflowItem(
         id=str(record.id),
         name=record.name,

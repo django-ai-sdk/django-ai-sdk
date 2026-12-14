@@ -253,7 +253,7 @@ async def run_steps(
     ).run()
 
 
-async def run_one_step(
+async def run_single_step(
     steps: Sequence[Step],
     name: str,
     *,
@@ -286,4 +286,4 @@ async def run_one_step(
     return await runner._attempt(target)
 
 
-__all__ = ["Perform", "Wait", "perform_now", "run_one_step", "run_steps", "validate_steps"]
+__all__ = ["Perform", "Wait", "perform_now", "run_single_step", "run_steps", "validate_steps"]

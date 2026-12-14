@@ -474,12 +474,12 @@ def finished_definition():
 @pytest.mark.asyncio
 class TestWorkflowServiceDrafts:
     async def test_an_unfinished_workflow_is_saved_switched_off(self, author):
-        from django_ai_sdk.workflows.registry import stored_setup_issues
+        from django_ai_sdk.workflows.registry import get_stored_workflow_issues
 
         record = await WorkflowService.create("Draft", draft_definition(), user=author)
 
         assert record.active is False
-        assert [i.code for i in stored_setup_issues(record)] == ["needs_agent", "needs_question"]
+        assert [i.code for i in get_stored_workflow_issues(record)] == ["needs_agent", "needs_question"]
 
     async def test_an_unfinished_workflow_is_not_created_switched_on(self, author):
         from django_ai_sdk.workflows.models import Workflow

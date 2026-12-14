@@ -30,14 +30,14 @@ from django_ai_sdk.workflows.registry import (
     ADHOC,
     afind,
     definition_of,
-    describe_issues,
+    format_issues,
     get_declared_workflows,
+    get_stored_workflow_issues,
+    get_workflow_issues,
     is_registered,
-    setup_issues,
-    stored_setup_issues,
     validate_definition,
 )
-from django_ai_sdk.workflows.runner import run_one_step
+from django_ai_sdk.workflows.runner import run_single_step
 from django_ai_sdk.workflows.runs import aenqueue_run, queue_run, validate_inputs
 from django_ai_sdk.workflows.schemas import APPROVAL_STEP, CronTrigger, WorkflowDefinition
 from django_ai_sdk.workflows.steps import ApprovalConfig
@@ -62,10 +62,10 @@ if TYPE_CHECKING:
 
 APPROVALS_LIMIT = 200
 
-DISPLAY_ONLY = {"title": True, "steps": {"__all__": {"title"}}}
+DISPLAY_ONLY_FIELDS = {"title": True, "steps": {"__all__": {"title"}}}
 
 
-def _validate_submitted(workflow: WorkflowDefinition, *, draft: bool = False) -> None:
+def validate_submitted_definition(workflow: WorkflowDefinition, *, draft: bool = False) -> None:
     try:
         validate_definition(workflow, draft=draft)
     except ImproperlyConfigured as exc:
@@ -73,12 +73,14 @@ def _validate_submitted(workflow: WorkflowDefinition, *, draft: bool = False) ->
     refuse_run_as(workflow)
 
 
-def _runs_the_same(definition: WorkflowDefinition, recorded: Any) -> bool:
+def is_equivalent_definition(definition: WorkflowDefinition, recorded: Any) -> bool:
     try:
-        then = WorkflowDefinition.model_validate(recorded)
+        recorded_definition = WorkflowDefinition.model_validate(recorded)
     except ValidationError:
         return False
-    return definition.model_dump(exclude=DISPLAY_ONLY) == then.model_dump(exclude=DISPLAY_ONLY)
+    return definition.model_dump(exclude=DISPLAY_ONLY_FIELDS) == recorded_definition.model_dump(
+        exclude=DISPLAY_ONLY_FIELDS
+    )
 
 
 async def _refuse_changed_workflow(run: WorkflowRun) -> None:
@@ -88,7 +90,7 @@ async def _refuse_changed_workflow(run: WorkflowRun) -> None:
             declared = definition_of(record)
     if declared is None:
         raise UserError(f"Workflow {run.workflow_key!r} no longer runs.")
-    if not _runs_the_same(declared, run.workflow_definition):
+    if not is_equivalent_definition(declared, run.workflow_definition):
         raise UserError(
             f"Workflow {run.workflow_key!r} changed since run {run.pk} started; start a new run."
         )
@@ -107,15 +109,15 @@ class WorkflowNotReady(UserError):
     code = ErrorCode.CONFLICT
 
 
-def _issues_of(record: Any) -> list[Any]:
-    return [issue for issue in stored_setup_issues(record) if issue.code != "invalid"]
+def get_record_issues(record: Any) -> list[Any]:
+    return [issue for issue in get_stored_workflow_issues(record) if issue.code != "invalid"]
 
 
-def _refuse_unready(record: Any, issues: list[Any], doing: str) -> None:
+def check_workflow_ready(record: Any, issues: list[Any], refused_action: str) -> None:
     if issues:
         raise WorkflowNotReady(
-            f"Workflow {record.name or record.slug!r} {doing}: it is not ready. "
-            f"{describe_issues(issues)}"
+            f"Workflow {record.name or record.slug!r} {refused_action}: it is not ready. "
+            f"{format_issues(issues)}"
         )
 
 
@@ -143,7 +145,7 @@ class WorkflowService(PermissionsMixin):
         await cls.has_perms(user, Operation.RUN_WORKFLOW, raise_on_deny=True)
         if not is_registered(workflow):
             await cls.has_perms(user, Operation.MANAGE_WORKFLOW, raise_on_deny=True)
-        _validate_submitted(workflow)
+        validate_submitted_definition(workflow)
         return await queue_run(workflow, inputs=inputs, user=user, started_by=user)
 
     @classmethod
@@ -163,11 +165,11 @@ class WorkflowService(PermissionsMixin):
         await cls.has_perms(user, Operation.RUN_WORKFLOW, raise_on_deny=True)
         workflow, record = await afind(key)
         if workflow is None and record is None:
-            await cls._refuse_a_draft(key, user)
+            await cls.check_not_draft(key, user)
         if record is not None and await cls.has_perms(
             user, Operation.RUN_WORKFLOW, obj=record, raise_on_deny=False
         ):
-            _refuse_unready(record, _issues_of(record), "cannot run")
+            check_workflow_ready(record, get_record_issues(record), "cannot run")
             try:
                 workflow = definition_of(record)
             except (ImproperlyConfigured, ValidationError) as exc:
@@ -178,14 +180,14 @@ class WorkflowService(PermissionsMixin):
         return await queue_run(workflow, inputs=inputs, user=user, record=record, started_by=user)
 
     @classmethod
-    async def _refuse_a_draft(cls, key: str, user: AbstractBaseUser | AnonymousUser | None) -> None:
+    async def check_not_draft(cls, key: str, user: AbstractBaseUser | AnonymousUser | None) -> None:
         from django_ai_sdk.workflows.models import Workflow
 
         record = await Workflow.objects.filter(slug=key, active=False).afirst()
         if record is not None and await cls.has_perms(
             user, Operation.RUN_WORKFLOW, obj=record, raise_on_deny=False
         ):
-            _refuse_unready(record, _issues_of(record), "cannot run")
+            check_workflow_ready(record, get_record_issues(record), "cannot run")
 
     @classmethod
     async def resume(
@@ -337,22 +339,22 @@ class WorkflowService(PermissionsMixin):
                 status=WorkflowRun.Status.RUNNING, task_id__isnull=False
             ),
         )
-        waiting = (
+        waiting_steps = (
             StepRun.objects.filter(status=StepRun.Status.WAITING, run__in=runs.values("pk"))
             .select_related("run", "run__workflow", "run__started_by", "run__user")
             .order_by("started_at", "run__created_at")
         )
-        found: list[dict[str, Any]] = []
-        async for step in waiting:
+        approvals: list[dict[str, Any]] = []
+        async for step in waiting_steps:
             run = step.run
             if not await cls.has_perms(user, Operation.VIEW_WORKFLOW, run, raise_on_deny=False):
                 continue
             if not await cls.has_perms(user, Operation.APPROVE_WORKFLOW, run, raise_on_deny=False):
                 continue
-            found.append(await _approval_item(run, step))
-            if len(found) >= limit:
+            approvals.append(await get_approval_item(run, step))
+            if len(approvals) >= limit:
                 break
-        return found
+        return approvals
 
     @classmethod
     async def list_triggers(
@@ -510,8 +512,8 @@ class WorkflowService(PermissionsMixin):
         from django_ai_sdk.workflows.models import Workflow
 
         await cls.has_perms(user, Operation.MANAGE_WORKFLOW, raise_on_deny=True)
-        _validate_submitted(workflow, draft=True)
-        issues = setup_issues(workflow)
+        validate_submitted_definition(workflow, draft=True)
+        issues = get_workflow_issues(workflow)
         record = Workflow(
             name=name,
             definition=workflow.model_dump(),
@@ -519,7 +521,7 @@ class WorkflowService(PermissionsMixin):
             active=not issues if active is None else active,
         )
         if record.active:
-            _refuse_unready(record, issues, "cannot be switched on")
+            check_workflow_ready(record, issues, "cannot be switched on")
         await record.asave()
         await _resync_schedules(record.slug)
         return record
@@ -556,10 +558,12 @@ class WorkflowService(PermissionsMixin):
         """
         record = await cls.get(workflow_id, user=user)
         if workflow is not None:
-            _validate_submitted(workflow, draft=True)
+            validate_submitted_definition(workflow, draft=True)
             if active is not False and (active or record.active):
-                doing = "cannot be switched on" if active else "is on, so it cannot be saved"
-                _refuse_unready(record, setup_issues(workflow), doing)
+                refused_action = (
+                    "cannot be switched on" if active else "is on, so it cannot be saved"
+                )
+                check_workflow_ready(record, get_workflow_issues(workflow), refused_action)
             record.definition = workflow.model_dump()
             record.created_by_id = user_pk(user)
         if name is not None:
@@ -567,7 +571,7 @@ class WorkflowService(PermissionsMixin):
         if active is not None:
             if active and not record.active:
                 if workflow is None:
-                    _refuse_unready(record, _issues_of(record), "cannot be switched on")
+                    check_workflow_ready(record, get_record_issues(record), "cannot be switched on")
                 record.created_by_id = user_pk(user)
             record.active = active
         await record.asave()
@@ -595,20 +599,20 @@ class WorkflowService(PermissionsMixin):
             except ValidationError as exc:
                 raise UserError("This workflow no longer loads; save it again to fix it.") from exc
         workflow = workflow.model_copy(update={"name": record.slug})
-        _validate_submitted(workflow, draft=True)
-        declared = next((s for s in workflow.steps if s.name == step), None)
-        if declared is None:
+        validate_submitted_definition(workflow, draft=True)
+        step_definition = next((s for s in workflow.steps if s.name == step), None)
+        if step_definition is None:
             raise NotFound(f"Workflow {record.slug!r} has no step {step!r}.")
-        if declared.type == APPROVAL_STEP:
+        if step_definition.type == APPROVAL_STEP:
             raise UserError("Approval steps can't be tested on their own.")
-        if issues := [issue for issue in setup_issues(workflow) if issue.step == step]:
-            raise UserError(describe_issues(issues))
+        if issues := [issue for issue in get_workflow_issues(workflow) if issue.step == step]:
+            raise UserError(format_issues(issues))
         try:
             steps = compile_steps(workflow)
         except ImproperlyConfigured as exc:
             raise UserError(str(exc)) from exc
         started = time.perf_counter()
-        outcome = await run_one_step(
+        outcome = await run_single_step(
             steps,
             step,
             earlier=earlier,
@@ -723,49 +727,49 @@ class WorkflowService(PermissionsMixin):
         return run
 
 
-def _display_name(user: Any) -> str:
+def get_user_display_name(user: Any) -> str:
     if user is None:
         return ""
-    full = getattr(user, "get_full_name", lambda: "")()
-    return str(full or user.get_username())
+    full_name = getattr(user, "get_full_name", lambda: "")()
+    return str(full_name or user.get_username())
 
 
-async def _approval_item(run: WorkflowRun, step: StepRun) -> dict[str, Any]:
+async def get_approval_item(run: WorkflowRun, step: StepRun) -> dict[str, Any]:
     from django_ai_sdk.workflows.models import StepRun
 
     definition = run.workflow_definition or {}
-    declared = {s.get("name"): s for s in definition.get("steps", []) if isinstance(s, dict)}
-    spec = declared.get(step.step_name, {})
-    config = spec.get("config") or {}
+    steps_by_name = {s.get("name"): s for s in definition.get("steps", []) if isinstance(s, dict)}
+    step_spec = steps_by_name.get(step.step_name, {})
+    config = step_spec.get("config") or {}
     try:
         timeout = ApprovalConfig.model_validate(config).timeout_seconds
     except ValidationError:
         timeout = ApprovalConfig().timeout_seconds
     deadline = step.started_at + timedelta(seconds=timeout) if step.started_at else None
-    earlier = [
+    earlier_steps = [
         {
-            "step": done.step_name,
-            "title": str(declared.get(done.step_name, {}).get("title") or ""),
-            "output": done.output,
+            "step": completed_step.step_name,
+            "title": str(steps_by_name.get(completed_step.step_name, {}).get("title") or ""),
+            "output": completed_step.output,
         }
-        async for done in StepRun.objects.filter(
+        async for completed_step in StepRun.objects.filter(
             run=run, sequence__lt=step.sequence, status=StepRun.Status.COMPLETED
         ).order_by("sequence")
     ]
-    record = run.workflow
+    workflow = run.workflow
     return {
         "run_id": str(run.pk),
         "workflow_id": str(run.workflow_id) if run.workflow_id else None,
         "workflow_key": run.workflow_key,
-        "workflow_title": str(definition.get("title") or (record.name if record else "")),
+        "workflow_title": str(definition.get("title") or (workflow.name if workflow else "")),
         "step": step.step_name,
-        "step_title": str(spec.get("title") or ""),
+        "step_title": str(step_spec.get("title") or ""),
         "question": str(config.get("prompt") or "") or step.detail,
         "inputs": run.inputs or {},
-        "earlier_steps": earlier,
+        "earlier_steps": earlier_steps,
         "trigger": run.trigger,
-        "started_by": _display_name(run.started_by),
-        "acts_as": _display_name(run.user),
+        "started_by": get_user_display_name(run.started_by),
+        "acts_as": get_user_display_name(run.user),
         "started_at": (run.started_at or run.created_at).isoformat(),
         "waiting_since": step.started_at.isoformat() if step.started_at else None,
         "deadline": deadline.isoformat() if deadline else None,

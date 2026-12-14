@@ -9,7 +9,7 @@ from rest_framework import serializers
 from django_ai_sdk.agents.models import AgentSettings
 from django_ai_sdk.agents.schemas import dump_subagents
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
-from django_ai_sdk.workflows.registry import stored_setup_issues
+from django_ai_sdk.workflows.registry import get_stored_workflow_issues
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
 
@@ -486,10 +486,10 @@ class WorkflowSerializer(serializers.ModelSerializer):
         return str(record.definition.get("title") or "")
 
     def get_issues(self, record: Workflow) -> list[dict[str, str]]:
-        return [issue.model_dump() for issue in stored_setup_issues(record)]
+        return [issue.model_dump() for issue in get_stored_workflow_issues(record)]
 
     def get_ready(self, record: Workflow) -> bool:
-        return not stored_setup_issues(record)
+        return not get_stored_workflow_issues(record)
 
 
 class StepRunSerializer(serializers.ModelSerializer):

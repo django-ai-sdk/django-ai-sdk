@@ -69,18 +69,18 @@ def validate_name(name: str) -> None:
         )
 
 
-def setup_issues(definition: WorkflowDefinition) -> list[SetupIssue]:
+def get_workflow_issues(definition: WorkflowDefinition) -> list[SetupIssue]:
     """What a stored draft still needs before it runs: agents to pick, questions to ask."""
     issues: list[SetupIssue] = []
     for step in definition.steps:
-        label = step.title or step.name
+        step_label = step.title or step.name
         if step.type == AGENT_STEP and not step.agent_id:
             issues.append(
                 SetupIssue(
                     step=step.name,
                     field="agent_id",
                     code="needs_agent",
-                    message=f"Step {label!r} needs an agent.",
+                    message=f"Step {step_label!r} needs an agent.",
                 )
             )
         if step.type == APPROVAL_STEP and not str(step.config.get("prompt") or "").strip():
@@ -89,13 +89,13 @@ def setup_issues(definition: WorkflowDefinition) -> list[SetupIssue]:
                     step=step.name,
                     field="config.prompt",
                     code="needs_question",
-                    message=f"Step {label!r} needs a question for the approver.",
+                    message=f"Step {step_label!r} needs a question for the approver.",
                 )
             )
     return issues
 
 
-def describe_issues(issues: list[SetupIssue]) -> str:
+def format_issues(issues: list[SetupIssue]) -> str:
     return " ".join(issue.message for issue in issues)
 
 
@@ -247,14 +247,14 @@ def definition_of(row: Workflow) -> WorkflowDefinition:
 
     definition = WorkflowDefinition.model_validate({**row.definition, "name": row.slug})
     validate_definition(definition, draft=True)
-    if issues := setup_issues(definition):
+    if issues := get_workflow_issues(definition):
         raise ImproperlyConfigured(
-            f"Workflow {row.slug!r} is not ready to run. {describe_issues(issues)}"
+            f"Workflow {row.slug!r} is not ready to run. {format_issues(issues)}"
         )
     return definition
 
 
-def stored_setup_issues(row: Workflow) -> list[SetupIssue]:
+def get_stored_workflow_issues(row: Workflow) -> list[SetupIssue]:
     """The setup issues of a stored row; one `invalid` issue if it no longer loads."""
     from pydantic import ValidationError
 
@@ -272,7 +272,7 @@ def stored_setup_issues(row: Workflow) -> list[SetupIssue]:
                 message="This workflow no longer loads; save it again to fix it.",
             )
         ]
-    return setup_issues(definition)
+    return get_workflow_issues(definition)
 
 
 def reset_registry() -> None:
@@ -286,14 +286,14 @@ __all__ = [
     "afind",
     "aget_workflow",
     "definition_of",
-    "describe_issues",
+    "format_issues",
     "get_declared_workflows",
     "get_invalid_workflows",
+    "get_stored_workflow_issues",
+    "get_workflow_issues",
     "is_registered",
     "register_workflow",
     "reset_registry",
-    "setup_issues",
-    "stored_setup_issues",
     "validate_definition",
     "validate_name",
 ]

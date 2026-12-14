@@ -622,7 +622,7 @@ class TestTitles:
 
 class TestSetupIssues:
     def test_a_missing_agent_and_a_missing_question_are_listed(self):
-        from django_ai_sdk.workflows.registry import setup_issues
+        from django_ai_sdk.workflows.registry import get_workflow_issues
 
         spec = WorkflowDefinition(
             steps=[
@@ -631,7 +631,7 @@ class TestSetupIssues:
             ]
         )
 
-        issues = [issue.model_dump() for issue in setup_issues(spec)]
+        issues = [issue.model_dump() for issue in get_workflow_issues(spec)]
 
         assert issues == [
             {
@@ -649,7 +649,7 @@ class TestSetupIssues:
         ]
 
     def test_a_finished_definition_has_none(self):
-        from django_ai_sdk.workflows.registry import setup_issues
+        from django_ai_sdk.workflows.registry import get_workflow_issues
 
         spec = WorkflowDefinition(
             steps=[
@@ -658,7 +658,7 @@ class TestSetupIssues:
             ]
         )
 
-        assert setup_issues(spec) == []
+        assert get_workflow_issues(spec) == []
 
     def test_a_draft_still_refuses_real_breakage(self):
         spec = WorkflowDefinition(
