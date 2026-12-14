@@ -220,8 +220,12 @@ def _tool_chunks_only(
     return filtered
 
 
+def get_answered_ids(messages: list[ChatMessage]) -> set[str]:
+    return {result.origin.id or "" for m in messages for result in m.tool_call_results or []}
+
+
 def _handoff_context(messages: list[ChatMessage]) -> list[ChatMessage]:
-    answered = {result.origin.id for m in messages for result in m.tool_call_results or []}
+    answered = get_answered_ids(messages)
     return [
         message
         for message in messages
@@ -343,11 +347,12 @@ class SubagentStreamFilter:
         turn = self._build_turn()
         if needs_own_turn_sync(turn):
             return _answered(str(UNGUARDABLE))
-        seen: set[str] = set()
+        context = _handoff_context(messages)
+        seen = get_answered_ids(context)
         with self._span():
             result = run_without_own_turn_sync(
                 self._agent,
-                _handoff_context(messages),
+                context,
                 turn=turn,
                 streaming_callback=_tool_chunks_only(
                     streaming_callback, name=self.name, async_sink=False, seen=seen
@@ -380,11 +385,12 @@ class SubagentStreamFilter:
         from django_ai_sdk.oversight.plugin import needs_own_turn, run_with_oversight
 
         turn = self._build_turn()
-        seen: set[str] = set()
+        context = _handoff_context([] if await needs_own_turn(turn) else messages)
+        seen = get_answered_ids(context)
         with self._span():
             result = await run_with_oversight(
                 self._agent,
-                _handoff_context([] if await needs_own_turn(turn) else messages),
+                context,
                 turn=turn,
                 streaming_callback=_tool_chunks_only(streaming_callback, name=self.name, seen=seen),
                 task=task,
