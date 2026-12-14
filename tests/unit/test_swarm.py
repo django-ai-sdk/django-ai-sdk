@@ -1464,3 +1464,36 @@ class TestUnstreamedResults:
 
         ids = [c.tool_call_result.origin.id for c in received]
         assert ids.count("c1") == 1
+
+    @pytest.mark.usefixtures("installs_as_is")
+    @pytest.mark.asyncio
+    async def test_stream_filter_does_not_resend_results_from_the_thread(self):
+        earlier = ToolCall(tool_name="web_researcher", arguments={"task": "t"}, id="old")
+        history = [
+            ChatMessage.from_user("Research Leukeleu"),
+            ChatMessage.from_assistant(tool_calls=[earlier]),
+            ChatMessage.from_tool(tool_result="earlier report", origin=earlier),
+        ]
+        search = ToolCall(tool_name="search_web", arguments={"query": "Leukeleu"}, id="new")
+        inner = AsyncMock()
+        inner.hooks, inner.tools = {}, []
+        inner.run_async = AsyncMock(
+            return_value={
+                "messages": [
+                    *history,
+                    ChatMessage.from_assistant(tool_calls=[search]),
+                    ChatMessage.from_tool(tool_result="two results", origin=search),
+                ],
+                "last_message": ChatMessage.from_assistant("report"),
+            }
+        )
+        received = []
+
+        async def sink(chunk):
+            received.append(chunk)
+
+        await SubagentStreamFilter(inner).run_async(
+            messages=history, task="t", streaming_callback=sink
+        )
+
+        assert [chunk.tool_call_result.origin.id for chunk in received] == ["new"]
