@@ -132,6 +132,7 @@ class StepDefinition(BaseModel):
     requires: list[str] = []
     on_error: Literal["stop", "continue"] = "stop"
     agent_id: str = ""
+    instruction: str = Field(default="", max_length=4000)
     output_fields: dict[str, FieldDefinition] = {}
     history: list[str] = []
     listeners: list[ListenerDefinition] = []
@@ -156,10 +157,10 @@ class StepDefinition(BaseModel):
                 raise ValueError("An agent step needs an agent_id.")
             if self.config:
                 raise ValueError("An agent step takes no config; configure the agent.")
-        elif self.agent_id or self.output_fields or self.history:
+        elif self.agent_id or self.instruction or self.output_fields or self.history:
             raise ValueError(
                 f"Step type {self.type!r} is a registered step, not an agent, so it "
-                f"takes no agent_id, no output_fields and no history."
+                f"takes no agent_id, no instruction, no output_fields and no history."
             )
         return self
 
