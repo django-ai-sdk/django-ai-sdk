@@ -569,6 +569,36 @@ class TestTriggers:
         run = await settled((await WorkflowRun.objects.aget(trigger="cron:hourly")).pk)
         assert (run.user_id, run.started_by_id) == (author.pk, author.pk)
 
+    async def test_a_stored_schedule_stops_once_its_author_leaves(self, dbos):
+        from django_ai_sdk.workflows.triggers import start_cron, sync_schedules
+
+        author = await user("leaver@example.com", is_superuser=True)
+        stored = definition(
+            echo("a"), triggers=[CronTrigger(name="hourly", cron="5 * * * *")]
+        )
+        record = await WorkflowService.create("Leaver hourly", stored, user=author)
+        await sync_to_async(sync_schedules)()
+        author.is_active = False
+        await author.asave(update_fields=["is_active"])
+
+        assert await start_cron(record.slug, "hourly", "2026-11-14T10:05:00+00:00") is None
+        assert not await WorkflowRun.objects.filter(workflow=record).aexists()
+
+    async def test_a_stored_event_trigger_stops_once_its_author_leaves(self, dbos):
+        from django_ai_sdk.workflows.triggers import start_for_event
+
+        author = await user("leaver-event@example.com", is_superuser=True)
+        stored = definition(
+            echo("a"),
+            triggers=[EventTrigger(name="inbox", event="leaver.message", inputs={"text": "{text}"})],
+        )
+        record = await WorkflowService.create("Leaver inbox", stored, user=author)
+        author.is_active = False
+        await author.asave(update_fields=["is_active"])
+
+        assert await start_for_event("leaver.message", {"text": "hi"}, idempotency_key="l1") == []
+        assert not await WorkflowRun.objects.filter(workflow=record).aexists()
+
     async def test_an_event_delivered_twice_starts_one_run(self, dbos):
         from django_ai_sdk.workflows.triggers import start_for_event
 
