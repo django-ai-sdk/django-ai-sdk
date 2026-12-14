@@ -283,6 +283,7 @@ class TokenUsageSerializer(serializers.Serializer):
 class AgentSummarySerializer(serializers.Serializer):
     id = serializers.CharField()
     name = serializers.CharField(allow_null=True)
+    description = serializers.CharField(allow_blank=True)
     model = serializers.CharField(allow_null=True)
     file_upload = serializers.BooleanField()
     rag = serializers.BooleanField()

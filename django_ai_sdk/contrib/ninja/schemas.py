@@ -97,6 +97,7 @@ class ThreadTracesResponse(Schema):
 class AgentItem(Schema):
     id: str
     name: str | None = None
+    description: str
     model: str | None = None
     file_upload: bool = False
     rag: bool = False
