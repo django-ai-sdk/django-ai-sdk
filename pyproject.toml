@@ -82,7 +82,7 @@ files = [
 
 # Vector stores
 embeddings = ["fastembed-haystack>=3.0.1", "django-ai-sdk[haystack]"]
-chroma = ["chroma-haystack>=5.1.1", "django-ai-sdk[embeddings]"]
+chroma = ["chroma-haystack>=5.1.1", "django-ai-sdk[embeddings]", "meteorjson[orjson]>=3.13,<4"]
 qdrant = ["qdrant-haystack>=13.2.0", "django-ai-sdk[embeddings]"]
 # Model providers, one integration package each.
 anthropic = ["anthropic-haystack>=8.1.0"]
@@ -204,3 +204,6 @@ import-not-found = "ignore"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.uv]
+exclude-dependencies = ["orjson"]
