@@ -153,9 +153,12 @@ class OpenAPIIntegration(Integration):
         query: dict[str, Any] = {}
         headers = {"Accept": "application/json", **self.headers}
         for param in op.parameters:
-            if param.name not in arguments:
+            if param.name in arguments:
+                value = arguments[param.name]
+            elif "default" in (param.schema or {}):
+                value = param.schema["default"]
+            else:
                 continue
-            value = arguments[param.name]
             if param.location == "path":
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
             elif param.location == "query":

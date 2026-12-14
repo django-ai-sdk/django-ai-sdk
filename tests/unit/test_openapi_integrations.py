@@ -33,6 +33,11 @@ SPEC = {
                     {"name": "format", "in": "query", "schema": {"type": "string"}},
                     {"name": "Authorization", "in": "header", "schema": {"type": "string"}},
                     {"name": "X-Version", "in": "header", "schema": {"type": "string"}},
+                    {
+                        "name": "X-Api-Version",
+                        "in": "header",
+                        "schema": {"type": "string", "default": "2025-09-03"},
+                    },
                 ],
             },
         },
@@ -132,7 +137,13 @@ class TestSpec:
 
         assert set(ops) == {"get_page", "create_page"}
         schema = ops["get_page"].input_schema()
-        assert set(schema["properties"]) == {"pageId", "format", "Authorization", "X-Version"}
+        assert set(schema["properties"]) == {
+            "pageId",
+            "format",
+            "Authorization",
+            "X-Version",
+            "X-Api-Version",
+        }
         assert schema["required"] == ["pageId"]
         body = ops["create_page"].input_schema()["properties"]["body"]
         assert body["properties"]["title"] == {"type": "string"}
@@ -247,6 +258,16 @@ class TestCalls:
         await tools["create_page"].async_function(body={"title": "New"})
         assert requests[1].method == "POST"
         assert json.loads(requests[1].content) == {"title": "New"}
+
+    async def test_a_parameter_left_out_goes_with_its_default(self, requests):
+        tools = {tool.name: tool for tool in await config().to_integration().get_tools()}
+
+        await tools["get_page"].async_function(pageId="1")
+        await tools["get_page"].async_function(pageId="1", **{"X-Api-Version": "2026-01-01"})
+
+        assert requests[0].headers["X-Api-Version"] == "2025-09-03"
+        assert requests[1].headers["X-Api-Version"] == "2026-01-01"
+        assert "X-Version" not in requests[0].headers
 
     async def test_key_in_the_query(self, requests):
         row = config(key_location="query", key_name="api_key", key_prefix="")
