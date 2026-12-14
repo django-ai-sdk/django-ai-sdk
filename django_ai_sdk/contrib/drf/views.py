@@ -293,10 +293,11 @@ class AgentViewSet(ApiViewSet):
     def retrieve(self, request: Request, agent_id: str) -> Response:
         agent = get_agent(agent_id)
         info = agent_services.get_agent_info(agent_id, user=request.user)
+        permissions = object_permissions.agent_permissions(request.user, agent_id)
         data = {
             **info.model_dump(),
-            "instructions": agent.get_system_prompt(),
-            "permissions": object_permissions.agent_permissions(request.user, agent_id),
+            "instructions": agent.get_system_prompt() if permissions.can_manage else "",
+            "permissions": permissions,
         }
         return Response(s.AgentInfoSerializer(data).data)
 
@@ -490,10 +491,10 @@ class RuntimeAgentViewSet(ApiViewSet):
 
     def _with_permissions(self, request: Request, config: Any) -> dict[str, Any]:
         perms = async_to_sync(AgentService.get_object_permissions)(request.user, config)
-        return {
-            **s.AgentSettingsSerializer(config).data,
-            "permissions": s.ObjectPermissionsSerializer(perms).data,
-        }
+        data = s.AgentSettingsSerializer(config).data
+        if not perms.can_manage:
+            data["system_prompt"] = ""
+        return {**data, "permissions": s.ObjectPermissionsSerializer(perms).data}
 
 
 class MemoryViewSet(ApiViewSet):
