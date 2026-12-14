@@ -4,6 +4,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Required, TypedDict
 
 from asgiref.sync import async_to_sync
+from django.apps import apps
 from django.core.exceptions import ValidationError
 from pydantic import ValidationError as PydanticValidationError
 
@@ -17,6 +18,7 @@ from django_ai_sdk.permissions import (
     PermissionDomain,
     PermissionsMixin,
     get_agent_permissions,
+    get_domain_permissions,
     has_perms,
 )
 from django_ai_sdk.utils import resolve_setting
@@ -69,6 +71,7 @@ class AgentCreateData(TypedDict, total=False):
     required_tools: list[str]
     subagents: list[SubAgent | dict[str, Any] | str]
     hidden: bool
+    oversight_policy: str
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -87,6 +90,7 @@ class AgentUpdateData(TypedDict, total=False):
     required_tools: list[str]
     subagents: list[SubAgent | dict[str, Any] | str]
     hidden: bool
+    oversight_policy: str
     active: bool
 
 
@@ -513,6 +517,8 @@ class AgentService(PermissionsMixin):
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
+        if data.get("oversight_policy"):
+            await _check_oversight_policy(data["oversight_policy"], user=user)
 
         config = AgentSettings(
             name=data["name"],
@@ -531,6 +537,7 @@ class AgentService(PermissionsMixin):
             required_tools=data.get("required_tools", []),
             subagents=clean_subagents(data.get("subagents")),
             hidden=data.get("hidden", False),
+            oversight_policy=data.get("oversight_policy", ""),
         )
         await config.asave()
         if user is not None and bool(user.is_authenticated):
@@ -564,6 +571,9 @@ class AgentService(PermissionsMixin):
         if data.get("model") is not None:
             _check_model_allowed(data["model"])
 
+        policy = data.get("oversight_policy")
+        if policy is not None and policy != config.oversight_policy:
+            await _check_oversight_policy(policy, user=user)
         update_fields: list[str] = []
         for field, value in data.items():
             if value is None and not AgentSettings._meta.get_field(field).null:
@@ -593,6 +603,24 @@ class AgentService(PermissionsMixin):
 
         await config.adelete()
         return config
+
+
+async def _check_oversight_policy(name: str, *, user: UserType) -> None:
+    if not apps.is_installed("django_ai_sdk.oversight"):
+        raise UserError("An oversight policy needs 'django_ai_sdk.oversight' in INSTALLED_APPS.")
+    from django_ai_sdk.oversight.registry import ancestors, find_policy_class, run_policy_loaders
+
+    oversight = get_domain_permissions(PermissionDomain.OVERSIGHT)
+    await has_perms(user, Operation.AUTHOR_OVERSIGHT, permissions=oversight)
+    if not name:
+        return
+    await run_policy_loaders()
+    if find_policy_class(name) is None:
+        raise UserError(f"Unknown oversight policy: {name}.")
+    # Not authoring_setting: agents may not import the authoring app (tests/oversight/test_layers.py).
+    must_extend = resolve_setting("AI_SDK_OVERSIGHT_AUTHORING", {}).get("MUST_EXTEND", [])
+    if missing := [p for p in must_extend if p not in {name, *ancestors(name)}]:
+        raise UserError(f"An agent's oversight policy must extend {missing}.")
 
 
 def clean_subagents(entries: Any) -> list[dict[str, Any]]:

@@ -36,6 +36,12 @@ class AgentSettings(models.Model):
     required_tools = models.JSONField(default=list, blank=True)
     subagents = models.JSONField(default=list, blank=True)
     hidden = models.BooleanField(default=False)
+    oversight_policy = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="The oversight policy this agent runs; empty uses DEFAULT_POLICY.",
+    )
     active = models.BooleanField(default=True, db_index=True)
     is_public = models.BooleanField(default=False)
     position = models.PositiveSmallIntegerField(
