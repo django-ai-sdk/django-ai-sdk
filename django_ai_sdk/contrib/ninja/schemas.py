@@ -156,6 +156,7 @@ class AgentSettingsOut(Schema):
     vision: bool
     required_tools: list[str]
     subagents: list[SubAgent] = []
+    hidden: bool = False
     active: bool
     created_at: datetime
     updated_at: datetime

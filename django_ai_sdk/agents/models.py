@@ -35,6 +35,7 @@ class AgentSettings(models.Model):
     vision = models.BooleanField(default=False)
     required_tools = models.JSONField(default=list, blank=True)
     subagents = models.JSONField(default=list, blank=True)
+    hidden = models.BooleanField(default=False)
     active = models.BooleanField(default=True, db_index=True)
     is_public = models.BooleanField(default=False)
     position = models.PositiveSmallIntegerField(
