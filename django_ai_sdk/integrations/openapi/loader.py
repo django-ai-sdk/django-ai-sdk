@@ -160,6 +160,9 @@ class OpenAPIIntegration(Integration):
             else:
                 continue
             if param.location == "path":
+                # quote() keeps dots, so ".." could walk to another path on the host.
+                if str(value).strip(".") == "":
+                    return _error(f"{param.name} can't be {value!r}.")
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
             elif param.location == "query":
                 query[param.name] = value

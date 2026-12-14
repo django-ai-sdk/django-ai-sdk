@@ -284,6 +284,15 @@ class TestCalls:
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
 
+    @pytest.mark.parametrize("value", ["..", ".", ""])
+    async def test_a_path_value_cannot_leave_its_path(self, requests, value):
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = json.loads(await tool.async_function(pageId=value))
+
+        assert "pageId" in result["error"]
+        assert requests == []
+
 
 class TestPerUserKeys:
     async def test_connect_stores_an_encrypted_key(self, django_user_model, requests):
