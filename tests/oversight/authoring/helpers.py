@@ -34,7 +34,18 @@ class OffX(Policy):
     rules = [Rule("block_x", when=L("never").is_true, then=Notify(to=[]), mode="off")]
 
 
-AUTHORING_POLICIES = [Base, Metadata, ShortLived, OffX]
+class LiveWithhold(Policy):
+    name = "au-live"
+    stream_mode = "live"
+    lenses = [
+        Lens.pattern(
+            name="leak", keywords=["topsecret"], subject="answer", stages=["finish"]
+        )
+    ]
+    rules = [Rule("no_leak", when=L("leak").is_true, then=Block("No."), mode="enforce")]
+
+
+AUTHORING_POLICIES = [Base, Metadata, ShortLived, OffX, LiveWithhold]
 
 
 def refunds(**changes: Any) -> dict[str, Any]:

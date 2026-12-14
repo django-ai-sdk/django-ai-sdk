@@ -283,6 +283,16 @@ class TestWhatADefinitionMayNotDo:
         refused = await self.refused(lenses=lenses, stream_mode="live")
         assert "streams it live" in refused
 
+    async def test_add_to_a_parent_with_a_warning_of_its_own(self):
+        out = await save(extends=["au-base", "au-live"])
+        assert out.loaded and out.error == ""
+        lenses = [{**refunds()["lenses"][0], "stages": ["finish"], "subject": "answer"}]
+        out = await save("more", extends=["au-base", "au-live"], lenses=lenses)
+        assert out.loaded
+        assert "streams it live" in await self.refused(
+            "other", extends=["au-base"], lenses=lenses, stream_mode="live"
+        )
+
     async def test_mask_the_question_on_a_rule_that_waits_past_the_gate(self):
         lenses = [
             {"preset": "pii", "name": "mail", "kinds": ["email"]},
