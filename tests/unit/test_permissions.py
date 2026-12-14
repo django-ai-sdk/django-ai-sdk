@@ -958,6 +958,29 @@ class TestAgentDefaultPermissionCreator:
         assert entry.can_manage is True
 
 
+    async def test_manage_access_while_inactive(self):
+        from django.contrib.auth.models import Group
+
+        from django_ai_sdk.agents.models import AgentSettings
+        from django_ai_sdk.agents.services import AgentService
+
+        creator = await self._make_user()
+        member = await self._make_user()
+        group = await Group.objects.acreate(name="inactive")
+        config = await AgentService.create_runtime_agent(
+            {"name": "Off", "slug": "off", "agent": "", "model": "gpt-4o"},
+            user=creator,
+        )
+        await AgentSettings.objects.filter(id=config.id).aupdate(active=False)
+
+        await AgentService.add_agent_user(str(config.id), str(member.id), user=creator)
+        await AgentService.add_agent_group(str(config.id), group.id, user=creator)
+
+        users = await AgentService.list_agent_users(str(config.id), user=creator)
+        groups = await AgentService.list_agent_groups(str(config.id), user=creator)
+        assert member.id in {entry.user_id for entry in users}
+        assert [entry.group_id for entry in groups] == [group.id]
+
 @pytest.mark.django_db
 @pytest.mark.asyncio
 class TestAgentUserManagement:
