@@ -737,7 +737,13 @@ class WorkflowViewSet(ApiViewSet):
 
     def list(self, request: Request) -> Response:
         limit, offset = self.page(request)
-        records = workflow_services.list_workflows(user=request.user, limit=limit, offset=offset)
+        active_only = request.query_params.get("active_only", "true").lower() not in (
+            "false",
+            "0",
+        )
+        records = workflow_services.list_workflows(
+            user=request.user, active_only=active_only, limit=limit, offset=offset
+        )
         return Response(s.WorkflowSerializer(records, many=True).data)
 
     def create(self, request: Request) -> Response:
@@ -747,6 +753,7 @@ class WorkflowViewSet(ApiViewSet):
             serializer.validated_data["name"],
             serializer.validated_data["workflow"],
             user=request.user,
+            active=serializer.validated_data["active"],
         )
         return Response(s.WorkflowSerializer(record).data, status=201)
 
@@ -812,6 +819,11 @@ class WorkflowViewSet(ApiViewSet):
             run_id, step, user=request.user, **serializer.validated_data
         )
         return Response({"run_id": str(run.id), "status": run.status})
+
+    @action(detail=False, methods=["get"], url_path="approvals")
+    def approvals(self, request: Request) -> Response:
+        """The approval steps waiting for a decision the current user may make, oldest first."""
+        return Response(workflow_services.list_workflow_approvals(user=request.user))
 
     @action(detail=False, methods=["get"], url_path="triggers")
     def triggers(self, request: Request) -> Response:

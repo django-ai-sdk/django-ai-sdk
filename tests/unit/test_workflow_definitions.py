@@ -97,9 +97,15 @@ class TestAStepsConfig:
 
 
 class TestTheSchemaHoldsTheAuthorToACoherentStep:
-    def test_an_agent_step_without_an_agent_id_is_refused(self):
-        with pytest.raises(ValidationError, match="agent_id"):
-            StepDefinition(type="agent", name="result")
+    def test_an_agent_step_without_an_agent_id_parses_as_a_draft(self):
+        assert StepDefinition(type="agent", name="result").agent_id == ""
+
+    def test_an_agent_step_without_an_agent_id_does_not_validate_outside_a_draft(self):
+        spec = WorkflowDefinition(steps=[StepDefinition(name="result")])
+
+        with pytest.raises(ImproperlyConfigured, match="agent_id"):
+            validate_definition(spec)
+        validate_definition(spec, draft=True)
 
     def test_a_step_without_a_name_is_refused(self):
         with pytest.raises(ValidationError):
@@ -582,3 +588,82 @@ class TestRunning:
         outcomes = await run_steps(compile_steps(spec), inputs={"text": "hi"})
 
         assert outcomes["second"].status == "completed"
+
+
+class TestTitles:
+    def test_a_workflow_and_its_steps_carry_titles_apart_from_their_keys(self):
+        spec = WorkflowDefinition(
+            name="reply",
+            title="Reply to a customer",
+            steps=[StepDefinition(name="draft", title="Draft the reply", agent_id="a1")],
+        )
+
+        dumped = spec.model_dump()
+
+        assert (dumped["name"], dumped["title"]) == ("reply", "Reply to a customer")
+        assert dumped["steps"][0]["title"] == "Draft the reply"
+
+    def test_a_definition_without_titles_loads_unchanged(self):
+        spec = WorkflowDefinition.model_validate(
+            {"name": "old", "steps": [{"name": "result", "agent_id": "a1"}]}
+        )
+
+        assert spec.title == "" and spec.steps[0].title == ""
+
+    @pytest.mark.parametrize("where", ["workflow", "step"])
+    def test_a_title_has_a_length_limit(self, where):
+        long = "x" * 121
+        with pytest.raises(ValidationError):
+            if where == "workflow":
+                WorkflowDefinition(title=long, steps=[StepDefinition(name="a", agent_id="a1")])
+            else:
+                StepDefinition(name="a", agent_id="a1", title=long)
+
+
+class TestSetupIssues:
+    def test_a_missing_agent_and_a_missing_question_are_listed(self):
+        from django_ai_sdk.workflows.registry import setup_issues
+
+        spec = WorkflowDefinition(
+            steps=[
+                StepDefinition(name="draft", title="Draft it"),
+                StepDefinition(type="approval", name="gate", requires=["draft"]),
+            ]
+        )
+
+        issues = [issue.model_dump() for issue in setup_issues(spec)]
+
+        assert issues == [
+            {
+                "step": "draft",
+                "field": "agent_id",
+                "code": "needs_agent",
+                "message": "Step 'Draft it' needs an agent.",
+            },
+            {
+                "step": "gate",
+                "field": "config.prompt",
+                "code": "needs_question",
+                "message": "Step 'gate' needs a question for the approver.",
+            },
+        ]
+
+    def test_a_finished_definition_has_none(self):
+        from django_ai_sdk.workflows.registry import setup_issues
+
+        spec = WorkflowDefinition(
+            steps=[
+                StepDefinition(name="draft", agent_id="a1"),
+                StepDefinition(type="approval", name="gate", config={"prompt": "Send it?"}),
+            ]
+        )
+
+        assert setup_issues(spec) == []
+
+    def test_a_draft_still_refuses_real_breakage(self):
+        spec = WorkflowDefinition(
+            steps=[StepDefinition(name="draft"), StepDefinition(type="nope", name="x")]
+        )
+
+        with pytest.raises(ImproperlyConfigured, match="nope"):
+            validate_definition(spec, draft=True)

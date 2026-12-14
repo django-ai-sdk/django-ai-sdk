@@ -444,3 +444,240 @@ class TestWorkflowServiceListListeners:
 
         with pytest.raises(PermissionDenied):
             await WorkflowService.list_listeners(user=await UserFactory.acreate())
+
+
+def draft_definition():
+    return WorkflowDefinition(
+        name="draft",
+        title="Reply to a customer",
+        steps=[
+            StepDefinition(name="draft", title="Draft the reply"),
+            StepDefinition(type="approval", name="gate", requires=["draft"]),
+        ],
+    )
+
+
+def finished_definition():
+    return WorkflowDefinition(
+        name="draft",
+        title="Reply to a customer",
+        steps=[
+            StepDefinition(name="draft", title="Draft the reply", agent_id="asst-1"),
+            StepDefinition(
+                type="approval", name="gate", requires=["draft"], config={"prompt": "Send it?"}
+            ),
+        ],
+    )
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestWorkflowServiceDrafts:
+    async def test_an_unfinished_workflow_is_saved_switched_off(self, author):
+        from django_ai_sdk.workflows.registry import stored_setup_issues
+
+        record = await WorkflowService.create("Draft", draft_definition(), user=author)
+
+        assert record.active is False
+        assert [i.code for i in stored_setup_issues(record)] == ["needs_agent", "needs_question"]
+
+    async def test_an_unfinished_workflow_is_not_created_switched_on(self, author):
+        from django_ai_sdk.workflows.models import Workflow
+        from django_ai_sdk.workflows.services import WorkflowNotReady
+
+        with pytest.raises(WorkflowNotReady, match="needs an agent"):
+            await WorkflowService.create("Draft", draft_definition(), user=author, active=True)
+        assert not await Workflow.objects.filter(name="Draft").aexists()
+
+    async def test_a_finished_workflow_can_be_created_switched_off(self, author):
+        record = await WorkflowService.create(
+            "Later", finished_definition(), user=author, active=False
+        )
+
+        assert record.active is False
+
+    async def test_a_draft_does_not_switch_on(self, author):
+        from django_ai_sdk.workflows.services import WorkflowNotReady
+
+        record = await WorkflowService.create("Draft", draft_definition(), user=author)
+
+        with pytest.raises(WorkflowNotReady, match="cannot be switched on"):
+            await WorkflowService.update(str(record.id), user=author, active=True)
+        with pytest.raises(WorkflowNotReady, match="cannot be switched on"):
+            await WorkflowService.update(
+                str(record.id), user=author, workflow=draft_definition(), active=True
+            )
+        await record.arefresh_from_db()
+        assert record.active is False
+
+    async def test_a_finished_draft_switches_on(self, author):
+        record = await WorkflowService.create("Draft", draft_definition(), user=author)
+
+        updated = await WorkflowService.update(
+            str(record.id), user=author, workflow=finished_definition(), active=True
+        )
+
+        assert updated.active is True
+
+    async def test_an_unfinished_change_to_a_workflow_that_is_on_is_refused(self, author):
+        from django_ai_sdk.workflows.services import WorkflowNotReady
+
+        record = await WorkflowService.create("Live", finished_definition(), user=author)
+
+        with pytest.raises(WorkflowNotReady, match="is on"):
+            await WorkflowService.update(str(record.id), user=author, workflow=draft_definition())
+        switched_off = await WorkflowService.update(
+            str(record.id), user=author, workflow=draft_definition(), active=False
+        )
+        assert switched_off.active is False
+        assert switched_off.definition["steps"][0]["agent_id"] == ""
+
+    async def test_a_draft_does_not_start(self, author):
+        from django_ai_sdk.workflows.services import WorkflowNotReady
+
+        record = await WorkflowService.create("Draft", draft_definition(), user=author)
+
+        with patch(ENQUEUE) as enqueue, pytest.raises(WorkflowNotReady, match="cannot run"):
+            await WorkflowService.start(record.slug, user=author)
+        enqueue.assert_not_called()
+
+    async def test_a_workflow_that_is_on_but_unfinished_does_not_start(self, author):
+        from django_ai_sdk.workflows.models import Workflow
+        from django_ai_sdk.workflows.services import WorkflowNotReady
+
+        record = await WorkflowService.create("Live", finished_definition(), user=author)
+        await Workflow.objects.filter(pk=record.pk).aupdate(
+            definition=draft_definition().model_dump()
+        )
+
+        with patch(ENQUEUE) as enqueue, pytest.raises(WorkflowNotReady, match="needs an agent"):
+            await WorkflowService.start(record.slug, user=author)
+        enqueue.assert_not_called()
+
+    async def test_a_draft_is_not_runnable_and_its_triggers_never_fire(self, author):
+        from asgiref.sync import sync_to_async
+
+        from django_ai_sdk.workflows.models import Workflow
+        from django_ai_sdk.workflows.triggers import declared_workflows
+
+        definition = WorkflowDefinition.model_validate(
+            {
+                **draft_definition().model_dump(),
+                "triggers": [{"kind": "event", "name": "on-mail", "event": "mail"}],
+            }
+        )
+        record = await WorkflowService.create("Draft", definition, user=author)
+        await Workflow.objects.filter(pk=record.pk).aupdate(active=True)
+
+        assert record.slug not in await WorkflowService.list_runnable(user=author)
+        assert record.slug not in [key for key, *_ in await sync_to_async(declared_workflows)()]
+
+    async def test_a_draft_still_refuses_real_breakage(self, author):
+        from django_ai_sdk.errors import UserError
+
+        broken = WorkflowDefinition(
+            steps=[StepDefinition(name="a"), StepDefinition(name="b", requires=["missing"])]
+        )
+
+        with pytest.raises(UserError):
+            await WorkflowService.create("Broken", broken, user=author)
+
+    async def test_a_title_change_does_not_stop_a_resume(self, author):
+        from django_ai_sdk.workflows.models import WorkflowRun
+
+        record = await WorkflowService.create("WF", finished_definition(), user=author)
+        with patch(ENQUEUE):
+            run = await WorkflowService.start(record.slug, user=author)
+        await WorkflowRun.objects.filter(pk=run.pk).aupdate(status=WorkflowRun.Status.FAILED)
+        retitled = finished_definition().model_copy(update={"title": "New title"})
+        await WorkflowService.update(str(record.id), user=author, workflow=retitled)
+
+        with patch(ENQUEUE):
+            resumed = await WorkflowService.resume(str(run.pk), user=author)
+
+        assert resumed.status == "pending"
+
+
+APPROVE = "django_ai_sdk_workflows.approve_steprun"
+
+
+async def waiting_run(author, starter, *, title="Reply to a customer"):
+    from django.utils import timezone
+
+    from django_ai_sdk.workflows.models import StepRun, WorkflowRun
+
+    record = await WorkflowService.create("Reply", finished_definition(), user=author)
+    definition = {**record.definition, "title": title}
+    run = await WorkflowRun.objects.acreate(
+        workflow=record,
+        workflow_key=record.slug,
+        workflow_definition=definition,
+        inputs={"topic": "refund"},
+        user=author,
+        started_by=starter,
+        status=WorkflowRun.Status.RUNNING,
+        task_id="task-1",
+        started_at=timezone.now(),
+    )
+    await StepRun.objects.acreate(
+        run=run, sequence=0, step_name="draft", status="completed", output="Dear customer"
+    )
+    await StepRun.objects.acreate(
+        run=run,
+        sequence=1,
+        step_name="gate",
+        status="waiting",
+        detail="Send it?",
+        started_at=timezone.now(),
+    )
+    return run
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.asyncio
+class TestWorkflowServiceApprovals:
+    async def test_an_approver_sees_what_waits_for_them(self, author):
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, UserFactory, agrant
+
+        approver = await agrant(await UserFactory.acreate(), APPROVE, VIEW_WORKFLOW_RUNS)
+        run = await waiting_run(author, author)
+
+        (item,) = await WorkflowService.list_approvals(user=approver)
+
+        assert item["run_id"] == str(run.pk)
+        assert item["workflow_title"] == "Reply to a customer"
+        assert (item["step"], item["step_title"], item["question"]) == ("gate", "", "Send it?")
+        assert item["inputs"] == {"topic": "refund"}
+        assert item["earlier_steps"] == [
+            {"step": "draft", "title": "Draft the reply", "output": "Dear customer"}
+        ]
+        assert item["started_by"] == author.get_username()
+        assert item["deadline"] > item["waiting_since"]
+
+    async def test_the_starter_does_not_see_their_own_run(self, author):
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, agrant
+
+        await agrant(author, APPROVE, VIEW_WORKFLOW_RUNS)
+        await waiting_run(author, author)
+
+        assert await WorkflowService.list_approvals(user=author) == []
+
+    async def test_someone_who_may_not_approve_sees_nothing(self, author):
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, UserFactory, agrant
+
+        viewer = await agrant(await UserFactory.acreate(), VIEW_WORKFLOW_RUNS)
+        await waiting_run(author, author)
+
+        assert await WorkflowService.list_approvals(user=viewer) == []
+
+    async def test_a_decided_or_stopped_step_is_not_listed(self, author):
+        from django_ai_sdk.workflows.models import StepRun, WorkflowRun
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, UserFactory, agrant
+
+        approver = await agrant(await UserFactory.acreate(), APPROVE, VIEW_WORKFLOW_RUNS)
+        decided = await waiting_run(author, author)
+        await StepRun.objects.filter(run=decided, step_name="gate").aupdate(status="running")
+        cancelled = await waiting_run(author, author)
+        await WorkflowRun.objects.filter(pk=cancelled.pk).aupdate(status="cancelled")
+
+        assert await WorkflowService.list_approvals(user=approver) == []

@@ -280,12 +280,46 @@ class WorkflowTriggerItem(Schema):
     last_run: WorkflowRunOut | None = None
 
 
+class WorkflowSetupIssueOut(Schema):
+    step: str = ""
+    field: str
+    code: str
+    message: str
+
+
 class WorkflowItem(Schema):
     id: str
     name: str
     slug: str
+    title: str = ""
     definition: dict
     active: bool
+    ready: bool = True
+    issues: list[WorkflowSetupIssueOut] = []
+
+
+class WorkflowApprovalEarlierStep(Schema):
+    step: str
+    title: str = ""
+    output: Any = None
+
+
+class WorkflowApprovalItem(Schema):
+    run_id: str
+    workflow_id: str | None = None
+    workflow_key: str
+    workflow_title: str = ""
+    step: str
+    step_title: str = ""
+    question: str = ""
+    inputs: dict = {}
+    earlier_steps: list[WorkflowApprovalEarlierStep] = []
+    trigger: str = "manual"
+    started_by: str = ""
+    acts_as: str = ""
+    started_at: str
+    waiting_since: str | None = None
+    deadline: str | None = None
 
 
 class DetailOut(Schema):

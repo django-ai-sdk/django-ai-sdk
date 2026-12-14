@@ -6,7 +6,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.text import slugify
 
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.workflows.schemas import AGENT_STEP
+from django_ai_sdk.workflows.schemas import AGENT_STEP, APPROVAL_STEP, SetupIssue
 
 if TYPE_CHECKING:
     from django_ai_sdk.workflows.listeners import RunListener
@@ -69,12 +69,49 @@ def validate_name(name: str) -> None:
         )
 
 
-def validate_definition(definition: WorkflowDefinition) -> None:
+def setup_issues(definition: WorkflowDefinition) -> list[SetupIssue]:
+    """What a stored draft still needs before it runs: agents to pick, questions to ask."""
+    issues: list[SetupIssue] = []
+    for step in definition.steps:
+        label = step.title or step.name
+        if step.type == AGENT_STEP and not step.agent_id:
+            issues.append(
+                SetupIssue(
+                    step=step.name,
+                    field="agent_id",
+                    code="needs_agent",
+                    message=f"Step {label!r} needs an agent.",
+                )
+            )
+        if step.type == APPROVAL_STEP and not str(step.config.get("prompt") or "").strip():
+            issues.append(
+                SetupIssue(
+                    step=step.name,
+                    field="config.prompt",
+                    code="needs_question",
+                    message=f"Step {label!r} needs a question for the approver.",
+                )
+            )
+    return issues
+
+
+def describe_issues(issues: list[SetupIssue]) -> str:
+    return " ".join(issue.message for issue in issues)
+
+
+def validate_definition(definition: WorkflowDefinition, *, draft: bool = False) -> None:
+    """Raise ImproperlyConfigured if `definition` is broken. A `draft` may still lack agents."""
     from django_ai_sdk.workflows.definitions import get_step_registry
     from django_ai_sdk.workflows.listeners import get_listener_registry
     from django_ai_sdk.workflows.runner import validate_steps
 
     label = f"Workflow {definition.name!r}"
+    if not draft:
+        for index, step in enumerate(definition.steps):
+            if step.type == AGENT_STEP and not step.agent_id:
+                raise ImproperlyConfigured(
+                    f"{label} step {index} ({step.name!r}) is an agent step without an agent_id."
+                )
     validate_steps(definition.steps, label=label)
     _compiles(
         f"Inputs_{definition.name or 'workflow'}",
@@ -209,8 +246,33 @@ def definition_of(row: Workflow) -> WorkflowDefinition:
     from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
     definition = WorkflowDefinition.model_validate({**row.definition, "name": row.slug})
-    validate_definition(definition)
+    validate_definition(definition, draft=True)
+    if issues := setup_issues(definition):
+        raise ImproperlyConfigured(
+            f"Workflow {row.slug!r} is not ready to run. {describe_issues(issues)}"
+        )
     return definition
+
+
+def stored_setup_issues(row: Workflow) -> list[SetupIssue]:
+    """The setup issues of a stored row; one `invalid` issue if it no longer loads."""
+    from pydantic import ValidationError
+
+    from django_ai_sdk.workflows.schemas import WorkflowDefinition
+
+    try:
+        definition = WorkflowDefinition.model_validate({**row.definition, "name": row.slug})
+        validate_definition(definition, draft=True)
+    except (ImproperlyConfigured, ValidationError) as exc:
+        logger.warning("Stored workflow %r does not load: %s", row.slug, exc)
+        return [
+            SetupIssue(
+                field="definition",
+                code="invalid",
+                message="This workflow no longer loads; save it again to fix it.",
+            )
+        ]
+    return setup_issues(definition)
 
 
 def reset_registry() -> None:
@@ -224,11 +286,14 @@ __all__ = [
     "afind",
     "aget_workflow",
     "definition_of",
+    "describe_issues",
     "get_declared_workflows",
     "get_invalid_workflows",
     "is_registered",
     "register_workflow",
     "reset_registry",
+    "setup_issues",
+    "stored_setup_issues",
     "validate_definition",
     "validate_name",
 ]
