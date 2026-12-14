@@ -127,8 +127,18 @@ class MCPServerConfig(models.Model):
     enabled = models.BooleanField(
         default=True, help_text="Unchecking removes it from the registry immediately."
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="mcp_servers",
+        help_text="Only this user may use the server; empty is everyone's.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    owner_id: int | None
 
     class Meta:
         app_label = "django_ai_sdk_mcp"
@@ -174,6 +184,8 @@ class MCPServerConfig(models.Model):
             token_endpoint=self.token_endpoint,
             token=self.get_token(),
         )
-        return DynamicMCPIntegration(
+        integration = DynamicMCPIntegration(
             self.name, config, needs_setup=needs_setup, intended_kind=self.auth
         )
+        integration.owner_id = self.owner_id
+        return integration

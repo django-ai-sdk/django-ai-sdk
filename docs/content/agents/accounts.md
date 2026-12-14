@@ -14,6 +14,7 @@ An integration runs with credentials. This page shows where those credentials li
 | [An account owned by one user](#an-account-owned-by-one-user) | An `IntegrationAccount` row with `owner` | Its owner |
 | [An MCP server with a shared token](#an-mcp-server-with-a-shared-token) | An `MCPServerConfig` row | Every allowed user |
 | [An MCP server each user connects](#an-mcp-server-each-user-connects) | One `MCPOAuthToken` per user | Each user, with their own token |
+| [A user's own MCP server or API](#a-users-own-mcp-server-or-api) | An `MCPServerConfig` or `OpenAPIIntegrationConfig` row with `owner` | Its owner |
 | [A chat bot per user](#a-chat-bot-per-user) | An `IntegrationAccount` row with `owner` | Senders the bot admits |
 | [A chat user linked to an app user](#a-chat-user-linked-to-an-app-user) | A `LinkedAccount` row | That app user |
 
@@ -224,6 +225,22 @@ The integrations list reports `connected: true` for a user with a valid token. A
 | `POST /api/integrations/<name>/connect/` | Starts the OAuth flow, returns `redirect_url`. |
 | `POST /api/integrations/<name>/reconnect/` | Tests the connection, returns `status`. |
 | `POST /api/integrations/<name>/disconnect/` | Deletes the user's token. 404 when they had none. |
+
+## A user's own MCP server or API
+
+Use this when users add servers or APIs themselves, next to the ones staff set up for everyone. `MCPServerConfig` and `OpenAPIIntegrationConfig` take an `owner`, like `IntegrationAccount`:
+
+```python
+await MCPServerConfig.objects.acreate(
+    name=f"notes-{user.pk}", url="https://mcp.notes.example.com/mcp", auth="oauth", owner=user
+)
+```
+
+Only the owner (and superusers) can use, list, connect or test it. Deleting the user deletes their rows. `GET /integrations/` marks the user's own rows with `owned: true`.
+
+An agent lists integrations by name, so the owner's rows reach it in one of two ways: list the name, or set `owned_integrations = True` on the agent to give every user all of their own enabled rows in every turn. `get_owned_integrations(user)` in `django_ai_sdk.integrations.registry` returns them.
+
+A runtime agent takes only names that exist and are everyone's or its editor's own. Creating or updating one with another user's row raises `UserError`; names it already lists stay.
 
 ## A chat bot per user
 

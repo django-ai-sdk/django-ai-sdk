@@ -10,6 +10,7 @@ from pydantic import ValidationError as PydanticValidationError
 from django_ai_sdk.agents.registry import registry
 from django_ai_sdk.agents.schemas import SubAgent, dump_subagents
 from django_ai_sdk.errors import Blocked, NotFound, UserError
+from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
     Operation,
@@ -264,11 +265,6 @@ class AgentService(PermissionsMixin):
             user, Operation.VIEW_AGENT, obj=agent.config if agent.is_runtime else None, agent=agent
         )
 
-        integration_names: list[str] = list(getattr(agent, "integrations", []) or [])
-        if not integration_names:
-            return []
-
-        from django_ai_sdk.integrations.registry import get_integrations
         from django_ai_sdk.integrations.schemas import AgentIntegrationStatus
         from django_ai_sdk.integrations.services import _safe_status_and_tools
 
@@ -282,10 +278,9 @@ class AgentService(PermissionsMixin):
                 tool_names=tool_names,
             )
 
-        integrations = await get_integrations(integration_names)
-        return list(
-            await asyncio.gather(*(_status_for(name, i) for name, i in integrations.items()))
-        )
+        # The ones this user may use, their own included when the agent gives them.
+        integrations = await agent._allowed_integrations(user)
+        return list(await asyncio.gather(*(_status_for(i.name, i) for i in integrations)))
 
     @classmethod
     async def list_agent_users(cls, agent_id: str, *, user: UserType) -> Sequence[AgentUser]:
@@ -505,6 +500,7 @@ class AgentService(PermissionsMixin):
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
+        await check_integrations(data.get("integrations", []), user=user)
 
         config = AgentSettings(
             name=data["name"],
@@ -555,6 +551,8 @@ class AgentService(PermissionsMixin):
             raise TypeError(f"Cannot update agent fields: {sorted(unknown)}")
         if data.get("model") is not None:
             _check_model_allowed(data["model"])
+        if data.get("integrations"):
+            await check_integrations(data["integrations"], user=user, keep=config.integrations)
 
         update_fields: list[str] = []
         for field, value in data.items():
@@ -585,6 +583,20 @@ class AgentService(PermissionsMixin):
 
         await config.adelete()
         return config
+
+
+async def check_integrations(
+    names: Sequence[str], *, user: UserType, keep: Sequence[str] = ()
+) -> None:
+    """Raises unless every name outside `keep` is an integration for everyone or `user`'s own."""
+    added = [name for name in dict.fromkeys(names) if name not in keep]
+    if not added:
+        return
+    found = await get_integrations(added)
+    if unknown := [name for name in added if name not in found]:
+        raise UserError(f"Unknown integrations: {', '.join(unknown)}.")
+    if foreign := [name for name in added if found[name].is_owned_by_another(user)]:
+        raise UserError(f"Integrations of another user: {', '.join(foreign)}.")
 
 
 def clean_subagents(entries: Any) -> list[dict[str, Any]]:

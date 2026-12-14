@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from django_ai_sdk.integrations.base import owner_permits
 from django_ai_sdk.integrations.messaging import Recipient
 from django_ai_sdk.integrations.registry import get_registered_integration, invalidate_db_rows_cache
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
@@ -82,11 +83,7 @@ class IntegrationAccount(models.Model):
             raise ValidationError(errors)
 
     def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-        if self.owner_id is None:
-            return True
-        if user is None or not user.is_authenticated:
-            return False
-        return bool(getattr(user, "is_superuser", False)) or self.owner_id == user.pk
+        return owner_permits(self.owner_id, user)
 
     def is_name_taken(self) -> bool:
         if get_registered_integration(self.name) is not None:

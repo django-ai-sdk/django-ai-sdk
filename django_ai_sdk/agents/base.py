@@ -29,7 +29,7 @@ from django_ai_sdk.conversation.utils import (
 from django_ai_sdk.durable import streams
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
 from django_ai_sdk.integrations.base import IntegrationStatus
-from django_ai_sdk.integrations.registry import get_integrations
+from django_ai_sdk.integrations.registry import get_integrations, get_owned_integrations
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import (
     BasePermission,
@@ -701,13 +701,16 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     #: Integration names (registry keys); every tool of each reaches this agent.
     integrations: list[str] = []
 
+    #: Also give each user the integrations they own (their own MCP servers and APIs).
+    owned_integrations: bool = False
+
     async def _allowed_integrations(
         self, user: AbstractBaseUser | AnonymousUser | None = None
     ) -> list[Any]:
-        if not self.integrations:
-            return []
-        services = (await get_integrations(self.integrations)).values()
-        return [s for s in services if await s.has_perms(user, Operation.USE_INTEGRATION)]
+        services = await get_integrations(self.integrations) if self.integrations else {}
+        if self.owned_integrations:
+            services = {**services, **await get_owned_integrations(user)}
+        return [s for s in services.values() if await s.has_perms(user, Operation.USE_INTEGRATION)]
 
     async def _get_integration_tools(
         self,

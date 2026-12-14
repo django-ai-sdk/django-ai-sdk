@@ -46,10 +46,15 @@ class IntegrationService:
     async def list_for_user(
         cls, user: AbstractBaseUser | AnonymousUser | None
     ) -> list[IntegrationOut]:
-        """Every integration user may use, with live status, fetched concurrently."""
+        """Everyone's integrations and user's own, with live status.
+
+        Another user's own integration is left out, even for a superuser who may use it.
+        """
         integrations = await get_all_integrations()
 
         async def _row(name: str, integration: Integration) -> IntegrationOut | None:
+            if integration.is_owned_by_another(user):
+                return None
             if not await integration.has_perms(user, Operation.USE_INTEGRATION):
                 return None
             status, _tool_names = await _safe_status_and_tools(name, integration, user)
@@ -64,6 +69,7 @@ class IntegrationService:
                 connect_kind=integration.connect_kind,
                 detail=integration.detail,
                 connected=status == IntegrationStatus.ACTIVE,
+                owned=integration.is_owned_by(user),
             )
 
         rows = await asyncio.gather(

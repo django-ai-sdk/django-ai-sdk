@@ -68,8 +68,18 @@ class OpenAPIIntegrationConfig(models.Model):
     enabled = models.BooleanField(
         default=True, help_text="Unchecking removes it from the registry immediately."
     )
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="openapi_integrations",
+        help_text="Only this user may use the API; empty is everyone's.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    owner_id: int | None
 
     class Meta:
         app_label = "django_ai_sdk_openapi"
@@ -110,7 +120,9 @@ class OpenAPIIntegrationConfig(models.Model):
         """This row as an integration; one without a shared key needs setup, never raises."""
         from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 
-        return OpenAPIIntegration(self)
+        integration = OpenAPIIntegration(self)
+        integration.owner_id = self.owner_id
+        return integration
 
 
 class OpenAPICredential(models.Model):

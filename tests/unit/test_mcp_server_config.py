@@ -242,3 +242,91 @@ class TestUrlValidation:
             name="ssrf-5", url="https://zendesk.example.com/mcp", auth="static"
         )
         assert row.pk is not None
+
+
+class TestOwnedServer:
+    async def test_only_its_owner_uses_an_owned_server(self):
+        from django_ai_sdk.integrations.registry import get_owned_integrations
+        from django_ai_sdk.integrations.services import IntegrationService
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await MCPServerConfig.objects.acreate(
+            name="mine", url="https://mine.example.com/mcp", auth="static", owner=owner
+        )
+        await MCPServerConfig.objects.acreate(
+            name="team", url="https://team.example.com/mcp", auth="static"
+        )
+
+        integration = (await get_integrations(["mine"]))["mine"]
+        assert await integration.has_perms(owner)
+        assert not await integration.has_perms(other)
+        assert list(await get_owned_integrations(owner)) == ["mine"]
+        assert await get_owned_integrations(other) == {}
+
+        listed = {row.name: row.owned for row in await IntegrationService.list_for_user(other)}
+        assert "mine" not in listed
+        assert listed.get("team") is False
+        admin = await UserFactory.acreate(is_superuser=True)
+        assert "mine" not in {row.name for row in await IntegrationService.list_for_user(admin)}
+
+    async def test_an_agent_gives_the_owner_their_own_servers(self):
+        from django_ai_sdk.agents.base import Agent
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await MCPServerConfig.objects.acreate(
+            name="mine-too", url="https://mine.example.com/mcp", auth="static", owner=owner
+        )
+
+        class PersonalAgent(Agent):
+            _skip_auto_register = True
+            owned_integrations = True
+
+        agent = PersonalAgent()
+        assert [i.name for i in await agent._allowed_integrations(owner)] == ["mine-too"]
+        assert await agent._allowed_integrations(other) == []
+        agent.owned_integrations = False
+        assert await agent._allowed_integrations(owner) == []
+
+    async def test_an_assistant_takes_only_shared_and_its_editors_own_servers(self):
+        from django_ai_sdk.agents.models import AgentUser
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.errors import UserError
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await MCPServerConfig.objects.acreate(
+            name="mine", url="https://mine.example.com/mcp", auth="static", owner=owner
+        )
+        await MCPServerConfig.objects.acreate(
+            name="team", url="https://team.example.com/mcp", auth="static"
+        )
+
+        with pytest.raises(UserError, match="Integrations of another user: mine"):
+            await AgentService.create_runtime_agent(
+                {"name": "Helper", "integrations": ["team", "mine"]}, user=other
+            )
+        with pytest.raises(UserError, match="Unknown integrations: gone"):
+            await AgentService.create_runtime_agent(
+                {"name": "Helper", "integrations": ["gone"]}, user=owner
+            )
+        config = await AgentService.create_runtime_agent(
+            {"name": "Helper", "integrations": ["team", "mine"]}, user=owner
+        )
+        await AgentUser.objects.acreate(agent=config, user=other, can_manage=True)
+
+        # A co-editor keeps what is there, but adds nothing of someone else's.
+        await AgentService.update_runtime_agent(
+            str(config.id), {"integrations": ["mine", "team"]}, user=other
+        )
+        await AgentService.update_runtime_agent(
+            str(config.id), {"integrations": ["team"]}, user=other
+        )
+        with pytest.raises(UserError, match="Integrations of another user: mine"):
+            await AgentService.update_runtime_agent(
+                str(config.id), {"integrations": ["team", "mine"]}, user=other
+            )

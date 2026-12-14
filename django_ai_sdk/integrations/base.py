@@ -37,6 +37,15 @@ class IntegrationStatus(StrEnum):
     DISCONNECTED = "disconnected"
 
 
+def owner_permits(owner_id: Any, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+    """Everyone's when owner_id is None, else only the owner's (superusers may use any)."""
+    if owner_id is None:
+        return True
+    if user is None or not user.is_authenticated:
+        return False
+    return bool(getattr(user, "is_superuser", False)) or owner_id == user.pk
+
+
 class Integration(ABC):
     name: str = ""
     label: str = ""
@@ -58,6 +67,23 @@ class Integration(ABC):
     detail: str | None = None
 
     account: IntegrationAccount | None = None
+
+    #: The user a database row belongs to; None is everyone's. An account's owner wins.
+    owner_id: Any = None
+
+    def get_owner_id(self) -> Any:
+        return self.account.owner_id if self.account is not None else self.owner_id
+
+    def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        return owner_permits(self.get_owner_id(), user)
+
+    def is_owned_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        owner_id = self.get_owner_id()
+        return owner_id is not None and user is not None and owner_id == user.pk
+
+    def is_owned_by_another(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        owner_id = self.get_owner_id()
+        return owner_id is not None and owner_id != getattr(user, "pk", None)
 
     def secret(self, key: str, default: str = "") -> str:
         """The bound account's KEY, else AI_SDK_INTEGRATIONS[self.name][KEY], else ``default``."""
@@ -147,7 +173,7 @@ class Integration(ABC):
         from django_ai_sdk.permissions import get_integration_permissions
         from django_ai_sdk.permissions import has_perms as has_user_perms
 
-        if self.account is not None and not self.account.is_usable_by(user):
+        if not self.is_usable_by(user):
             if raise_on_deny:
                 raise PermissionDenied(f"{self.name!r} belongs to another user")
             return False

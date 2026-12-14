@@ -19,6 +19,8 @@ class IntegrationOut(BaseModel):
     connect_kind: str | None = None
     detail: str | None = None
     connected: bool | None = None
+    #: The user's own integration, not everyone's.
+    owned: bool = False
 
 
 class AgentIntegrationStatus(BaseModel):
