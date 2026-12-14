@@ -781,10 +781,6 @@ class WorkflowViewSet(ApiViewSet):
 
     @action(detail=True, methods=["post"], url_path=rf"steps/(?P<step>{ID})/test")
     def test_step(self, request: Request, workflow_id: str, step: str) -> Response:
-        """Run one step on sample data, of the stored definition or the unsaved one sent.
-
-        Nothing is recorded and no listener or trigger fires. Approval steps cannot be tested.
-        """
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -843,7 +839,6 @@ class WorkflowViewSet(ApiViewSet):
 
     @action(detail=False, methods=["get"], url_path="approvals")
     def list_approvals(self, request: Request) -> Response:
-        """The approval steps waiting for a decision the current user may make, oldest first."""
         return Response(workflow_services.list_workflow_approvals(user=request.user))
 
     @action(detail=False, methods=["get"], url_path="triggers")

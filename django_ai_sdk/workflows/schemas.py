@@ -327,8 +327,6 @@ def _type_kwargs(annotation: Any, where: str) -> dict[str, Any]:
 
 
 class SetupIssue(BaseModel):
-    """Something a draft still needs before it can run or be switched on."""
-
     step: str = ""
     field: str
     code: str

@@ -70,7 +70,6 @@ def validate_name(name: str) -> None:
 
 
 def get_workflow_issues(definition: WorkflowDefinition) -> list[SetupIssue]:
-    """What a stored draft still needs before it runs: agents to pick, questions to ask."""
     issues: list[SetupIssue] = []
     for step in definition.steps:
         step_label = step.title or step.name
@@ -100,7 +99,6 @@ def format_issues(issues: list[SetupIssue]) -> str:
 
 
 def validate_definition(definition: WorkflowDefinition, *, draft: bool = False) -> None:
-    """Raise ImproperlyConfigured if `definition` is broken. A `draft` may still lack agents."""
     from django_ai_sdk.workflows.definitions import get_step_registry
     from django_ai_sdk.workflows.listeners import get_listener_registry
     from django_ai_sdk.workflows.runner import validate_steps
@@ -255,7 +253,6 @@ def definition_of(row: Workflow) -> WorkflowDefinition:
 
 
 def get_stored_workflow_issues(row: Workflow) -> list[SetupIssue]:
-    """The setup issues of a stored row; one `invalid` issue if it no longer loads."""
     from pydantic import ValidationError
 
     from django_ai_sdk.workflows.schemas import WorkflowDefinition

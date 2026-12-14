@@ -262,10 +262,6 @@ async def run_single_step(
     user: AbstractBaseUser | AnonymousUser | None = None,
     workflow: str = "",
 ) -> StepOutcome:
-    """Run step `name` alone, as a run would, with `earlier` as the completed steps' outputs.
-
-    No listener hears it and nothing is recorded.
-    """
     validate_steps(steps)
     position = next(index for index, step in enumerate(steps) if step.name == name)
     target = steps[position]

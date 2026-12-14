@@ -104,8 +104,6 @@ async def _resync_schedules(key: str) -> None:
 
 
 class WorkflowNotReady(UserError):
-    """A draft still needs setup, so it neither runs nor switches on."""
-
     code = ErrorCode.CONFLICT
 
 
@@ -324,10 +322,6 @@ class WorkflowService(PermissionsMixin):
         user: AbstractBaseUser | AnonymousUser | None = None,
         limit: int = APPROVALS_LIMIT,
     ) -> list[dict[str, Any]]:
-        """The approval steps waiting for a decision `user` may make, oldest first.
-
-        The same checks as `decide`; a user who may not approve gets an empty list.
-        """
         from django_ai_sdk.workflows.models import StepRun, WorkflowRun
 
         if not await cls.has_perms(user, Operation.APPROVE_WORKFLOW, raise_on_deny=False):
@@ -508,7 +502,6 @@ class WorkflowService(PermissionsMixin):
         user: AbstractBaseUser | AnonymousUser | None = None,
         active: bool | None = None,
     ) -> Any:
-        """Store a workflow. One that still needs setup is saved switched off, as a draft."""
         from django_ai_sdk.workflows.models import Workflow
 
         await cls.has_perms(user, Operation.MANAGE_WORKFLOW, raise_on_deny=True)
@@ -553,9 +546,6 @@ class WorkflowService(PermissionsMixin):
         workflow: WorkflowDefinition | None = None,
         active: bool | None = None,
     ) -> Any:
-        """A draft may be saved switched off; switching on, or saving an unfinished
-        definition over a workflow that is on, raises `WorkflowNotReady`.
-        """
         record = await cls.get(workflow_id, user=user)
         if workflow is not None:
             validate_submitted_definition(workflow, draft=True)
@@ -589,9 +579,6 @@ class WorkflowService(PermissionsMixin):
         inputs: dict[str, Any] | None = None,
         earlier: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Run one step of a stored workflow (or of `workflow`, its unsaved edit) on sample
-        data. No run is recorded and no listener or trigger fires; the step acts as `user`.
-        """
         record = await cls.get(workflow_id, user=user)
         if workflow is None:
             try:

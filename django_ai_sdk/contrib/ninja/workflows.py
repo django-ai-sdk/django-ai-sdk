@@ -72,7 +72,6 @@ async def list_workflow_listeners(request: HttpRequest) -> Any:
 
 @routes.get("/workflows/approvals/", response=list[WorkflowApprovalItem])
 async def list_workflow_approvals(request: HttpRequest) -> Any:
-    """The approval steps waiting for a decision the current user may make, oldest first."""
     return await WorkflowService.list_approvals(user=request.user)
 
 
@@ -108,7 +107,6 @@ async def list_workflows(
     offset: Offset = 0,
     active_only: bool = True,
 ) -> Any:
-    """Stored workflows; pass `active_only=false` to include ones switched off and drafts."""
     records = await WorkflowService.list_workflows(
         user=request.user, active_only=active_only, limit=limit, offset=offset
     )
@@ -192,10 +190,6 @@ async def update_workflow(
 async def test_workflow_step(
     request: HttpRequest, workflow_id: str, step: str, payload: WorkflowStepTestRequest
 ) -> Any:
-    """Run one step on sample data, of the stored definition or the unsaved one sent.
-
-    Nothing is recorded and no listener or trigger fires. Approval steps cannot be tested.
-    """
     return await WorkflowService.test_step(
         workflow_id,
         step,
