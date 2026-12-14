@@ -11,6 +11,7 @@ from django_ai_sdk.oversight.authoring.schemas import (
     LensEnabledIn,
     PolicyIn,
     PolicyOut,
+    ResolvedPolicyOut,
     RuleModeIn,
     TryIn,
     TryOut,
@@ -33,6 +34,11 @@ async def list_oversight_authored_policies(request: HttpRequest) -> Any:
 @routes.get("/oversight/authoring/policies/{name}/", response=PolicyOut)
 async def get_oversight_authored_policy(request: HttpRequest, name: str) -> Any:
     return found(await AuthoringService.get_policy(name, user=request.user), "Policy")
+
+
+@routes.get("/oversight/authoring/policies/{name}/resolved/", response=ResolvedPolicyOut)
+async def get_oversight_resolved_policy(request: HttpRequest, name: str) -> Any:
+    return found(await AuthoringService.get_resolved_policy(name, user=request.user), "Policy")
 
 
 @routes.put("/oversight/authoring/policies/{name}/", response=PolicyOut)

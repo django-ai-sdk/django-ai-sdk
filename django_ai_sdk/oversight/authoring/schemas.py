@@ -101,12 +101,53 @@ class CatalogOut(BaseModel):
     must_extend: list[str]
 
 
+class ResolvedLensOut(BaseModel):
+    name: str
+    label: str
+    question: str
+    subject: str
+    stages: list[str]
+    answer: str
+    answer_options: dict[str, Any] = Field(default_factory=dict)
+    judges: list[str]
+    min_confidence: float
+    enabled: bool
+    #: The policy that declares it.
+    source: str
+
+
+class ResolvedRuleOut(BaseModel):
+    name: str
+    description: str
+    when: dict[str, Any]
+    then: list[dict[str, Any]]
+    mode: str
+    notice: str = ""
+    #: The policy that declares it.
+    source: str
+
+
+class ResolvedPolicyOut(BaseModel):
+    """A policy as it runs: its own parts and every part it inherits, for an editor."""
+
+    name: str
+    label: str
+    description: str
+    origin: str
+    extends: list[str]
+    lenses: list[ResolvedLensOut]
+    rules: list[ResolvedRuleOut]
+
+
 __all__ = [
     "ActiveIn",
     "CatalogOut",
     "LensEnabledIn",
     "PolicyIn",
     "PolicyOut",
+    "ResolvedLensOut",
+    "ResolvedPolicyOut",
+    "ResolvedRuleOut",
     "RuleModeIn",
     "StageOut",
     "TryIn",

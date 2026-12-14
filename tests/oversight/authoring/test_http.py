@@ -175,3 +175,37 @@ class TestRoutes:
     async def test_a_stranger_is_turned_away(self):
         response = await AsyncClient().get(f"{BASE}/policies/")
         assert response.status_code == 401
+
+
+@pytest.mark.django_db(transaction=True)
+class TestResolvedPolicy:
+    async def test_a_policy_shows_its_own_and_inherited_parts(self):
+        client = await browser(AUTHOR, VIEW)
+        await client.put(f"{BASE}/policies/refunds/", refunds(), content_type="application/json")
+
+        resolved = (await client.get(f"{BASE}/policies/refunds/resolved/")).json()
+
+        assert (resolved["origin"], resolved["extends"]) == ("authored", ["au-base"])
+        lenses = {lens["name"]: lens for lens in resolved["lenses"]}
+        assert (lenses["refund"]["source"], lenses["mentions_x"]["source"]) == (
+            "refunds",
+            "au-base",
+        )
+        assert lenses["refund"]["stages"] == ["gate"]
+        rules = {rule["name"]: rule for rule in resolved["rules"]}
+        assert rules["block_x"]["source"] == "au-base"
+        assert rules["no_refunds"]["when"] == {"lens": "refund", "op": "is_true"}
+        assert rules["no_refunds"]["then"][0]["message"] == "Refunds go through support."
+
+    async def test_a_built_in_policy_resolves_too(self):
+        client = await browser(VIEW)
+
+        resolved = await client.get(f"{BASE}/policies/security/resolved/")
+
+        assert resolved.status_code == 200, resolved.content
+        assert resolved.json()["origin"] != "authored"
+        assert (await client.get(f"{BASE}/policies/nope/resolved/")).status_code == 404
+
+    async def test_only_who_may_see_authoring(self):
+        client = await browser()
+        assert (await client.get(f"{BASE}/policies/security/resolved/")).status_code == 403

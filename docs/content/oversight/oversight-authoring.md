@@ -44,6 +44,7 @@ With the app installed, `get_oversight_router()` also serves its routes, next to
 | `GET /oversight/authoring/catalog/` | | `VIEW_OVERSIGHT_AUTHORING` |
 | `GET /oversight/authoring/policies/` | | `VIEW_OVERSIGHT_AUTHORING` |
 | `GET /oversight/authoring/policies/{name}/` | | `VIEW_OVERSIGHT_AUTHORING` |
+| `GET /oversight/authoring/policies/{name}/resolved/` | | `VIEW_OVERSIGHT_AUTHORING` |
 | `PUT /oversight/authoring/policies/{name}/` | a definition | `AUTHOR_OVERSIGHT` |
 | `PATCH /oversight/authoring/policies/{name}/` | `{"is_active": false}` | `AUTHOR_OVERSIGHT` |
 | `PATCH /oversight/authoring/policies/{name}/rules/{rule}/` | `{"mode": "off" \| "report" \| "enforce"}` | `AUTHOR_OVERSIGHT` |
@@ -148,6 +149,8 @@ Toggling a rule or lens it inherits returns 400. Each toggle is checked like a s
 Deleting the policy is different from turning it off. Its name is gone, so turns that name it are refused (unless `FAIL_MODE` is `"open"`). A policy cannot be deleted while it is `DEFAULT_POLICY`, or while an agent class's `oversight` attribute is its class. The check cannot see a `get_oversight()` that looks the policy up with `get_policy_class()` on each turn: once the policy is deleted, that agent's turns are refused.
 
 ## Try before saving
+
+`GET .../resolved/` returns any policy, built-in or authored, as it runs: every lens and rule, inherited ones included, each with the policy it comes from (`source`). An editor uses it to show what a policy checks, and which parts are its own to change.
 
 `POST .../try/` runs a draft (or, without `definition`, the saved one) over one exchange through gate, the tool calls, finish and reflect, and records no turn. It is the same `dry_run` code uses. Its judges are real, so a judge it names is called and costs what a turn costs. Trying needs `AUTHOR_OVERSIGHT`.
 

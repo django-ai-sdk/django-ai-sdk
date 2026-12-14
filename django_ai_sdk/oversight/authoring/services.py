@@ -21,15 +21,23 @@ from django_ai_sdk.oversight.authoring.schemas import (
     CatalogOut,
     PolicyIn,
     PolicyOut,
+    ResolvedLensOut,
+    ResolvedPolicyOut,
+    ResolvedRuleOut,
     StageOut,
     TryIn,
     TryOut,
 )
 from django_ai_sdk.oversight.conf import setting as oversight_setting
-from django_ai_sdk.oversight.judges.base import alias_table, registered_judges
+from django_ai_sdk.oversight.judges.base import alias_table, judge_label, registered_judges
 from django_ai_sdk.oversight.lenses import answer_options
 from django_ai_sdk.oversight.permissions import OversightAccess, reader_id
-from django_ai_sdk.oversight.registry import find_policy_class, get_policies, run_policy_loaders
+from django_ai_sdk.oversight.registry import (
+    find_policy_class,
+    get_policies,
+    get_resolved_policy,
+    run_policy_loaders,
+)
 from django_ai_sdk.oversight.rules import ACTION_KINDS, META_OPS, OPS
 from django_ai_sdk.oversight.trial import dry_run
 from django_ai_sdk.oversight.types import Mode, Stage, Subject
@@ -39,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from django_ai_sdk.oversight.authoring.models import AuthoredPolicy
+    from django_ai_sdk.oversight.policy import ResolvedPolicy
     from django_ai_sdk.types import UserType
 
 VIEW = Operation.VIEW_OVERSIGHT_AUTHORING
@@ -83,6 +92,16 @@ class AuthoringService(OversightAccess):
         await run_policy_loaders()
         row = await AuthoredPolicy.objects.filter(name=name).afirst()
         return _policy_out(row) if row else None
+
+    @classmethod
+    async def get_resolved_policy(cls, name: str, *, user: UserType) -> ResolvedPolicyOut | None:
+        """Any policy as it runs, inherited parts included, each with the policy it comes from."""
+        await cls.has_perms(user, VIEW)
+        await run_policy_loaders()
+        resolved = await get_resolved_policy(name)
+        if resolved is None:
+            return None
+        return _resolved_out(resolved)
 
     @classmethod
     async def save_policy(cls, name: str, change: PolicyIn, *, user: UserType) -> PolicyOut:
@@ -242,6 +261,44 @@ def _dependents(name: str) -> list[str]:
     if named:
         found.append(f"agents {named} name it in code")
     return found
+
+
+def _resolved_out(resolved: ResolvedPolicy) -> ResolvedPolicyOut:
+    return ResolvedPolicyOut(
+        name=resolved.name,
+        label=str(resolved.label or resolved.name),
+        description=str(resolved.description or ""),
+        origin=resolved.origin,
+        extends=list(resolved.extends),
+        lenses=[
+            ResolvedLensOut(
+                name=lens.name,
+                label=str(lens.label or ""),
+                question=str(lens.question or ""),
+                subject=lens.subject,
+                stages=list(lens.stages),
+                answer=lens.answer.kind,
+                answer_options=lens.answer.describe(),
+                judges=[judge_label(spec) for spec in lens.usable_judges()],
+                min_confidence=lens.min_confidence,
+                enabled=lens.enabled,
+                source=resolved.sources.get(f"lens:{lens.name}", resolved.name),
+            )
+            for lens in resolved.lenses.values()
+        ],
+        rules=[
+            ResolvedRuleOut(
+                name=rule.name,
+                description=str(rule.description or ""),
+                when=rule.when.to_dict(),
+                then=[action.to_dict() for action in rule.then],
+                mode=rule.mode or Mode.REPORT,
+                notice=str(rule.notice or ""),
+                source=resolved.sources.get(f"rule:{rule.name}", resolved.name),
+            )
+            for rule in resolved.rules.values()
+        ],
+    )
 
 
 def _policy_out(row: AuthoredPolicy) -> PolicyOut:
