@@ -1742,26 +1742,30 @@ class TestIntegrationService:
 
         assert [r.name for r in rows] == ["visible"]
 
-    async def test_a_bot_account_is_listed_for_its_owner_only(self):
-        from types import SimpleNamespace
-
+    async def test_an_owned_account_is_usable_by_its_owner_only(self):
         from django_ai_sdk.integrations.models import IntegrationAccount
-        from django_ai_sdk.integrations.services import is_listed_for
+        from django_ai_sdk.integrations.weather.integration import WeatherIntegration
+        from django_ai_sdk.permissions import PermissionDenied
         from tests.factories.db import UserFactory
 
         owner = await UserFactory.acreate()
         other = await UserFactory.acreate()
         admin = await UserFactory.acreate(is_superuser=True)
-        owned = IntegrationAccount(integration_type="telegram", name="telegram-own", owner=owner)
-        shared = IntegrationAccount(integration_type="telegram", name="telegram-shared")
-        owned_bot = SimpleNamespace(account=owned)
-        shared_bot = SimpleNamespace(account=shared)
+        owned = IntegrationAccount(integration_type="weather", name="weather-own", owner=owner)
+        shared = IntegrationAccount(integration_type="weather", name="weather-shared")
 
-        assert is_listed_for(owned_bot, owner)
-        assert not is_listed_for(owned_bot, other)
-        assert is_listed_for(owned_bot, admin)
-        assert not is_listed_for(owned_bot, None)
-        assert is_listed_for(shared_bot, other)
+        assert owned.is_usable_by(owner)
+        assert not owned.is_usable_by(other)
+        assert owned.is_usable_by(admin)
+        assert not owned.is_usable_by(None)
+        assert shared.is_usable_by(other)
+
+        integration = WeatherIntegration()
+        integration.account = owned
+        assert await integration.has_perms(owner)
+        assert not await integration.has_perms(other)
+        with pytest.raises(PermissionDenied):
+            await integration.has_perms(other, raise_on_deny=True)
 
     async def test_list_for_user_isolates_a_broken_integration(self):
         from django_ai_sdk.integrations.base import IntegrationStatus

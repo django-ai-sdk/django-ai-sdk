@@ -311,6 +311,9 @@ config = await AgentService.create_runtime_agent(
         "tools": ["get_today", "get_memory_files"],
         "integrations": ["linear"],
         "title_generation": True,
+        "subagents": [
+            {"agent": str(research.id), "description": "Use this for web research.", "max_tool_calls": 10},
+        ],
     },
     user=request.user,
 )
@@ -343,6 +346,18 @@ AI_SDK_RUNTIME_AGENT_TOOLS = {
 ```
 
 `AgentService.get()` resolves runtime agents by their settings row ID, so the chat and thread endpoints work for them unchanged.
+
+`subagents` lists the agents this one may delegate to. Each item has the fields of [`SubAgent`](../agents/agents.md#subagent-settings):
+
+```json
+"subagents": [
+  {"agent": "8f1c2d3e-...", "description": "Use this for web research.", "max_tool_calls": 10}
+]
+```
+
+`agent` is a runtime agent's id, or a registered agent's id or name. `description` (default `""`) and `max_tool_calls` (default `null`) are optional. A plain id string, such as `["8f1c2d3e-..."]`, is accepted and stored as `{"agent": "8f1c2d3e-...", "description": "", "max_tool_calls": null}`. The runtime-agent endpoints return the object form. An empty `agent`, an unknown key or a `max_tool_calls` below 1 is refused: `422` from the Ninja API, `400` from DRF. A user gets only the subagents they may view.
+
+Set `"hidden": true` on a runtime agent to leave it out of the agents list (`GET /agents/`). It still runs as a subagent and through the chat endpoints by its id.
 
 ---
 

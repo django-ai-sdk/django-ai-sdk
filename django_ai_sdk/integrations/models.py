@@ -14,6 +14,9 @@ from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.contrib.auth.models import AnonymousUser
+
     from django_ai_sdk.integrations.base import Integration
 
 logger = get_logger(__name__)
@@ -77,6 +80,13 @@ class IntegrationAccount(models.Model):
             )
         if errors:
             raise ValidationError(errors)
+
+    def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        if self.owner_id is None:
+            return True
+        if user is None or not user.is_authenticated:
+            return False
+        return bool(getattr(user, "is_superuser", False)) or self.owner_id == user.pk
 
     def is_name_taken(self) -> bool:
         if get_registered_integration(self.name) is not None:

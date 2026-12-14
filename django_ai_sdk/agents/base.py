@@ -16,6 +16,7 @@ from django_ai_sdk.adapters.citations import (
 from django_ai_sdk.agents.attachments import InlineFileCapability
 from django_ai_sdk.agents.mixins import AgentInfoMixin
 from django_ai_sdk.agents.registry import registry
+from django_ai_sdk.agents.schemas import SubAgent, as_subagent
 from django_ai_sdk.common import (
     ChatMessage,
     Prompt,
@@ -152,7 +153,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     tool_artifacts: dict[str, ToolArtifact] = {}
 
-    agents: list[type[Agent] | Agent] = []
+    agents: list[SubAgent | str | type[Agent] | Agent] = []
 
     max_agent_steps: int = 6
     max_tool_calls: int | None = 6
@@ -299,9 +300,10 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             return base
 
         delgators = "\n".join(
-            f"- {subagent.name}: {subagent.description or subagent.__doc__ or 'no description'}"
-            for subagent in self.agents
-            if subagent is not self.__class__
+            f"- {spec.agent.name}: "
+            f"{spec.description or spec.agent.description or spec.agent.__doc__ or 'no description'}"
+            for spec in map(as_subagent, self.agents)
+            if not isinstance(spec.agent, str) and spec.agent is not self.__class__
         )
         if not delgators:
             return base
@@ -416,7 +418,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     async def get_agents(
         self, user: AbstractBaseUser | AnonymousUser | None = None
-    ) -> list[type[Agent] | Agent]:
+    ) -> list[SubAgent | str | type[Agent] | Agent]:
         """The subagents for this turn: classes, or instances such as a RuntimeAgent."""
         return list(self.agents)
 
@@ -451,6 +453,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.agents.subagent import (
             SubagentStreamFilter,
             build_subagent,
+            resolve_subagent,
             subagent_key,
             subagent_response,
             subagent_tool_name,
@@ -461,7 +464,11 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         seen: set[str] = {self.agent_id}
         used_names: set[str] = set()
 
-        for entry in await self.get_agents(user):
+        for item in await self.get_agents(user):
+            spec = as_subagent(item)
+            entry = await resolve_subagent(spec.agent)
+            if entry is None:
+                continue
             key = subagent_key(entry)
             if key in seen or entry is self.__class__:
                 continue
@@ -469,14 +476,18 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             subagent_cls = entry if isinstance(entry, type) else type(entry)
 
             try:
-                await AgentService.has_perms(user, Operation.VIEW_AGENT, agent=entry)
+                # Membership of a runtime agent is checked on its row, as in get_agent_info
+                config = None if isinstance(entry, type) or not entry.is_runtime else entry.config
+                await AgentService.has_perms(user, Operation.VIEW_AGENT, obj=config, agent=entry)
             except PermissionDenied:
                 logger.info(
                     f"Skipping subagent {subagent_cls.__name__!r}: user lacks VIEW_AGENT permission"
                 )
                 continue
 
-            built = await build_subagent(entry, thread_id=thread_id, user=user)
+            built = await build_subagent(
+                entry, thread_id=thread_id, user=user, max_tool_calls=spec.max_tool_calls
+            )
             if built is None:
                 continue
             haystack_agent, subagent = built
@@ -500,7 +511,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                     ),
                     name=name,
                     description=(
-                        entry.description or f"Delegate this task to {subagent_cls.__name__}."
+                        spec.description
+                        or entry.description
+                        or f"Delegate this task to {subagent_cls.__name__}."
                     ),
                     parameters={
                         "type": "object",

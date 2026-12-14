@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from django_ai_sdk.agents.schemas import SubAgent
+
 
 class MessagePart(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -124,6 +126,8 @@ class AgentSettingsCreateIn(BaseModel):
     file_upload: bool = False
     vision: bool = False
     required_tools: list[str] = []
+    subagents: list[SubAgent] = []
+    hidden: bool = False
 
 
 class AgentSettingsUpdateIn(BaseModel):
@@ -141,6 +145,8 @@ class AgentSettingsUpdateIn(BaseModel):
     file_upload: bool | None = None
     vision: bool | None = None
     required_tools: list[str] | None = None
+    subagents: list[SubAgent] | None = None
+    hidden: bool | None = None
     active: bool | None = None
 
 

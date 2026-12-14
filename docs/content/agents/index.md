@@ -17,4 +17,12 @@ GitHub, Linear, weather, MCP
 :::card[Skills]{href="skills.md"}
 Instructions an agent loads when a task needs them
 :::
+
+:::card[Integration accounts]{href="accounts.md"}
+Shared keys, owned accounts, per-user MCP
+:::
+
+:::card[Decisions]{href="decisions.md"}
+Route a text to a label and run its handler
+:::
 ::::
