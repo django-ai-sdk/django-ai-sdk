@@ -81,7 +81,7 @@ outcomes = await run_steps(
 | `agent` | An `Agent` subclass, for a step written in code. |
 | `agent_id` | An id resolved through `AgentService`, for a step compiled from JSON. |
 | `schema` | A pydantic model, passed as the agent's `response_format`. Nested output is expressible. A result that does not come back as that model fails the step. The step's output is the model dumped to JSON, a dict, not a model instance. |
-| `instructions` | A system prompt replacing the agent's own. Empty keeps the agent's. Only code steps set it. A JSON definition cannot. |
+| `instruction` | What this step asks the agent to do, sent as the last user message after its inputs. The agent keeps its own system prompt. A JSON definition sets it as `instruction`. |
 | `history` | Names of the inputs to send as the conversation. The author names them per step, whether the step comes from code or JSON. A `str` input is one user turn; a `list` is a conversation of messages, message dicts, or strings. Only user and assistant turns are allowed. A `system` message fails the step. |
 
 It sends the inputs named in `history` as the transcript, then one turn. Override the async `user_message(ctx)` to write that turn, or `messages(ctx)` to write the whole conversation. Both may query. By default the turn is what the steps in `requires` produced, each under a `[name]` heading. A `None` result is reported as `failed`, not stored.
