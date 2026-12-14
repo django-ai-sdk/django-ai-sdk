@@ -105,6 +105,23 @@ class TestTheSchemaHoldsTheAuthorToACoherentStep:
         with pytest.raises(ValidationError):
             StepDefinition(type="shout", name="")
 
+    def test_an_agent_step_carries_its_instruction_to_the_compiled_step(self):
+        spec = WorkflowDefinition(
+            steps=[StepDefinition(name="poem", agent_id="a1", instruction="Write a poem.")]
+        )
+
+        (step,) = compile_steps(spec)
+
+        assert step.instruction == "Write a poem."
+
+    def test_a_registered_step_may_not_carry_an_instruction(self):
+        with pytest.raises(ValidationError, match="no instruction"):
+            StepDefinition(type="shout", name="loud", instruction="Louder.")
+
+    def test_an_instruction_has_a_length_limit(self):
+        with pytest.raises(ValidationError):
+            StepDefinition(name="poem", agent_id="a1", instruction="x" * 4001)
+
     def test_a_registered_step_may_not_carry_an_agent_id(self):
         with pytest.raises(ValidationError, match="agent_id"):
             StepDefinition(type="shout", name="loud", agent_id="a1")
@@ -459,7 +476,7 @@ class TestCompiling:
         assert step.agent_id == "a1"
         assert step.agent is None
         assert step.history == ("prompt",)
-        assert step.instructions == ""
+        assert step.instruction == ""
         assert step.schema is not None
 
     def test_an_agent_step_without_history_sends_no_transcript(self):
@@ -483,7 +500,11 @@ class TestCompiling:
     @override_settings(AI_SDK_WORKFLOWS={"LISTENERS": {}})
     def test_an_unregistered_step_listener_is_refused(self):
         spec = WorkflowDefinition(
-            steps=[StepDefinition(name="a", agent_id="a1", listeners=[ListenerDefinition(type="quiet")])]
+            steps=[
+                StepDefinition(
+                    name="a", agent_id="a1", listeners=[ListenerDefinition(type="quiet")]
+                )
+            ]
         )
 
         with pytest.raises(ImproperlyConfigured, match="not registered"):

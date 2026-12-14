@@ -164,7 +164,7 @@ class AgentStep(Step):
 
     schema: type[BaseModel] | None = None
 
-    instructions: str = ""
+    instruction: str = ""
 
     history: tuple[str, ...] = ()
 
@@ -174,10 +174,6 @@ class AgentStep(Step):
         from django_ai_sdk.agents.services import AgentService
 
         return await AgentService.get(self.agent_id)
-
-    async def system_prompt(self, ctx: WorkflowContext) -> str | None:
-        """The override this step declares, or None to keep the agent's own."""
-        return self.instructions or None
 
     async def user_message(self, ctx: WorkflowContext) -> str:
         """By default, what the steps it requires produced."""
@@ -208,7 +204,9 @@ class AgentStep(Step):
         return transcript
 
     async def messages(self, ctx: WorkflowContext) -> list[ChatMessage]:
-        turn = await self.user_message(ctx)
+        turn = "\n\n".join(
+            part for part in (await self.user_message(ctx), self.instruction) if part
+        )
         history = self.transcript(ctx)
         return [*history, ChatMessage(role="user", content=turn)] if turn else history
 
@@ -223,7 +221,6 @@ class AgentStep(Step):
         try:
             result = await agent.run(
                 messages,
-                system_prompt=await self.system_prompt(ctx),
                 user=ctx.user,
                 channel=self.channel(ctx),
                 **response_format,
