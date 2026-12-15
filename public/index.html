@@ -2064,6 +2064,7 @@
     .install-copy:hover { background: #eae7de; color: #14140f; }
     .install-copy.is-copied { color: #1f9d5c; }
 
+    .studio-sprout { width: auto; image-rendering: pixelated; flex-shrink: 0; }
     .icon-box { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 1rem; }
 
     /* centred, but kept on the 8px grid from the section's left edge */
@@ -3242,7 +3243,8 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
       <span class="index-label">05 / Studio</span>
     </div>
 
-    <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4">
+    <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4 flex items-center gap-3">
+      <img src="studio-sprout.svg" alt="" class="studio-sprout h-[31.5px]" />
       See it all running in Studio.
     </p>
     <p class="text-text-secondary max-w-2xl mb-10 leading-relaxed">
@@ -3263,7 +3265,8 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
     </div>
 
     <div class="flex flex-col sm:flex-row gap-3">
-      <a href="https://github.com/django-ai-sdk/studio" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center">
+      <a href="https://github.com/django-ai-sdk/studio" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center inline-flex items-center justify-center gap-2">
+        <img src="studio-sprout.svg" alt="" class="studio-sprout h-[21px]" />
         Studio on GitHub ↗
       </a>
       <a href="https://github.com/django-ai-sdk/studio/releases" class="border border-border px-6 py-3 rounded-lg text-sm font-medium hover:border-accent transition text-center">
