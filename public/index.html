@@ -2064,7 +2064,7 @@
     .install-copy:hover { background: #eae7de; color: #14140f; }
     .install-copy.is-copied { color: #1f9d5c; }
 
-    .studio-sprout { width: auto; image-rendering: pixelated; flex-shrink: 0; }
+    .sprout { width: auto; image-rendering: pixelated; flex-shrink: 0; }
     .icon-box { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 1rem; }
 
     /* centred, but kept on the 8px grid from the section's left edge */
@@ -2874,7 +2874,7 @@
       <div class="flex justify-center md:justify-end">
         <div id="mascot-wrap" class="relative">
           <div class="hero-pixels" aria-hidden="true"></div>
-          <img id="mascot" src="logo.png" alt="Django AI SDK mascot" class="relative z-10 w-72 md:w-[26rem]" />
+          <img id="mascot" src="sprout.svg" alt="Django AI SDK sprout" class="sprout relative z-10 h-[147px] md:h-[210px]" />
         </div>
       </div>
     </div>
@@ -3244,7 +3244,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
     </div>
 
     <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4 flex items-center gap-3">
-      <img src="studio-sprout.svg" alt="" class="studio-sprout h-[31.5px]" />
+      <img src="studio-sprout.svg" alt="" class="sprout h-[31.5px]" />
       See it all running in Studio.
     </p>
     <p class="text-text-secondary max-w-2xl mb-10 leading-relaxed">
@@ -3266,7 +3266,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
 
     <div class="flex flex-col sm:flex-row gap-3">
       <a href="https://github.com/django-ai-sdk/studio" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center inline-flex items-center justify-center gap-2">
-        <img src="studio-sprout.svg" alt="" class="studio-sprout h-[21px]" />
+        <img src="studio-sprout.svg" alt="" class="sprout h-[21px]" />
         Studio on GitHub ↗
       </a>
       <a href="https://github.com/django-ai-sdk/studio/releases" class="border border-border px-6 py-3 rounded-lg text-sm font-medium hover:border-accent transition text-center">
@@ -3283,7 +3283,8 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
       <span class="font-mono text-[10px] uppercase tracking-widest text-accent border border-accent/30 rounded-full px-2 py-0.5">Alpha</span>
     </div>
 
-    <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4">
+    <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4 flex items-center gap-3">
+      <img src="gateway-sprout.svg" alt="" class="sprout h-[31.5px]" />
       A self-hosted LLM gateway, built in Django.
     </p>
     <p class="text-text-secondary max-w-2xl mb-10 leading-relaxed">
@@ -3308,7 +3309,8 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
     </p>
 
     <div class="flex flex-col sm:flex-row gap-3">
-      <a href="https://django-ai-sdk.github.io/django-ai-gateway/" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center">
+      <a href="https://django-ai-sdk.github.io/django-ai-gateway/" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center inline-flex items-center justify-center gap-2">
+        <img src="gateway-sprout.svg" alt="" class="sprout h-[21px]" />
         Gateway website ↗
       </a>
       <a href="https://github.com/django-ai-sdk/django-ai-gateway" class="border border-border px-6 py-3 rounded-lg text-sm font-medium hover:border-accent transition text-center">
@@ -3321,7 +3323,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
   <footer>
     <div class="max-w-6xl mx-auto px-6 py-10 flex flex-col md:flex-row justify-between items-center gap-4">
       <div class="flex flex-col md:flex-row items-center gap-2 md:gap-2.5">
-        <img src="logo.png" alt="" class="h-6 w-auto" />
+        <img src="sprout.svg" alt="" class="sprout h-[21px]" />
         <span class="font-display font-semibold text-sm">django-ai-sdk</span>
       </div>
       <span class="text-sm text-text-secondary font-mono">BSD-3-Clause</span>

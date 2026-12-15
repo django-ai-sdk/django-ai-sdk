@@ -1,7 +1,7 @@
 # Django AI SDK
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/django-ai-sdk/django-ai-sdk/refs/heads/dev/public/logo.png" alt="Django AI SDK" width="150">
+  <img src="https://raw.githubusercontent.com/django-ai-sdk/django-ai-sdk/refs/heads/dev/public/sprout.svg" alt="Django AI SDK" width="56" height="84">
   <br />
   <i>Build AI agents in Django. Batteries included.</i>
 </div>
