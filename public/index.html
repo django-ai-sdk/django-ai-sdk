@@ -2610,9 +2610,7 @@
     .dm-bar { display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 14px; background: var(--color-mosey-canvas); border-bottom: 1px solid var(--color-mosey-hairline); }
     .dm-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--color-mosey-interact); }
     .dm-path { margin-left: 10px; font-size: 12px; font-weight: 500; color: var(--text-color-mosey-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .dm-band { position: absolute; top: 37px; left: 0; right: 0; height: 40px; display: flex; overflow: hidden; pointer-events: none; opacity: 0.7; -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent); mask-image: linear-gradient(to bottom, #000 30%, transparent); }
-    .dm-band svg { flex: none; width: 560px; height: 40px; }
-    .dm-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 40px 16px 6px; }
+    .dm-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 16px 6px; }
     .dm-body { position: relative; padding: 8px 16px 12px; }
     .dm-muted { color: var(--text-color-mosey-subtle); }
     .dm-accent { color: var(--text-color-mosey-brand); }
@@ -3530,30 +3528,13 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
 
       /* ---- shared pieces ---- */
 
-      // The pixel band from the static screen, cloned at its real 8px size.
-      function pixelBand(svg) {
-        var band = h('div', { class: 'dm-band', 'aria-hidden': 'true' });
-        var cells = svg ? svg.querySelectorAll('rect[width="8"][height="8"]') : [];
-        var ns = 'http://www.w3.org/2000/svg';
-        for (var copy = 0; copy < 4 && cells.length; copy++) {
-          var strip = document.createElementNS(ns, 'svg');
-          strip.setAttribute('viewBox', '0 28 560 40');
-          strip.setAttribute('width', '560');
-          strip.setAttribute('height', '40');
-          for (var i = 0; i < cells.length; i++) strip.appendChild(cells[i].cloneNode(false));
-          band.appendChild(strip);
-        }
-        return band;
-      }
-
       function makeWindow(mount, path) {
         var svg = mount.querySelector('svg.screen');
         var pathEl = h('span', { class: 'dm-path', text: path });
         var win = h('div', { class: 'dm-win mosey', role: 'group', 'aria-label': path }, [
           h('div', { class: 'dm-bar', 'aria-hidden': 'true' }, [
             h('span', { class: 'dm-dot' }), h('span', { class: 'dm-dot' }), h('span', { class: 'dm-dot' }), pathEl
-          ]),
-          pixelBand(svg)
+          ])
         ]);
         if (svg) svg.parentNode.removeChild(svg);
         mount.screen = svg;
