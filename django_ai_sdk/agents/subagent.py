@@ -74,7 +74,6 @@ def find_registered_agent(name_or_id: str) -> type[Agent] | None:
 
 
 async def resolve_subagent(agent: str | type[Agent] | Agent) -> type[Agent] | Agent | None:
-    """None for a string that names no agent, or an inactive runtime agent."""
     if not isinstance(agent, str):
         if isinstance(agent, type) or agent.config is None or agent.config.active:
             return agent

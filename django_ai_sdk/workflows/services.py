@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from asgiref.sync import async_to_sync, sync_to_async
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models import Prefetch
 from django.db.models.functions import Now
 from django.utils import timezone
 from pydantic import ValidationError
@@ -58,7 +59,8 @@ if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
 
-    from django_ai_sdk.workflows.models import StepRun, WorkflowRun
+    from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
+    from django_ai_sdk.workflows.schemas import SetupIssue
 
 APPROVALS_LIMIT = 200
 
@@ -107,11 +109,11 @@ class WorkflowNotReady(UserError):
     code = ErrorCode.CONFLICT
 
 
-def get_record_issues(record: Any) -> list[Any]:
+def get_record_issues(record: Workflow) -> list[SetupIssue]:
     return [issue for issue in get_stored_workflow_issues(record) if issue.code != "invalid"]
 
 
-def check_workflow_ready(record: Any, issues: list[Any], refused_action: str) -> None:
+def check_workflow_ready(record: Workflow, issues: list[SetupIssue], refused_action: str) -> None:
     if issues:
         raise WorkflowNotReady(
             f"Workflow {record.name or record.slug!r} {refused_action}: it is not ready. "
@@ -336,6 +338,15 @@ class WorkflowService(PermissionsMixin):
         waiting_steps = (
             StepRun.objects.filter(status=StepRun.Status.WAITING, run__in=runs.values("pk"))
             .select_related("run", "run__workflow", "run__started_by", "run__user")
+            .prefetch_related(
+                Prefetch(
+                    "run__steps",
+                    queryset=StepRun.objects.filter(status=StepRun.Status.COMPLETED).order_by(
+                        "sequence"
+                    ),
+                    to_attr="completed_steps",
+                )
+            )
             .order_by("started_at", "run__created_at")
         )
         approvals: list[dict[str, Any]] = []
@@ -345,7 +356,7 @@ class WorkflowService(PermissionsMixin):
                 continue
             if not await cls.has_perms(user, Operation.APPROVE_WORKFLOW, run, raise_on_deny=False):
                 continue
-            approvals.append(await get_approval_item(run, step))
+            approvals.append(get_approval_item(run, step))
             if len(approvals) >= limit:
                 break
         return approvals
@@ -721,9 +732,7 @@ def get_user_display_name(user: Any) -> str:
     return str(full_name or user.get_username())
 
 
-async def get_approval_item(run: WorkflowRun, step: StepRun) -> dict[str, Any]:
-    from django_ai_sdk.workflows.models import StepRun
-
+def get_approval_item(run: WorkflowRun, step: StepRun) -> dict[str, Any]:
     definition = run.workflow_definition or {}
     steps_by_name = {s.get("name"): s for s in definition.get("steps", []) if isinstance(s, dict)}
     step_spec = steps_by_name.get(step.step_name, {})
@@ -739,9 +748,8 @@ async def get_approval_item(run: WorkflowRun, step: StepRun) -> dict[str, Any]:
             "title": str(steps_by_name.get(completed_step.step_name, {}).get("title") or ""),
             "output": completed_step.output,
         }
-        async for completed_step in StepRun.objects.filter(
-            run=run, sequence__lt=step.sequence, status=StepRun.Status.COMPLETED
-        ).order_by("sequence")
+        for completed_step in getattr(run, "completed_steps", [])
+        if completed_step.sequence < step.sequence
     ]
     workflow = run.workflow
     return {

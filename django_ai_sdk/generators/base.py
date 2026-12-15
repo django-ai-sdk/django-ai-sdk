@@ -16,7 +16,6 @@ def resolve_secret(setting_name: str) -> Secret | None:
 
 
 def build_kwargs(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    """Defaults, then overrides; a None never wins and is dropped."""
     return {
         key: value
         for given in (defaults, overrides)

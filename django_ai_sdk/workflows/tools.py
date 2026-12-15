@@ -80,8 +80,7 @@ async def summarize_run(run: WorkflowRun) -> str:
     return format_output(list(outputs.values())[-1])[:RUN_SUMMARY_LIMIT]
 
 
-def _as_inputs(inputs: Any) -> dict[str, Any] | None:
-    """Inputs as a dict, from `[{name, value}]` pairs or an object; None when neither."""
+def parse_workflow_inputs(inputs: Any) -> dict[str, Any] | None:
     if inputs is None or isinstance(inputs, dict):
         return inputs or {}
     if isinstance(inputs, list) and all(
@@ -93,7 +92,7 @@ def _as_inputs(inputs: Any) -> dict[str, Any] | None:
 
 async def check_workflow_start(workflow: str, inputs: Any, *, user: User) -> str | None:
     """Why `start_workflow` would refuse this start (unknown, not allowed, bad inputs), or None."""
-    inputs = _as_inputs(inputs)
+    inputs = parse_workflow_inputs(inputs)
     if inputs is None:
         return INPUTS_NOT_PAIRS
     try:
@@ -143,7 +142,7 @@ async def start_workflow(
     if refusal := await check_workflow_start(workflow, inputs, user=user):
         return refusal
     try:
-        run = await WorkflowService.start(workflow, inputs=_as_inputs(inputs), user=user)
+        run = await WorkflowService.start(workflow, inputs=parse_workflow_inputs(inputs), user=user)
     except Workflow.DoesNotExist:
         return no_such_workflow(workflow)
     except PermissionDenied:

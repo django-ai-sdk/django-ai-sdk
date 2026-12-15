@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from django_ai_sdk.types import UserType
 
 
-def get_excerpt(agent: Any) -> str:
+def get_short_description(agent: Any) -> str:
     lines = (getattr(agent, "description", None) or "").strip().splitlines()
     return lines[0].strip() if lines else ""
 
@@ -214,7 +214,7 @@ class AgentService(PermissionsMixin):
                     AgentSummary(
                         id=aid,
                         name=agent.name,
-                        description=get_excerpt(agent),
+                        description=get_short_description(agent),
                         model=agent.model,
                         file_upload=getattr(agent, "file_upload", False),
                         vision=getattr(agent, "vision", False),
@@ -245,7 +245,7 @@ class AgentService(PermissionsMixin):
                 AgentSummary(
                     id=str(config.id),
                     name=config.name,
-                    description=get_excerpt(agent),
+                    description=get_short_description(agent),
                     model=config.model,
                     file_upload=getattr(agent, "file_upload", False),
                     vision=getattr(agent, "vision", False),
@@ -300,8 +300,6 @@ class AgentService(PermissionsMixin):
     async def get_runtime_config(
         cls, agent_id: str, user: UserType, operation: Operation
     ) -> AgentSettings:
-        """The runtime agent's settings, also while it is inactive, once `user` may do
-        `operation` on it."""
         from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.models import AgentSettings
 

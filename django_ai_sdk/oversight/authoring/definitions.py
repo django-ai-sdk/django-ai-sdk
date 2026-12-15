@@ -157,15 +157,14 @@ def check_definition(name: str, definition: dict[str, Any]) -> tuple[type[Policy
         raise DefinitionError([str(exc)]) from None
     _fail_on(_changed_from_parents(parents, _without_rule_mode(name, cls, resolved)))
     _fail_on(_looser_than_parents(parents, resolved))
-    _fail_on(_added_errors(name, parents, resolved))
+    _fail_on(get_added_policy_errors(name, parents, resolved))
     return cls, resolved
 
 
-def _added_errors(
+def get_added_policy_errors(
     name: str, parents: dict[str, ResolvedPolicy], resolved: ResolvedPolicy
 ) -> list[str]:
     inherited = {message for built in parents.values() for message in policy_errors(name, built)}
-    # A parent that streams live and changes the answer at finish made that choice for all.
     if any(stream_mode_checks(name, built) for built in parents.values()):
         inherited |= {message.msg for message in stream_mode_checks(name, resolved)}
     return [message for message in policy_errors(name, resolved) if message not in inherited]
