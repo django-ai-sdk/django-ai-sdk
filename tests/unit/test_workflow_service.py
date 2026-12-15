@@ -1,13 +1,13 @@
+from __future__ import annotations
+
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-
 from django_ai_sdk.permissions import PermissionDenied
 from django_ai_sdk.workflows.registry import definition_of
 from django_ai_sdk.workflows.schemas import FieldDefinition, StepDefinition, WorkflowDefinition
 from django_ai_sdk.workflows.services import WorkflowService
-
 from tests.mocks.workflow import ENQUEUE
 
 
@@ -556,7 +556,6 @@ class TestWorkflowServiceDrafts:
 
     async def test_a_draft_is_not_runnable_and_its_triggers_never_fire(self, author):
         from asgiref.sync import sync_to_async
-
         from django_ai_sdk.workflows.models import Workflow
         from django_ai_sdk.workflows.triggers import declared_workflows
 
@@ -603,7 +602,6 @@ APPROVE = "django_ai_sdk_workflows.approve_steprun"
 
 async def waiting_run(author, starter, *, title="Reply to a customer"):
     from django.utils import timezone
-
     from django_ai_sdk.workflows.models import StepRun, WorkflowRun
 
     record = await WorkflowService.create("Reply", finished_definition(), user=author)
@@ -631,6 +629,16 @@ async def waiting_run(author, starter, *, title="Reply to a customer"):
         started_at=timezone.now(),
     )
     return run
+
+
+def count_approval_queries(user) -> int:
+    from asgiref.sync import async_to_sync
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    with CaptureQueriesContext(connection) as captured:
+        async_to_sync(WorkflowService.list_approvals)(user=user)
+    return len(captured.captured_queries)
 
 
 @pytest.mark.django_db(transaction=True)
@@ -681,3 +689,18 @@ class TestWorkflowServiceApprovals:
         await WorkflowRun.objects.filter(pk=cancelled.pk).aupdate(status="cancelled")
 
         assert await WorkflowService.list_approvals(user=approver) == []
+
+    async def test_more_waiting_runs_cost_no_more_queries(self, author):
+        from asgiref.sync import sync_to_async
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, UserFactory, agrant
+
+        approver = await agrant(await UserFactory.acreate(), APPROVE, VIEW_WORKFLOW_RUNS)
+        await waiting_run(author, author)
+        await WorkflowService.list_approvals(user=approver)
+        few = await sync_to_async(count_approval_queries)(approver)
+
+        for _ in range(3):
+            await waiting_run(author, author)
+
+        assert len(await WorkflowService.list_approvals(user=approver)) == 4
+        assert await sync_to_async(count_approval_queries)(approver) == few
