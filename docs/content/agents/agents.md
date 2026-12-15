@@ -90,6 +90,7 @@ These class attributes configure an agent's behavior:
 | `memories` | `[]` | Default connected memories |
 | `permissions` | `None` | Permission classes gating agent operations; `None` or `[]` uses the `agent` domain default |
 | `max_history` | `None` | Cap on messages sent to the model |
+| `compaction` | `None` | Compact long conversations before they reach the model: `True`, a dict, `False`, or `None` for `AI_SDK_COMPACTION` (see [Long conversations](#long-conversations)) |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
 | `file_upload` | `False` | Enable file upload for threads |
@@ -120,6 +121,32 @@ You are the team's workspace assistant.
 Answer from the internal docs and cite the page you used.
 - If the docs don't cover it, say so and suggest who to ask.
 :::
+
+### Long conversations
+
+`compaction` keeps a long chat or tool run inside the model's context window. It is off by default. Turn it on for one agent, or for every agent with `AI_SDK_COMPACTION`:
+
+```python
+class SupportAgent(Agent):
+    compaction = True
+
+class ResearchAgent(Agent):
+    compaction = {"context_window": 200_000, "model": "gpt-4.1-nano"}
+```
+
+Before each model call, Haystack's `CompactionHook` estimates the conversation's size. Once it passes `compact_at` of `context_window`, two steps bring it down to `compact_to`:
+
+1. Old, bulky tool results are replaced with a short placeholder. The latest step's results stay.
+2. If that is not enough, the oldest turns are summarised with `model`, or with the agent's own model when `model` is unset.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `context_window` | `128_000` | The model's context window, in tokens |
+| `compact_at` | `0.7` | The fraction of the window that triggers compaction |
+| `compact_to` | `0.4` | The fraction of the window to compact down to |
+| `model` | `None` | A cheaper model for the summaries, built with the agent's `llm` factory |
+
+Compaction changes only what the model is sent. The thread's stored history keeps every message, so the chat UI still shows them all. It applies to streamed chat turns, durable runs, `Agent.run()` and subagents. Unlike `max_history`, which drops old messages, compaction keeps their substance in a summary.
 
 ---
 
