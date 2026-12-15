@@ -221,15 +221,15 @@ def token_budget(max_total_tokens: int | None = None) -> int | None:
         if max_total_tokens is not None
         else resolve_setting("AI_SDK_MAX_TOTAL_TOKENS", None)
     )
-    return limit if limit and limit > 0 else None
+    return limit if limit is not None and limit > 0 else None
 
 
 def budget_hooks(agent: Any) -> dict[str, list[Any]]:
     hooks: dict[str, list[Any]] = {"before_tool": [], "before_llm": [], "after_run": []}
     if tool_budgets := getattr(agent, "tool_budgets", None):
         hooks["before_tool"].append(ToolBudgetHook(budgets=dict(tool_budgets)))
-    if (max_tokens := token_budget(getattr(agent, "max_total_tokens", None))) is not None:
-        hooks["before_llm"].append(TokenBudgetHook(max_total_tokens=max_tokens))
+    if (max_total_tokens := token_budget(getattr(agent, "max_total_tokens", None))) is not None:
+        hooks["before_llm"].append(TokenBudgetHook(max_total_tokens=max_total_tokens))
     if remind_within_steps := getattr(agent, "remind_within_steps", None):
         hooks["before_llm"].append(StepBudgetReminderHook(remind_within_steps=remind_within_steps))
     if getattr(agent, "backup_answer", False):

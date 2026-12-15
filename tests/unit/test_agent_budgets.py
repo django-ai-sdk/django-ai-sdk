@@ -26,7 +26,7 @@ def _weather_tool() -> Tool:
     )
 
 
-def _call(city: str, call_id: str, **meta: Any) -> ChatMessage:
+def _weather_call(city: str, call_id: str, **meta: Any) -> ChatMessage:
     return ChatMessage.from_assistant(
         tool_calls=[ToolCall(tool_name="get_weather", arguments={"city": city}, id=call_id)],
         meta=meta,
@@ -52,7 +52,7 @@ class BudgetedAgent:
 
 
 def _keeps_calling_tools(messages: list[ChatMessage], tools: Any) -> ChatMessage | str:
-    return _call("x", f"c{len(messages)}") if tools else "Sunny in a."
+    return _weather_call("x", f"c{len(messages)}") if tools else "Sunny in a."
 
 
 def _run(agent: BudgetedAgent, responses: Any) -> dict[str, Any]:
@@ -95,7 +95,11 @@ class TestToolBudgets:
     def test_a_per_tool_budget_rejects_calls_over_it(self):
         result = _run(
             BudgetedAgent(tool_budgets={"get_weather": 1}),
-            [_call("a", "c1"), _call("b", "c2"), ChatMessage.from_assistant("Sunny in a.")],
+            [
+                _weather_call("a", "c1"),
+                _weather_call("b", "c2"),
+                ChatMessage.from_assistant("Sunny in a."),
+            ],
         )
         rejected = [
             m.tool_call_result
@@ -112,7 +116,11 @@ class TestStepReminder:
     def test_the_model_is_told_how_many_steps_are_left(self):
         result = _run(
             BudgetedAgent(max_agent_steps=3, remind_within_steps=2),
-            [_call("a", "c1"), _call("b", "c2"), ChatMessage.from_assistant("Sunny.")],
+            [
+                _weather_call("a", "c1"),
+                _weather_call("b", "c2"),
+                ChatMessage.from_assistant("Sunny."),
+            ],
         )
         reminders = [m.text for m in result["messages"] if m.meta.get("system_reminder")]
         assert len(reminders) == 2
@@ -125,7 +133,7 @@ class TestTokenBudget:
         result = _run(
             BudgetedAgent(max_total_tokens=100),
             [
-                _call("a", "c1", usage={"prompt_tokens": 90, "completion_tokens": 30}),
+                _weather_call("a", "c1", usage={"prompt_tokens": 90, "completion_tokens": 30}),
                 ChatMessage.from_assistant("never reached"),
             ],
         )
@@ -137,7 +145,7 @@ class TestBackupAnswer:
     def test_a_run_that_hits_the_step_cap_still_answers(self):
         result = _run(
             BudgetedAgent(max_agent_steps=1, backup_answer=True),
-            [_call("a", "c1"), _call("b", "c2")],
+            [_weather_call("a", "c1"), _weather_call("b", "c2")],
         )
         assert result["exit_reason"] == "max_agent_steps"
         assert result["last_message"].text == "Best effort: sunny."
@@ -145,12 +153,15 @@ class TestBackupAnswer:
     def test_a_run_stopped_by_the_token_budget_still_answers(self):
         result = _run(
             BudgetedAgent(max_total_tokens=100, backup_answer=True),
-            [_call("a", "c1", usage={"total_tokens": 150}), ChatMessage.from_assistant("never")],
+            [
+                _weather_call("a", "c1", usage={"total_tokens": 150}),
+                ChatMessage.from_assistant("never"),
+            ],
         )
         assert result["exit_reason"] == "token_budget_exceeded"
         assert result["last_message"].text == "Best effort: sunny."
 
     def test_no_backup_answer_without_the_option(self):
-        result = _run(BudgetedAgent(max_agent_steps=1), [_call("a", "c1")])
+        result = _run(BudgetedAgent(max_agent_steps=1), [_weather_call("a", "c1")])
         assert result["exit_reason"] == "max_agent_steps"
         assert result["last_message"].text is None
