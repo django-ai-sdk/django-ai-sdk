@@ -151,9 +151,9 @@ class TestCompactingAConversation:
 
         result = run(agent, generator, [ChatMessage.from_user("read both pages")], tools=[page])
 
-        last = [m.tool_call_result for m in generator.sent[-1] if m.tool_call_result]
-        assert len(last) == 2
-        assert len(last[0].result) < 1_000
-        assert last[1].result == "p" * 8_000
+        last_results = [m.tool_call_result for m in generator.sent[-1] if m.tool_call_result]
+        assert len(last_results) == 2
+        assert len(last_results[0].result) < 1_000
+        assert last_results[1].result == "p" * 8_000
         assert summarizer.calls == []
         assert result["messages"][-1].text == "Done."

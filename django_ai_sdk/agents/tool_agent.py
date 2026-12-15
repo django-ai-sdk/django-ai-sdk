@@ -222,10 +222,10 @@ COMPACTION_DEFAULTS: dict[str, Any] = {
 
 
 def compaction_hooks(agent: Any) -> list[Any]:
-    option = getattr(agent, "compaction", None)
-    if option is None:
-        option = resolve_setting("AI_SDK_COMPACTION", False)
-    if not option:
+    compaction = getattr(agent, "compaction", None)
+    if compaction is None:
+        compaction = resolve_setting("AI_SDK_COMPACTION", False)
+    if not compaction:
         return []
     from haystack.hooks.compaction import (
         CompactionHook,
@@ -233,7 +233,7 @@ def compaction_hooks(agent: Any) -> list[Any]:
         ToolResultPruningCompactor,
     )
 
-    config = {**COMPACTION_DEFAULTS, **(option if isinstance(option, dict) else {})}
+    config = {**COMPACTION_DEFAULTS, **(compaction if isinstance(compaction, dict) else {})}
     model = config.pop("model")
     summarizer = agent.get_llm(model=model) if model else agent.get_llm()
     return [
@@ -244,8 +244,8 @@ def compaction_hooks(agent: Any) -> list[Any]:
 
 def default_hooks(agent: Any, *, max_tool_calls: int | None = None) -> dict[str, list[Any]]:
     base: dict[str, list[Any]] = {"before_tool": [LogToolCallsHook()]}
-    if compacting := compaction_hooks(agent):
-        base["before_llm"] = compacting
+    if before_llm := compaction_hooks(agent):
+        base["before_llm"] = before_llm
     return _tool_hooks(
         base,
         max_tool_calls=max_tool_calls if max_tool_calls is not None else agent.max_tool_calls,
