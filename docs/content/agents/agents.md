@@ -222,7 +222,7 @@ The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no
 ```json
 {
   "name": "ticket_lookup",
-  "description": "Delegate this task to TicketLookupAgent.",
+  "description": "Delegate this task to Ticket Lookup.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -285,7 +285,7 @@ class CoordinatorAgent(RuntimeAgent):
         return [get_runtime_agent_class(row.agent)(row) async for row in rows]
 ```
 
-Each row is its own subagent: the SDK tells instances apart by their `agent_id`. The permission check, the cycle guards and tool naming work as for classes. The `Available subagents:` roster lists `self.agents` only; a subagent from `get_agents` introduces itself through its tool description.
+Each row is its own subagent: the SDK tells instances apart by their `agent_id`, and skips a row that is not `active`. The permission check, the cycle guards and tool naming work as for classes. The `Available subagents:` roster lists `self.agents` only; a subagent from `get_agents` introduces itself through its tool description.
 
 Subagents are ordinary `Agent` subclasses with `hidden = True`. They keep the `name`/`description`/`model`/`tools`/`instructions` attributes, so they only need a `tools` list and an instructions prompt:
 

@@ -374,7 +374,7 @@ perms = agent_permissions(request.user, agent_id)  # sync views (DRF)
 
 Threads and memories work the same way: `athread_permissions` / `thread_permissions` and `amemory_permissions` / `memory_permissions`.
 
-Return `ObjectPermissions` in your responses so the frontend can show or hide controls; both contrib layers already do. Domain-wide overrides live in settings:
+Return `ObjectPermissions` in your responses so the frontend can show or hide controls; both contrib layers already do. An agent's instructions (`system_prompt`, and `instructions` on the agent info) come back empty for a user without `can_manage`, since they can hold internal details; a code agent has no editors, so its instructions never leave the server. Domain-wide overrides live in settings:
 
 ```python
 AI_SDK_PERMISSIONS = {

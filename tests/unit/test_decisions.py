@@ -148,6 +148,12 @@ class TestOpenAIDecisionsRouter:
         assert router.api_base_url == "https://decisions.example.com/v1"
         assert router.model == "gpt-6-luna"
 
+    @override_settings(DECISIONS_MODEL="decisions-test-model")
+    def test_none_model_keeps_setting(self):
+        assert openai_decisions_router(["a", "b"], model=None).model == "decisions-test-model"
+        agent = DecisionAgent([Decision("a"), Decision("b")])
+        assert agent.build_router().model == "decisions-test-model"
+
     @override_settings(OPENAI_API_KEY="sk-test", OPENAI_API_URL="https://example.test/v1")
     def test_falls_back_to_openai_settings(self):
         router = openai_decisions_router(["a", "b"], model="m")

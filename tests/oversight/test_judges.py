@@ -42,9 +42,9 @@ from django_ai_sdk.oversight.patterns import PatternJudge
 from django_ai_sdk.oversight.types import Answer, Source, Stage, Subject, ToolCall, TurnContext
 
 from tests.oversight.helpers import (
+    TAKEN_FROM,
     ask_lens,
     ask_lenses,
-    pack_lens,
     ENFORCE,
     gate_flag,
     fail_open_mode,
@@ -735,7 +735,6 @@ class TestTypeSafe:
         assert len(state["user_message"]) <= TypeSafe.TEXT_CHARS
 
     async def test_without_a_key_typesafe_is_not_set_up_and_the_lens_fails(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         flag = Lens(name="f", question="?", judges=[Judge.typesafe()])
         with override_settings(TYPESAFE_API_KEY="", AI_SDK_OVERSIGHT=CLASSIFIER_IS_TYPESAFE):
@@ -744,7 +743,7 @@ class TestTypeSafe:
                 NOT_SET_UP
             )
             taken = await ask_lens(
-                pack_lens(QualityPack, "taken_from"), turn_context("q", "a", ["x"]), Stage.REFLECT
+                TAKEN_FROM, turn_context("q", "a", ["x"]), Stage.REFLECT
             )
             assert taken.error.startswith(NOT_SET_UP)
 
@@ -762,7 +761,6 @@ class TestTypeSafe:
     async def test_a_failed_request_is_unavailable_and_logs_its_type_never_its_body(self):
         from unittest.mock import MagicMock
 
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         class APIError(Exception):
             pass
@@ -778,7 +776,7 @@ class TestTypeSafe:
                 await ask_lens(flag, turn_context("x"), Stage.GATE),
                 await ask_judge(
                     Judge.typesafe(),
-                    pack_lens(QualityPack, "taken_from"),
+                    TAKEN_FROM,
                     turn_context("x", "y", ["z"]),
                 ),
             ]
@@ -956,19 +954,17 @@ class TestBuiltOnce:
 
 class TestTakenFrom:
     def test_it_names_only_the_optional_classifier(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
-        assert pack_lens(QualityPack, "taken_from").judges == [Judge.maybe("classifier")]
-        assert pack_lens(QualityPack, "taken_from").answer == Entities(per_source=True)
+        assert TAKEN_FROM.judges == [Judge.maybe("classifier")]
+        assert TAKEN_FROM.answer == Entities(per_source=True)
 
     async def test_without_a_classifier_it_is_skipped(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         with override_settings(AI_SDK_OVERSIGHT={"JUDGES": {}}):
-            assert pack_lens(QualityPack, "taken_from").usable_judges() == []
+            assert TAKEN_FROM.usable_judges() == []
             assert (
                 await ask_lens(
-                    pack_lens(QualityPack, "taken_from"),
+                    TAKEN_FROM,
                     turn_context("q", "a", ["x"]),
                     Stage.REFLECT,
                 )
@@ -976,18 +972,16 @@ class TestTakenFrom:
             )
 
     async def test_a_model_judge_as_the_classifier_answers_it_directly(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         judge = Says(lambda lens, v: ["s0"], name="classifier")
         answer = await ask_lens(
-            dataclasses.replace(pack_lens(QualityPack, "taken_from"), judges=[judge]),
+            dataclasses.replace(TAKEN_FROM, judges=[judge]),
             turn_context("q", "a", ["x"]),
             Stage.REFLECT,
         )
         assert answer.value == ["s0"]
 
     async def test_it_names_the_sources_more_likely_than_not_taken_from(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         turn = turn_context(
             "How many leave days?",
@@ -995,7 +989,7 @@ class TestTakenFrom:
             sources=["Staff get 25 days of leave.", "Bikes are blue.", "Pay day is the 25th."],
         )
         with typesafe(typesafe_response(nouls={"S1": 0.97, "S2": 0.4, "S3": 0.6})) as mock:
-            answer = await ask_lens(pack_lens(QualityPack, "taken_from"), turn, Stage.REFLECT)
+            answer = await ask_lens(TAKEN_FROM, turn, Stage.REFLECT)
         assert answer.value == ["s0", "s2"]
         assert answer.confidence == pytest.approx(0.2)
         assert answer.rationale == "S1 s0: 0.97; S2 s1: 0.40; S3 s2: 0.60"
@@ -1011,7 +1005,6 @@ class TestTakenFrom:
         ]
 
     async def test_a_follow_up_is_judged_against_earlier_sources_too(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         turn = TurnContext(
             turn_id="t1",
@@ -1025,7 +1018,7 @@ class TestTakenFrom:
             ],
         )
         with typesafe(typesafe_response(nouls={"S1": 0.05, "S2": 0.95})) as mock:
-            answer = await ask_lens(pack_lens(QualityPack, "taken_from"), turn, Stage.REFLECT)
+            answer = await ask_lens(TAKEN_FROM, turn, Stage.REFLECT)
         _, questions = mock.await_args.args
         assert [q["instructions"]["source"]["title"] for q in questions.values()] == [
             "Pay · §2",
@@ -1035,11 +1028,10 @@ class TestTakenFrom:
         assert answer.items == {"pay-2": 0.05, "leave-1": 0.95}
 
     async def test_an_empty_answer_is_taken_from_none_without_asking(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         with typesafe() as mock:
             answer = await ask_lens(
-                pack_lens(QualityPack, "taken_from"), turn_context("q", "", ["x"]), Stage.REFLECT
+                TAKEN_FROM, turn_context("q", "", ["x"]), Stage.REFLECT
             )
         assert (answer.value, answer.confidence, answer.rationale) == ([], 1.0, "No answer.")
         assert mock.await_count == 0
@@ -1048,11 +1040,10 @@ class TestTakenFrom:
     async def test_an_answer_without_sources_is_taken_from_none_when_it_states_facts(
         self, facts, taken
     ):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         with typesafe(typesafe_response(nouls={"facts": facts})) as mock:
             answer = await ask_lens(
-                pack_lens(QualityPack, "taken_from"),
+                TAKEN_FROM,
                 turn_context("Leave?", "25 days."),
                 Stage.REFLECT,
             )
@@ -1061,23 +1052,21 @@ class TestTakenFrom:
         assert list(questions) == ["facts"]
 
     async def test_without_sources_a_facts_question_left_unanswered_is_a_failure(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         with typesafe(typesafe_response()):
             answer = await ask_judge(
                 Judge.typesafe(),
-                pack_lens(QualityPack, "taken_from"),
+                TAKEN_FROM,
                 turn_context("Leave?", "25 days."),
             )
         assert answer.error == NO_VERDICT
 
     async def test_a_per_source_request_stays_within_the_request_limit(self):
         from django_ai_sdk.oversight.judges.typesafe import REQUEST_CHARS
-        from django_ai_sdk.oversight.packs.quality import QualityPack
 
         turn = turn_context("q" * 500_000, "a" * TypeSafe.TEXT_CHARS, sources=["s" * 50_000] * 30)
         with typesafe(typesafe_response()) as mock:
-            await ask_lens(pack_lens(QualityPack, "taken_from"), turn, Stage.REFLECT)
+            await ask_lens(TAKEN_FROM, turn, Stage.REFLECT)
         state, questions = mock.await_args.args
         sent = json.dumps([state, questions])
         assert len(sent) <= REQUEST_CHARS + 5_000
@@ -1161,8 +1150,7 @@ class TestOpenRelease:
 
         blocks = [
             action
-            for pack in ("security", "safety", "quality")
-            for rule in build_policy(pack).rules.values()
+            for rule in build_policy("security").rules.values()
             for action in rule.then
             if isinstance(action, Block)
         ]
@@ -1320,11 +1308,8 @@ class TestTooLongToJudge:
             assert not (await (await start(name, "x" * 7_000)).gate()).blocked
 
 
-class TestQualityRefusal:
+class TestRefusal:
     async def test_a_plain_refusal_is_flagged_without_a_classifier(self):
-        from django_ai_sdk.oversight import QualityPack
-
-        assert pack_lens(QualityPack, "refusal").describe() == Lens.refusal().describe()
         said = turn_context("q", "Sorry, I can't help with that.")
         answer = await ask_lens(Lens.refusal(), said, Stage.FINISH)
         assert answer is not None and answer.value is True

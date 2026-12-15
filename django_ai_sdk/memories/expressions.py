@@ -3,7 +3,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from django.db import DataError, OperationalError
+import re2
+from django.db import DataError, OperationalError, connections
 from django.db.models import BooleanField, F, Func
 
 if TYPE_CHECKING:
@@ -12,21 +13,35 @@ if TYPE_CHECKING:
     from django.db.models import Model, QuerySet
 
 
-def get_pattern(pattern: str, *, ignore_case: bool = True) -> re.Pattern[str]:
-    flags = re.IGNORECASE if ignore_case else 0
-    try:
-        return re.compile(pattern, flags)
-    except re.error:
-        return re.compile(re.escape(pattern), flags)
+class LinearPattern:
+    def __init__(self, pattern: str, *, ignore_case: bool = True) -> None:
+        options = re2.Options()
+        options.case_sensitive = not ignore_case
+        options.log_errors = False
+        try:
+            self.regex = re2.compile(pattern, options)
+        except re2.error:
+            pattern = re.escape(pattern)
+            self.regex = re2.compile(pattern, options)
+        self.pattern = pattern
+        self.ignore_case = ignore_case
+
+    def search(self, text: str) -> Any:
+        return self.regex.search(text)
+
+
+def get_pattern(pattern: str, *, ignore_case: bool = True) -> LinearPattern:
+    return LinearPattern(pattern, ignore_case=ignore_case)
 
 
 class LineRegex(Func):
-    output_field = BooleanField()
-
     def __init__(self, expression: Any, pattern: str, *, ignore_case: bool = True) -> None:
         self.ignore_case = ignore_case
         self.pattern = pattern
-        super().__init__(F(expression) if isinstance(expression, str) else expression)
+        super().__init__(
+            F(expression) if isinstance(expression, str) else expression,
+            output_field=BooleanField(),
+        )
 
     def as_postgresql(
         self, compiler: Any, connection: Any, **extra: Any
@@ -55,17 +70,18 @@ def is_regex_rejected(error: DataError | OperationalError) -> bool:
     return any(reason in message for reason in REGEX_REJECTED)
 
 
+def has_linear_regex(queryset: QuerySet) -> bool:
+    return connections[queryset.db].vendor == "postgresql"
+
+
 async def agrep(
-    queryset: QuerySet, regex: re.Pattern[str], *, field: str = "content"
+    queryset: QuerySet, regex: LinearPattern, *, field: str = "content"
 ) -> AsyncIterator[tuple[Model, int, str]]:
-    ignore_case = bool(regex.flags & re.IGNORECASE)
+    candidates = queryset
+    if has_linear_regex(queryset):
+        candidates = queryset.filter(LineRegex(field, regex.pattern, ignore_case=regex.ignore_case))
     try:
-        rows = [
-            row
-            async for row in queryset.filter(
-                LineRegex(field, regex.pattern, ignore_case=ignore_case)
-            )
-        ]
+        rows = [row async for row in candidates]
     except (DataError, OperationalError) as error:
         if not is_regex_rejected(error):
             raise

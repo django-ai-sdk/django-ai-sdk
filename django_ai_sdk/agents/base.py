@@ -490,7 +490,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                     description=(
                         spec.description
                         or entry.description
-                        or f"Delegate this task to {subagent_cls.__name__}."
+                        or f"Delegate this task to {entry.name or subagent_cls.__name__}."
                     ),
                     parameters={
                         "type": "object",
