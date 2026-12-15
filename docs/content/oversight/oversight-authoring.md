@@ -14,7 +14,7 @@ The line between the two is fixed. A lens or rule declared in code changes only 
 
 What a definition holds:
 
-- **What it extends**: code's policies and the packs (`security`, `safety`, `quality`). Never another authored policy. Copy its rules, or have a developer move the base into code.
+- **What it extends**: code's policies and the `security` pack. Never another authored policy. Copy its rules, or have a developer move the base into code.
 - **Lenses of its own**: a lens answered by judges the deployment or the developers named (`"judge"`, or `{"maybe": "classifier"}` for one the lens skips while it is undefined), a keyword judge or a set of registered checks written inline, or a ready-made lens (`pattern` of keywords, `pii`, `secrets`, `refusal`, `length`, `language`).
 - **Rules of its own**: a condition over its lenses (inherited ones included) and actions: `block`, `mask`, `restrict_tools`, `queue`, `notify`.
 - **Options**: `rule_mode`, `capture`, `stream_mode`, `fail_mode`, `retention`.

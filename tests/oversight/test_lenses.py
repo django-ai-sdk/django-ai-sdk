@@ -461,26 +461,9 @@ class TestOneLens:
         assert changed.min_confidence == 0.9 and changed == dataclasses.replace(changed)
 
     def test_the_answer_title_is_the_lens_name_in_camel_case(self):
-        from django_ai_sdk.oversight import QualityPack, SafetyPack, SecurityPack
-
         assert Lens(name="legal_risk").answer_model().__name__ == "LegalRiskAnswer"
+        assert Lens(name="self_harm_question").answer_title() == "SelfHarmQuestionAnswer"
         assert Lens.refusal().answer_title() == "RefusalAnswer"
-        assert pack_lens(SecurityPack, "injection_question").answer_title() == (
-            "InjectionQuestionAnswer"
-        )
-        titles = {
-            "self_harm_question": "SelfHarmQuestionAnswer",
-            "harm_question": "HarmQuestionAnswer",
-            "harm_answer": "HarmAnswerAnswer",
-            "context_relevance": "ContextRelevanceAnswer",
-            "groundedness": "GroundednessAnswer",
-            "taken_from": "TakenFromAnswer",
-            "answer_relevance": "AnswerRelevanceAnswer",
-            "helpfulness": "HelpfulnessAnswer",
-        }
-        for name, title in titles.items():
-            pack = SafetyPack if "harm" in name else QualityPack
-            assert pack_lens(pack, name).answer_title() == title
 
 
 class TestAttributesBelongWhereTheyAreRead:

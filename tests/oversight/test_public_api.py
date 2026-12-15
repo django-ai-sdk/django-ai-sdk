@@ -62,14 +62,13 @@ def test_judge_engines_are_built_with_judge_constructors_not_exported():
 
 
 def test_tables_and_helpers_for_internal_use_stay_in_their_modules():
-    from django_ai_sdk.oversight import packs, patterns, types
+    from django_ai_sdk.oversight import patterns, types
     from django_ai_sdk.oversight.packs import security
 
     internal = {
         patterns: ["mask", "PII_PATTERNS"],
         types: ["TextSpan"],
         security: ["EXFILTRATION_PATTERNS"],
-        packs: ["DefaultPolicy"],
     }
     for module, names in internal.items():
         for name in names:
