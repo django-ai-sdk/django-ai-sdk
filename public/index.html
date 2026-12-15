@@ -2541,12 +2541,15 @@
     #mascot {
       animation: mascot-float 5s ease-in-out infinite;
     }
+    .buddy {
+      animation: mascot-float 4.2s ease-in-out infinite;
+    }
     @keyframes mascot-float {
       0%, 100% { transform: translateY(0); }
       50% { transform: translateY(-8px); }
     }
     @media (prefers-reduced-motion: reduce) {
-      #mascot { animation: none; }
+      #mascot, .buddy { animation: none; }
     }
     @media (max-width: 767px) {
       .hero-pixels::before { display: none; }
@@ -2876,10 +2879,16 @@
           </a>
         </div>
       </div>
-      <div class="flex justify-center md:justify-end">
-        <div id="mascot-wrap" class="relative">
+      <div class="flex justify-center">
+        <div id="mascot-wrap" class="relative flex items-center justify-center w-[300px] h-[200px] lg:w-[400px] lg:h-[280px]">
           <div class="hero-pixels" aria-hidden="true"></div>
-          <img id="mascot" src="sprout.svg" alt="Django AI SDK sprout" class="sprout relative z-10 h-[147px] md:h-[210px]" />
+          <img src="sprouts/agents.svg" alt="" class="buddy sprout absolute z-10 h-[42px] left-[18px] top-[30px] lg:h-[63px] lg:left-[30px] lg:top-[14px]" style="animation-delay: -1.1s" />
+          <img src="sprouts/buddies/wave.svg" alt="" class="buddy sprout absolute z-10 hidden lg:block h-[48px] left-0 top-[118px]" style="animation-delay: -2.2s" />
+          <img src="sprouts/tool-calling.svg" alt="" class="buddy sprout absolute z-10 hidden lg:block h-[63px] left-[40px] top-[206px]" style="animation-delay: -0.6s" />
+          <img src="sprouts/buddies/bot.svg" alt="" class="buddy sprout absolute z-10 h-[42px] left-[246px] top-[118px] lg:h-[63px] lg:left-[316px] lg:top-[4px]" style="animation-delay: -3.4s" />
+          <img src="sprouts/oversight.svg" alt="" class="buddy sprout absolute z-10 hidden lg:block h-[63px] left-[330px] top-[108px]" style="animation-delay: -4.1s" />
+          <img src="sprouts/buddies/purple.svg" alt="" class="buddy sprout absolute z-10 hidden lg:block h-[45px] left-[316px] top-[222px]" style="animation-delay: -2.9s" />
+          <img id="mascot" src="sprout.svg" alt="Django AI SDK sprout" class="sprout relative z-20 h-[147px] lg:h-[189px]" />
         </div>
       </div>
     </div>
