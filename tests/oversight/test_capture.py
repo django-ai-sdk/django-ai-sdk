@@ -32,6 +32,7 @@ from django_ai_sdk.oversight.types import Answer, Stage, Subject, TextSpan, Tool
 from haystack.dataclasses import ChatMessage as HaystackChatMessage
 
 from tests.oversight.helpers import (
+    TAKEN_FROM,
     fn_lens,
     Storage,
     chat,
@@ -286,12 +287,11 @@ class TestWhatTheClientSees:
 
 class TestTheRecordsValue:
     def test_an_entities_value_keeps_labels_and_counts_names(self):
-        from django_ai_sdk.oversight import Lens, QualityPack
+        from django_ai_sdk.oversight import Lens
 
-        from tests.oversight.helpers import pack_lens
 
         titles = Answer(value=[f"Dossier {EMAIL} (card {CARD})"], answerer="typesafe")
-        assert stored_value(pack_lens(QualityPack, "taken_from"), titles) == [FOUND]
+        assert stored_value(TAKEN_FROM, titles) == [FOUND]
         assert stored_value(Lens.pii(), Answer(value=["email"], answerer="patterns")) == ["email"]
         assert stored_value(Lens.pii(), Answer(value=["email"], answerer="human")) == [FOUND]
         labelled = Lens(name="kind", answer=Entities(labels=["hr", "pay"]))

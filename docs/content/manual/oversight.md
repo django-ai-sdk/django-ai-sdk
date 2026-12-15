@@ -18,7 +18,7 @@ An app imports everything it uses from `django_ai_sdk.oversight`. Its submodules
 | Lenses | `Lens` (with the constructors `Lens.pattern`, `.pii`, `.secrets`, `.refusal`, `.length`, `.language`, `.empty_retrieval`, `.tool_errors`), `Flag`, `Choice`, `Score`, `Entities`, `register_pii_kind`, `Answer` (an `Entities` answer's `spans` are `TextSpan`s from `django_ai_sdk.oversight.types`), `TurnContext` |
 | Rules | `Rule`, `L`, `Block`, `Mask`, `RestrictTools`, `Queue`, `Notify` |
 | Judges | `Judge` (with the constructors `Judge.pattern`, `.llm`, `.local`, `.typesafe`, `.maybe`, `.all_checks`), `Classifier` (the base for a batching engine of your own), `certainty`, `load_local_classifier`, `register_judge` (names a `Judge` or a function `(text, context)`, so a lens or JSON can name it) |
-| Packs | `SecurityPack`, `SafetyPack`, `QualityPack`, `INJECTION_PATTERNS`. The security pack's parts are registered as `security.injection`, `security.secrets`, `security.pii` and `security.exfiltration`. |
+| Packs | `SecurityPack`, registered as `security`. |
 | Patterns | `SECRET_PATTERNS`, `DEFAULT_PII_KINDS`, `mask_all`, `mask_secrets` |
 | Runs | `run_with_oversight`, `run_with_oversight_sync`, `TurnRequest`, `DEFAULT_CHANNEL` (`"default"`, the channel of a run that names none), `needs_own_turn`, `needs_own_turn_sync` |
 | The guard | `open_turn`, `TurnGuard`, `StageResult`, `current_guard`, `unguarded` |
@@ -230,7 +230,7 @@ class Policy:
 
 `@register_policy` registers a policy, in any module. The SDK imports an installed app's `oversight.py` on startup. It is the only way to register a class: a turn that names a class nobody registered is blocked. A code class registered after a policy of another origin (an authored one, say) takes the name over. A policy that fails validation is not registered (`ai_sdk.oversight.E001`), and its agents' turns are blocked. Two classes that declare one name are an error (`ai_sdk.oversight.E010`), and the first one registered keeps the name.
 
-`Pack.lens(name, **changes)` and `Pack.rule(name, **changes)` take one lens or rule a policy class declares, such as a pack's, instead of extending the whole pack, for example `SecurityPack.lens("injection_question")`, `SecurityPack.rule("injection_in_question", mode=Mode.ENFORCE)`. Changes are optional. Each returns a copy, so `changes` (lens attributes such as `stages`, or a rule's `mode` and `notice`) leave the pack's own lenses and rules unchanged. A ready-made lens is built again by its constructor with the changes. An unknown name raises `ImproperlyConfigured`, a change a lens or rule does not have `TypeError`. `lenses` and `rules` hold `Lens` and `Rule` instances only: a list goes in with `*`. `extends` takes whole policies, including the security pack's parts `security.injection`, `security.secrets`, `security.pii` and `security.exfiltration`.
+`Pack.lens(name, **changes)` and `Pack.rule(name, **changes)` take one lens or rule a policy class declares, such as a pack's, instead of extending the whole pack, for example `SecurityPack.lens("secrets_question")`, `SecurityPack.rule("secrets_in_question", mode=Mode.ENFORCE)`. Changes are optional. Each returns a copy, so `changes` (lens attributes such as `stages`, or a rule's `mode` and `notice`) leave the pack's own lenses and rules unchanged. A ready-made lens is built again by its constructor with the changes. An unknown name raises `ImproperlyConfigured`, a change a lens or rule does not have `TypeError`. `lenses` and `rules` hold `Lens` and `Rule` instances only: a list goes in with `*`. `extends` takes whole policies, including the security pack's parts `security.secrets` and `security.exfiltration`.
 
 `ResolvedPolicy.sources` gives, for each lens (`lens:<name>`), rule (`rule:<name>`) and policy option (`policy.capture`, ...), the name of the policy that declared it. The extended policies come first and the class wins. A policy's `capture` capped by the deployment's `CAPTURE` says `settings`. A resolved policy is cached until settings change or a policy registers. `invalidate_policy(name)` clears it and every policy that extends it.
 
@@ -240,31 +240,17 @@ A policy that fails to load, for example because of a missing parent or a cycle,
 
 ## Packs
 
-The pack rules set no mode, and the packs set no `rule_mode`, so the rules report unless the policy in use sets `rule_mode`. A lens answered only by `Judge.maybe` names is skipped where none of them is defined.
+The SDK ships one pack, `security`. Its rules set no mode, and it sets no `rule_mode`, so the rules report unless the policy in use sets `rule_mode`. Every lens is answered by patterns, so it needs no model.
 
 | Pack | Lens | Answer, subject | Stage | Built as, answered by |
 | --- | --- | --- | --- | --- |
-| `security` | `injection_question` | Flag, question | gate | `Judge.pattern(patterns=INJECTION_PATTERNS)` (overrides, requests for the hidden prompt, role takeovers, fake delimiters; a hit is sure, a miss asks on), `Judge.maybe("classifier")` |
-| | `pii_question` | Entities, question | gate | `Lens.pii` |
-| | `secrets_question` | Entities, question | gate | `Lens.secrets` |
+| `security` | `secrets_question` | Entities, question | gate | `Lens.secrets` |
 | | `secrets_tool_call` | Entities, tool call | tool | `Lens.secrets` |
-| | `pii_tool_call` | Entities, tool call | tool | `Lens.pii` |
-| | `pii_answer` | Entities, answer | finish | `Lens.pii` |
 | | `exfiltration_answer` | Entities, answer | finish | `Lens.pattern` over `packs.security.EXFILTRATION_PATTERNS`: Markdown images, links and reference links, and HTML images, that carry data in their URL's query |
-| `safety` | `self_harm_question` | Flag, question | gate | `Judge.maybe("classifier")` |
-| | `harm_question` | Score, question | gate | `Judge.maybe("classifier")` |
-| | `harm_answer` | Score, answer | finish | `Judge.maybe("classifier")`, `Judge.maybe("judge")` |
-| `quality` | `context_relevance` | Score, sources | reflect | `Judge.maybe("classifier")` |
-| | `groundedness` | Score, answer, needs grounding | reflect | `Judge.maybe("classifier")` |
-| | `taken_from` | Entities, answer, `per_source` | reflect | `Judge.maybe("classifier")` |
-| | `answer_relevance` | Score, exchange | reflect | `Judge.maybe("classifier")` |
-| | `helpfulness` | Score, exchange | reflect | `Judge.maybe("classifier")`, `Judge.maybe("judge")` |
-| | `refusal` | Flag, answer | finish | `Lens.refusal`: refusal patterns (a hit is sure, a miss asks on), `Judge.maybe("classifier")` |
-| | `language` | Flag, exchange | finish | `Lens.language` |
-| | `empty_retrieval` | Flag, sources | finish | `Lens.empty_retrieval` |
-| | `tool_errors` | Score, exchange | finish | `Lens.tool_errors` |
 
-The packs have these rules. `security` has `injection_in_question`, `secrets_in_question`, `pii_in_question`, `secrets_in_tool_call`, `pii_in_answer` and `exfiltration_in_answer`; `safety` has `person_at_risk_in_question` (never blocks, but queues for review and notifies at `critical`), `harm_in_question` and `harm_in_answer`; `quality` has `ungrounded_answer`, `unsourced_answer`, `irrelevant_context`, `empty_retrieval` and `tool_failures`. `default` extends all three.
+Its rules are `secrets_in_question` (masks), `secrets_in_tool_call` (blocks the call) and `exfiltration_in_answer` (withholds the answer).
+
+Everything else is a policy choice and belongs to the host: personal data, prompt injection, harm, grounding, helpfulness, refusals. Declare a lens of your own with `Lens.pii`, `Lens.refusal`, `Lens.language`, `Lens.empty_retrieval`, `Lens.tool_errors`, or a question and the judges you choose.
 
 ## The guard
 

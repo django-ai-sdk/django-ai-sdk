@@ -71,10 +71,32 @@ class ChildPolicy(Policy):
 @register_policy
 class PickedPolicy(Policy):
     name = "test-picked"
-    lenses = [SecurityPack.lens("injection_question"), SecurityPack.lens("secrets_question")]
+    lenses = [SecurityPack.lens("secrets_tool_call"), SecurityPack.lens("secrets_question")]
     rules = [
-        SecurityPack.rule("injection_in_question"),
+        SecurityPack.rule("secrets_in_tool_call"),
         SecurityPack.rule("secrets_in_question", mode=Mode.ENFORCE),
+    ]
+
+
+@register_policy
+class EvaluationPolicy(Policy):
+    name = "test-evaluation"
+    extends = ["security"]
+    lenses = [
+        Lens(
+            name="groundedness",
+            answer=Score(),
+            subject=Subject.ANSWER,
+            stages=(Stage.REFLECT,),
+            judges=[Judge.maybe("classifier")],
+        )
+    ]
+    rules = [
+        Rule(
+            "ungrounded_answer",
+            when=(L("groundedness") < 0.5) & L("groundedness").confident(0.7),
+            then=Notify(to=[]),
+        )
     ]
 
 
@@ -188,7 +210,7 @@ class TestPolicies:
         assert set(resolved.rules) == {"block_x", "note_b"}
         assert resolved.sources["rule:block_x"] == "test-parent"
         assert resolved.sources["lens:topic"] == "test-child"
-        assert build_policy("default").sources["lens:injection_question"] == "security"
+        assert build_policy("test-evaluation").sources["lens:secrets_question"] == "security"
         assert resolved.capture is Capture.MASKED
 
     def test_inherited_rules_start_in_report_mode(self):
@@ -214,8 +236,8 @@ class TestPolicies:
 
     def test_a_policy_picks_single_lenses_and_rules_from_a_pack(self):
         resolved = build_policy("test-picked")
-        assert list(resolved.lenses) == ["injection_question", "secrets_question"]
-        assert list(resolved.rules) == ["injection_in_question", "secrets_in_question"]
+        assert list(resolved.lenses) == ["secrets_tool_call", "secrets_question"]
+        assert list(resolved.rules) == ["secrets_in_tool_call", "secrets_in_question"]
         assert resolved.rules["secrets_in_question"].mode is Mode.ENFORCE
         assert not get_invalid_policies().get("test-picked")
 
@@ -223,24 +245,24 @@ class TestPolicies:
         pack = {rule.name: rule for rule in SecurityPack.rules}
         assert pack["secrets_in_question"].mode is None
         assert build_policy("security").rules["secrets_in_question"].mode is Mode.REPORT
-        assert SecurityPack.rule("injection_in_question") is not pack["injection_in_question"]
-        assert SecurityPack.lens("injection_question") is not SecurityPack.lenses[0]
+        assert SecurityPack.rule("secrets_in_tool_call") is not pack["secrets_in_tool_call"]
+        assert SecurityPack.lens("secrets_question") is not SecurityPack.lenses[0]
 
     def test_picking_an_unknown_name_says_what_there_is(self):
-        with pytest.raises(ImproperlyConfigured, match="injection_question"):
-            SecurityPack.lens("prompt_injektion")
-        with pytest.raises(ImproperlyConfigured, match="injection_in_question"):
-            SecurityPack.rule("injection_in_question_x")
+        with pytest.raises(ImproperlyConfigured, match="secrets_question"):
+            SecurityPack.lens("secret_questoin")
+        with pytest.raises(ImproperlyConfigured, match="secrets_in_question"):
+            SecurityPack.rule("secrets_in_question_x")
 
     def test_mode_only_applies_to_rules(self):
         with pytest.raises(TypeError, match="mode"):
-            SecurityPack.lens("injection_question", mode=Mode.ENFORCE)
+            SecurityPack.lens("secrets_question", mode=Mode.ENFORCE)
         with pytest.raises(TypeError, match="stages"):
-            SecurityPack.rule("injection_in_question", stages=(Stage.REFLECT,))
+            SecurityPack.rule("secrets_in_question", stages=(Stage.REFLECT,))
 
     def test_a_rule_takes_its_mode_and_notice_on_a_copy(self):
-        rule = SecurityPack.rule("pii_in_question", mode="enforce", notice="Hidden.")
-        own = next(rule for rule in SecurityPack.rules if rule.name == "pii_in_question")
+        rule = SecurityPack.rule("secrets_in_question", mode="enforce", notice="Hidden.")
+        own = next(rule for rule in SecurityPack.rules if rule.name == "secrets_in_question")
         assert (rule.mode, rule.notice) == (Mode.ENFORCE, "Hidden.")
         assert (own.mode, own.notice) == (None, "")
         assert rule.to_dict() | {"mode": None, "notice": ""} == own.to_dict()
@@ -258,44 +280,42 @@ class TestPolicies:
     def test_a_list_in_a_policy_is_unpacked_not_flattened(self):
         class Unpacked(Policy):
             name = "test-unpacked"
-            lenses = [SecurityPack.lens("pii_answer"), *PickedPolicy.lenses]
-            rules = [*PickedPolicy.rules, SecurityPack.rule("pii_in_answer")]
+            lenses = [SecurityPack.lens("exfiltration_answer"), *PickedPolicy.lenses]
+            rules = [*PickedPolicy.rules, SecurityPack.rule("exfiltration_in_answer")]
 
         validate_policy(Unpacked)
         assert [rule.name for rule in Unpacked.rules] == [
-            "injection_in_question",
+            "secrets_in_tool_call",
             "secrets_in_question",
-            "pii_in_answer",
+            "exfiltration_in_answer",
         ]
 
         class Nested(Policy):
             name = "test-nested"
-            lenses = [SecurityPack.lens("pii_answer"), PickedPolicy.lenses]  # type: ignore[list-item]
+            lenses = [SecurityPack.lens("exfiltration_answer"), PickedPolicy.lenses]  # type: ignore[list-item]
 
         with pytest.raises(ImproperlyConfigured, match=r"is not a Lens; unpack a list with \*"):
             validate_policy(Nested)
 
-    def test_the_packs_are_registered_and_resolve(self):
-        resolved = build_policy("default")
-        assert {"injection_question", "pii_question", "groundedness", "self_harm_question"} <= set(
-            resolved.lenses
-        )
+    def test_the_pack_is_registered_and_resolves(self):
+        resolved = build_policy("security")
+        assert list(resolved.lenses) == ["secrets_question", "secrets_tool_call", "exfiltration_answer"]
         assert all(rule.mode is Mode.REPORT for rule in resolved.rules.values())
 
 
 class TestRuleEvaluation:
     def test_a_rule_waits_for_lenses_still_to_come(self):
-        resolved = build_policy("default")
-        early = match_rules(resolved, {"pii_question": ans([])}, Stage.GATE, done=set())
+        resolved = build_policy("test-evaluation")
+        early = match_rules(resolved, {"secrets_question": ans([])}, Stage.GATE, done=set())
         assert "ungrounded_answer" not in {m.rule.name for m in early}
         later = match_rules(resolved, {"groundedness": ans(0.1, 0.9)}, Stage.REFLECT, done=set())
         assert "ungrounded_answer" in {m.rule.name for m in later}
 
     def test_a_block_that_is_already_decided_does_not_wait(self):
-        resolved = build_policy("default")
+        resolved = build_policy("test-evaluation")
         rule = resolved.rules["ungrounded_answer"]
         rule.mode = Mode.ENFORCE
-        found = {"pii_question": ans(["email"])}
+        found = {"secrets_question": ans(["email"])}
 
         def at_gate(when, *then):
             rule.when, rule.then = when, list(then)
@@ -303,11 +323,11 @@ class TestRuleEvaluation:
                 m for m in match_rules(resolved, found, Stage.GATE, done=set()) if m.rule is rule
             ]
 
-        either = L("pii_question").is_true | (L("groundedness") < 0.5)
+        either = L("secrets_question").is_true | (L("groundedness") < 0.5)
         [match] = at_gate(either, Block())
         assert [a.kind for a in match.acted] == ["block"]
-        assert not at_gate(L("pii_question").is_true & (L("groundedness") < 0.5), Block())
-        assert not at_gate(L("pii_question").is_false | L("groundedness").missing, Block())
+        assert not at_gate(L("secrets_question").is_true & (L("groundedness") < 0.5), Block())
+        assert not at_gate(L("secrets_question").is_false | L("groundedness").missing, Block())
         assert not at_gate(either, Mask())
         assert at_gate(either, RestrictTools(["search"]))
         assert not at_gate(either, RestrictTools(["search"]), Mask())
@@ -788,8 +808,7 @@ class TestDeclarations:
 
         exfiltration = SecurityPack.lens("exfiltration_answer")
         assert exfiltration.stages == (Stage.FINISH,)
-        pii_tool_call, secrets_tool_call = SecurityPack.lens("pii_tool_call"), SecurityPack.lens("secrets_tool_call")
-        assert pii_tool_call.stages == secrets_tool_call.stages == (Stage.TOOL,)
+        assert SecurityPack.lens("secrets_tool_call").stages == (Stage.TOOL,)
 
     def test_only_entities_spans_are_masked_in_what_capture_keeps(self):
         text = "What about my salary, Jan?"

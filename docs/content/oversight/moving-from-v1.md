@@ -192,8 +192,8 @@ A function is always final, so `judges=[a, b]` stops at `a`. Use `Judge.all_chec
 
 | v1 | v2 |
 | --- | --- |
-| `LensPack(SecurityPack.lenses, "injection_question", stages=...)` | `SecurityPack.lens("injection_question", stages=...)`, one call per lens |
-| `RulePack(SecurityPack.rules, "injection_in_question", mode=..., notice=...)` | `SecurityPack.rule("injection_in_question", mode=..., notice=...)`, one call per rule |
+| `LensPack(SecurityPack.lenses, "secrets_question", stages=...)` | `SecurityPack.lens("secrets_question", stages=...)`, one call per lens |
+| `RulePack(SecurityPack.rules, "secrets_in_question", mode=..., notice=...)` | `SecurityPack.rule("secrets_in_question", mode=..., notice=...)`, one call per rule |
 | `RulePack(SecurityPack.rules, mode=Mode.ENFORCE)` to raise a pack's rules | `rule_mode = "enforce"` on the policy |
 | `LensPack(SecurityPack.lenses)` with no names, or a nested list in `lenses` or `rules` | `extends`, or `*` to unpack a list |
 | `build_policy(name)` | `await resolve_policy(name)` |
@@ -207,8 +207,8 @@ Before:
 ```python
 class SupportPolicy(Policy):
     name = "support"
-    lenses = [LensPack(SecurityPack.lenses, "injection_question", "pii_question")]
-    rules = [RulePack(SecurityPack.rules, "injection_in_question", "pii_in_question", mode=Mode.ENFORCE)]
+    lenses = [LensPack(SecurityPack.lenses, "secrets_question", "exfiltration_answer")]
+    rules = [RulePack(SecurityPack.rules, "secrets_in_question", "exfiltration_in_answer", mode=Mode.ENFORCE)]
 ```
 
 After:
@@ -217,12 +217,14 @@ After:
 @register_policy
 class SupportPolicy(Policy):
     name = "support"
-    lenses = [SecurityPack.lens("injection_question"), SecurityPack.lens("pii_question")]
-    rules = [SecurityPack.rule("injection_in_question"), SecurityPack.rule("pii_in_question")]
+    lenses = [SecurityPack.lens("secrets_question"), SecurityPack.lens("exfiltration_answer")]
+    rules = [SecurityPack.rule("secrets_in_question"), SecurityPack.rule("exfiltration_in_answer")]
     rule_mode = "enforce"
 ```
 
-Or take a part of the pack whole: `extends = ["security.injection", "security.pii"]`.
+Or take the pack whole: `extends = ["security"]`.
+
+The SDK ships only the `security` pack, with `secrets_question`, `secrets_tool_call` and `exfiltration_answer`. The `safety` and `quality` packs, `default`, the `security.*` parts, `INJECTION_PATTERNS` and the lenses `injection_question`, `pii_question`, `pii_tool_call`, `pii_answer` and their rules are gone. A policy that took one declares it itself: `Lens.pii(name="pii_question")`, `Lens.refusal()`, `Lens.empty_retrieval()`, or a `Lens` with the question and judges it needs. `DEFAULT_POLICY = "default"` becomes `"security"` or a policy of your own.
 
 ## Rules and actions
 
