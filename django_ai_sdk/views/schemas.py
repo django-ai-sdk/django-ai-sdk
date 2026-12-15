@@ -127,6 +127,7 @@ class AgentSettingsCreateIn(BaseModel):
     required_tools: list[str] = []
     subagents: list[SubAgent] = []
     hidden: bool = False
+    oversight_policy: str = ""
 
 
 class AgentSettingsUpdateIn(BaseModel):
@@ -145,6 +146,7 @@ class AgentSettingsUpdateIn(BaseModel):
     required_tools: list[str] | None = None
     subagents: list[SubAgent] | None = None
     hidden: bool | None = None
+    oversight_policy: str | None = None
     active: bool | None = None
 
 

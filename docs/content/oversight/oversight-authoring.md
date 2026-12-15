@@ -111,7 +111,7 @@ The JSON has the same keys as the Python constructors:
 - **A judge** in `judges` is a name (`"judge"`), `{"maybe": "classifier"}`, or one of the two inline judges: `{"kind": "pattern", "keywords": ...}` and `{"kind": "all_checks", "checks": ["too_short", "has_url"]}`.
 - **A condition** is the JSON form of `L()`: `{"lens", "op", "value"}`, combined with `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`.
 - **An action** is `{"kind": ..., ...}` with the action's arguments: `{"kind": "block", "message": ...}`, `{"kind": "restrict_tools", "names": [...], "message": ...}`, `{"kind": "mask", "lenses": [...], "message": ...}`, `{"kind": "queue", "queue": ...}`, `{"kind": "notify", "severity": ..., "to": ...}`. A notify without `to`, or with `null`, sends to every notifier; `[]` only marks the turn.
-- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, or when it is `DEFAULT_POLICY`.
+- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, when a runtime agent's `oversight_policy` names it, or when it is `DEFAULT_POLICY`. Only a user with `AUTHOR_OVERSIGHT` sets or clears `oversight_policy`, and under `MUST_EXTEND` it names one of those policies or one that extends them. A policy that a runtime agent runs cannot be deleted.
 
 From Python, `AuthoringService` does the same, with the same checks:
 
@@ -141,7 +141,7 @@ Toggles change only what the policy itself declares:
 
 - **a rule of its own** gets a mode: `off`, `report` or `enforce`;
 - **a lens of its own** is turned off (`enabled: false`) or on;
-- **the whole policy** is turned off (`is_active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that names it then runs under its parents alone.
+- **the whole policy** is turned off (`is_active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that looks it up with `get_policy_class()` then runs under its parents alone. Like deleting, turning it off is refused while it is `DEFAULT_POLICY`, an agent class's `oversight` or a runtime agent's `oversight_policy`.
 
 Toggling a rule or lens it inherits returns 400. Each toggle is checked like a save, and applies like one. A save or toggle locks the row, so concurrent changes apply one after the other.
 

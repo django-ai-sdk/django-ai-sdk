@@ -148,6 +148,7 @@ class RuntimeAgentCreateSerializer(serializers.Serializer):
     )
     subagents = SubAgentsField(required=False, default=list)
     hidden = serializers.BooleanField(required=False, default=False)
+    oversight_policy = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class RuntimeAgentUpdateSerializer(serializers.Serializer):
@@ -166,6 +167,7 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     required_tools = serializers.ListField(child=serializers.CharField(), required=False)
     subagents = SubAgentsField(required=False)
     hidden = serializers.BooleanField(required=False)
+    oversight_policy = serializers.CharField(required=False, allow_blank=True)
     active = serializers.BooleanField(required=False)
 
 
@@ -350,6 +352,7 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "required_tools",
             "subagents",
             "hidden",
+            "oversight_policy",
             "active",
             "created_at",
             "updated_at",

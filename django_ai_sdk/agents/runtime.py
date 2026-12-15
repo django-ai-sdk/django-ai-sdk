@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from django.utils.module_loading import import_string
 
@@ -14,6 +14,8 @@ from django_ai_sdk.storage.db import DbStorageAdapter
 if TYPE_CHECKING:
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
+
+    from django_ai_sdk.oversight.policy import Policy
 
     from .models import AgentSettings
 
@@ -59,6 +61,13 @@ class RuntimeAgent(Agent):
     @property
     def agent_id(self) -> str:
         return str(self._config.id)
+
+    async def get_oversight(self, **kwargs: Any) -> type[Policy] | Literal[False] | None:
+        if name := self._config.oversight_policy:
+            from django_ai_sdk.oversight.registry import get_policy_class
+
+            return get_policy_class(name)
+        return await super().get_oversight(**kwargs)
 
     def get_configured_subagents(self) -> list[SubAgent]:
         return SUBAGENTS.validate_python(self._config.subagents or [])
