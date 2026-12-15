@@ -328,6 +328,8 @@ await AgentService.update_runtime_agent(runtime_id, data, user=request.user)
 await AgentService.delete_runtime_agent(runtime_id, user=request.user)
 ```
 
+An editor for runtime agents picks integrations from `GET /integrations/`: each lists the `tool_names` it gives an agent, and `owned: true` marks the caller's own.
+
 Settings declare what runtime agents can use:
 
 ```python

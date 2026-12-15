@@ -1785,6 +1785,9 @@ class TestIntegrationService:
             name = "healthy"
             tools = []
 
+            async def get_tool_names(self, user=None):
+                return ["healthy_ping"]
+
         register(BrokenIntegration())
         register(HealthyIntegration())
         user = await UserFactory.acreate()
@@ -1793,6 +1796,7 @@ class TestIntegrationService:
 
         assert rows["broken"].status == IntegrationStatus.DEGRADED
         assert rows["healthy"].status == IntegrationStatus.ACTIVE
+        assert (rows["broken"].tool_names, rows["healthy"].tool_names) == ([], ["healthy_ping"])
 
     async def test_connect_raises_permission_denied_without_manage_perm(self):
         from django_ai_sdk.integrations.services import IntegrationService

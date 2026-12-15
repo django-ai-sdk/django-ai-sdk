@@ -19,6 +19,8 @@ class IntegrationOut(BaseModel):
     connect_kind: str | None = None
     detail: str | None = None
     connected: bool | None = None
+    #: The tools it gives an agent; empty when they can't be fetched.
+    tool_names: list[str] = []
 
 
 class AgentIntegrationStatus(BaseModel):
