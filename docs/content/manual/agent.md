@@ -133,18 +133,18 @@ The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get
   2. **Permission check.** `AgentService.has_perms(user, Operation.VIEW_AGENT, agent=entry)`. On `PermissionDenied` it skips the subagent instead of failing the whole tool list.
   3. **Build it.** `build_subagent(entry, thread_id, user, max_tool_calls=spec.max_tool_calls)` returns `(HaystackAgent, Agent)`, or `None` for a cyclic graph (see below). The `Agent` is the SDK agent, and its policy guards the delegation.
   4. **Name the tool.** `subagent_tool_name(entry)` slugifies the display name. On a collision it appends a short suffix from the colliding class's `agent_id`, such as `research_planner_7f3a2c`. `get_rag_tools()` uses the same pattern for a memory tool name collision.
-  5. **Wrap it** as a `ComponentTool` with a single `task` string parameter. Its description is the spec's `description`, else the subagent's. The coordinator delegates a task, it does not call the subagent's tools remotely.
+  5. **Wrap it** as a `ComponentTool` with a single `task` string parameter. Its description is the spec's `description`, else the subagent's, else `Delegate this task to <name>.`. The coordinator delegates a task, it does not call the subagent's tools remotely.
 - `build_subagent(cls_or_agent, thread_id, user)` in `django_ai_sdk.agents.subagent` instantiates a class (an instance is used as is) and builds the subagent with its own generator, tools and prompt, plus a `task` user variable. It has a second cycle guard: a `ContextVar` that tracks the chain of subagents (by `subagent_key()`) being built on this asyncio task. This guard catches a graph cycle the declaration-level check misses, such as A delegating to B and B delegating to A several hops apart. Loop limits and hooks come from `default_hooks(subagent)` in `agents/tool_agent.py`. It always adds `LogToolCallsHook`, adds `ToolCallBudgetHook` with the `max_tool_calls` passed in, else `subagent.max_tool_calls`, when that is set (default `6`, `None` disables the cap), and sets `max_agent_steps=subagent.max_agent_steps` (default `6`). [`Agent.run(tools=True)`](stream-and-run.md#headless-tool-runs) uses the same function for a headless run, so a subagent class gets the same limits when it is delegated to live and when it runs by itself. A `FinalResponseHook` (`after_run`) asks for a written response when the loop ended without one. When the subagent runs, `run_with_oversight` adds the oversight hooks, and oversight's finish runs after `FinalResponseHook`, so finish judges the written response.
 - `outputs_to_string` turns the subagent's response into the tool output. [Handoff output](#handoff-output) describes what it contains and how the SDK recovers a run that was cut short. Only the coordinator streams *text*. The subagent's tool calls and results stream to the client through `stream_subagent_tools` (on by default) and are persisted in the conversation history. `SubagentStreamFilter` forwards only tool chunks, in the order they happen.
 - The coordinator's `get_system_prompt()` appends an `Available subagents:` roster of the classes and instances in `self.agents`, with a spec's `description` when it has one. Subagents named by a string, and those that only `get_agents(user)` returns, are not in it: their tool descriptions introduce them.
 
-The tool for a subagent named Research Planner, as `get_agent_tools()` builds it. The description is the subagent's `description`, or `Delegate this task to <ClassName>.` without one:
+The tool for a subagent named Research Planner, as `get_agent_tools()` builds it. The description is the subagent's `description`, or `Delegate this task to <name>.` without one (the class name when it has no `name`):
 
 :::tool
 ```json
 {
   "name": "research_planner",
-  "description": "Delegate this task to ResearchPlanner.",
+  "description": "Delegate this task to Research Planner.",
   "parameters": {
     "type": "object",
     "properties": {

@@ -239,7 +239,7 @@ class TestRuntimeForm:
 
         assert [(t.name, t.description) for t in tools] == [
             ("helper", "Ask for help."),
-            ("legacy", "Delegate this task to RuntimeAgent."),
+            ("legacy", "Delegate this task to Legacy."),
         ]
         assert [call.kwargs["max_tool_calls"] for call in built.call_args_list] == [3, None]
 

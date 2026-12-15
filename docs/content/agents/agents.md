@@ -222,7 +222,7 @@ The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no
 ```json
 {
   "name": "ticket_lookup",
-  "description": "Delegate this task to TicketLookupAgent.",
+  "description": "Delegate this task to Ticket Lookup.",
   "parameters": {
     "type": "object",
     "properties": {
