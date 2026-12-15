@@ -289,7 +289,7 @@ class AgentService(PermissionsMixin):
         )
 
     @classmethod
-    async def _get_runtime_config(
+    async def get_runtime_config(
         cls, agent_id: str, user: UserType, operation: Operation
     ) -> AgentSettings:
         """The runtime agent's settings, also while it is inactive, once `user` may do
@@ -309,7 +309,7 @@ class AgentService(PermissionsMixin):
     async def list_agent_users(cls, agent_id: str, *, user: UserType) -> Sequence[AgentUser]:
         from django_ai_sdk.agents.models import AgentUser
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         return [u async for u in AgentUser.objects.filter(agent_id=agent_id).select_related("user")]
 
@@ -326,7 +326,7 @@ class AgentService(PermissionsMixin):
 
         from django_ai_sdk.agents.models import AgentUser
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         User = get_user_model()
         try:
@@ -352,7 +352,7 @@ class AgentService(PermissionsMixin):
     ) -> AgentUser:
         from django_ai_sdk.agents.models import AgentUser
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         try:
             entry = await AgentUser.objects.select_related("user").aget(
@@ -375,7 +375,7 @@ class AgentService(PermissionsMixin):
     ) -> None:
         from django_ai_sdk.agents.models import AgentUser
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         deleted, _ = await AgentUser.objects.filter(
             agent_id=agent_id, user_id=target_user_id
@@ -387,7 +387,7 @@ class AgentService(PermissionsMixin):
     async def list_agent_groups(cls, agent_id: str, *, user: UserType) -> Sequence[AgentGroup]:
         from django_ai_sdk.agents.models import AgentGroup
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         return [
             g async for g in AgentGroup.objects.filter(agent_id=agent_id).select_related("group")
@@ -406,7 +406,7 @@ class AgentService(PermissionsMixin):
 
         from django_ai_sdk.agents.models import AgentGroup
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         try:
             target_group = await Group.objects.aget(id=group_id)
@@ -430,7 +430,7 @@ class AgentService(PermissionsMixin):
     ) -> None:
         from django_ai_sdk.agents.models import AgentGroup
 
-        await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         deleted, _ = await AgentGroup.objects.filter(agent_id=agent_id, group_id=group_id).adelete()
         if not deleted:
@@ -467,7 +467,7 @@ class AgentService(PermissionsMixin):
 
     @classmethod
     async def get_runtime_agent(cls, agent_id: str, user: UserType) -> Any:
-        config = await cls._get_runtime_config(agent_id, user, Operation.VIEW_AGENT)
+        config = await cls.get_runtime_config(agent_id, user, Operation.VIEW_AGENT)
         return config
 
     @classmethod
@@ -517,7 +517,7 @@ class AgentService(PermissionsMixin):
     ) -> Any:
         from django_ai_sdk.agents.models import AgentSettings
 
-        config = await cls._get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
+        config = await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         # A TypedDict is not checked at runtime: never let a raw dict set slug, is_public, ...
         if unknown := set(data) - set(AgentUpdateData.__annotations__):
@@ -542,7 +542,7 @@ class AgentService(PermissionsMixin):
 
     @classmethod
     async def delete_runtime_agent(cls, agent_id: str, user: UserType) -> Any:
-        config = await cls._get_runtime_config(agent_id, user, Operation.DELETE_AGENT)
+        config = await cls.get_runtime_config(agent_id, user, Operation.DELETE_AGENT)
 
         await config.adelete()
         return config
