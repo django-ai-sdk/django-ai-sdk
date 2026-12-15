@@ -1,6 +1,5 @@
 import json
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
 
 import pytest
 
@@ -224,7 +223,7 @@ class TestCheckWorkflowRun:
             f"{run.workflow_key} failed: provider 503"
         )
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_or_malformed_id_is_no_run(self, user, run_id):
         assert await call(check_workflow_run_tool, user, run_id=run_id) == "No run with that id."
 
@@ -312,7 +311,7 @@ class TestStopAndResume:
 
         assert text.startswith("Not stopped:")
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_run_is_no_run(self, user, run_id):
         from django_ai_sdk.workflows.tools import resume_workflow_run_tool, stop_workflow_run_tool
 
@@ -460,7 +459,7 @@ class TestDecideWorkflowStep:
 
         assert text.startswith("Not decided:")
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_run_is_no_run(self, approver, run_id):
         from django_ai_sdk.workflows.tools import decide_workflow_step_tool
 
