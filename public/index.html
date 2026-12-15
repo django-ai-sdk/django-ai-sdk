@@ -2065,6 +2065,10 @@
     .install-copy.is-copied { color: #1f9d5c; }
 
     .sprout { width: auto; image-rendering: pixelated; flex-shrink: 0; }
+    #gateway .index-label { color: #34A56C; }
+    #gateway .icon-box { color: #34A56C; }
+    #gateway .feature-card:hover { border-color: #34A56C; }
+    #gateway .feature-card.border:hover { --card-shade: #34A56C; }
     .icon-box { width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; margin-bottom: 1rem; }
 
     /* centred, but kept on the 8px grid from the section's left edge */
@@ -2825,6 +2829,7 @@
   <header>
     <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
       <a href="./" class="flex items-center gap-2.5">
+        <img src="sprout.svg" alt="" class="sprout h-[21px]" />
         <span class="font-display font-semibold text-base tracking-tight">django-ai-sdk</span>
         <span class="font-mono text-[10px] uppercase tracking-widest text-accent border border-accent/30 rounded-full px-2 py-0.5">Beta</span>
       </a>
@@ -3280,7 +3285,7 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
   <section id="gateway" class="relative max-w-6xl mx-auto px-6 py-24">
     <div class="mb-14 flex items-center gap-3">
       <span class="index-label">06 / Gateway</span>
-      <span class="font-mono text-[10px] uppercase tracking-widest text-accent border border-accent/30 rounded-full px-2 py-0.5">Alpha</span>
+      <span class="font-mono text-[10px] uppercase tracking-widest text-[#34A56C] border border-[#34A56C]/30 rounded-full px-2 py-0.5">Alpha</span>
     </div>
 
     <p class="font-display font-bold text-2xl leading-snug max-w-lg mb-4 flex items-center gap-3">
@@ -3309,11 +3314,11 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
     </p>
 
     <div class="flex flex-col sm:flex-row gap-3">
-      <a href="https://django-ai-sdk.github.io/django-ai-gateway/" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-accent transition text-center inline-flex items-center justify-center gap-2">
+      <a href="https://django-ai-sdk.github.io/django-ai-gateway/" class="bg-text text-surface px-6 py-3 rounded-lg text-sm font-medium hover:bg-[#34A56C] transition text-center inline-flex items-center justify-center gap-2">
         <img src="gateway-sprout.svg" alt="" class="sprout h-[21px]" />
         Gateway website ↗
       </a>
-      <a href="https://github.com/django-ai-sdk/django-ai-gateway" class="border border-border px-6 py-3 rounded-lg text-sm font-medium hover:border-accent transition text-center">
+      <a href="https://github.com/django-ai-sdk/django-ai-gateway" class="border border-border px-6 py-3 rounded-lg text-sm font-medium hover:border-[#34A56C] transition text-center">
         Gateway on GitHub ↗
       </a>
     </div>
@@ -3326,6 +3331,16 @@ AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": os.environ["LINEAR_TOKEN"]}}</code></
         <img src="sprout.svg" alt="" class="sprout h-[21px]" />
         <span class="font-display font-semibold text-sm">django-ai-sdk</span>
       </div>
+      <nav class="flex items-center gap-6 text-sm text-text-secondary" aria-label="Project family">
+        <a href="https://github.com/django-ai-sdk/studio" class="flex items-center gap-2 hover:text-text transition">
+          <img src="studio-sprout.svg" alt="" class="sprout h-[21px]" />
+          Studio
+        </a>
+        <a href="https://django-ai-sdk.github.io/django-ai-gateway/" class="flex items-center gap-2 hover:text-text transition">
+          <img src="gateway-sprout.svg" alt="" class="sprout h-[21px]" />
+          Gateway
+        </a>
+      </nav>
       <span class="text-sm text-text-secondary font-mono">BSD-3-Clause</span>
     </div>
   </footer>
