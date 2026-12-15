@@ -153,6 +153,10 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     max_agent_steps: int = 6
     max_tool_calls: int | None = 6
+    tool_budgets: dict[str, int] = {}
+    max_total_tokens: int | None = None
+    remind_within_steps: int | None = None
+    backup_answer: bool = False
 
     protocol = None
 
