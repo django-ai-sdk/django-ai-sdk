@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
@@ -99,14 +100,7 @@ class AuthoringService(OversightAccess):
 
     @classmethod
     async def set_active(cls, name: str, is_active: bool, *, user: UserType) -> PolicyOut | None:
-        """Turning it off is refused while an agent or DEFAULT_POLICY names it."""
-
-        def change(row: AuthoredPolicy) -> None:
-            if not is_active:
-                _refuse_if_used(name)
-            row.is_active = is_active
-
-        return await _change_policy(name, user, change)
+        return await _change_policy(name, user, partial(set_policy_active, is_active=is_active))
 
     @classmethod
     async def set_rule_mode(
@@ -218,7 +212,7 @@ def _delete_unused_policy(name: str) -> bool:
         row = AuthoredPolicy.objects.select_for_update().filter(name=name).first()
         if row is None:
             return False
-        _refuse_if_used(name)
+        refuse_policy_in_use(name)
         row.delete()
     load_authored_policies()
     return True
@@ -232,7 +226,13 @@ def _set_values(
     return [{**item, **values} if item.get("name") == name else item for item in items]
 
 
-def _refuse_if_used(name: str) -> None:
+def set_policy_active(row: AuthoredPolicy, *, is_active: bool) -> None:
+    if not is_active:
+        refuse_policy_in_use(row.name)
+    row.is_active = is_active
+
+
+def refuse_policy_in_use(name: str) -> None:
     if users := _dependents(name):
         raise UserError(f"{name!r} is still used: {'; '.join(users)}.")
 

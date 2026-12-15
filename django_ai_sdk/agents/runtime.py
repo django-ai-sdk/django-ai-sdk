@@ -63,7 +63,6 @@ class RuntimeAgent(Agent):
         return str(self._config.id)
 
     async def get_oversight(self, **kwargs: Any) -> type[Policy] | Literal[False] | None:
-        """The settings' oversight policy, looked up each turn; else the class's choice."""
         if name := self._config.oversight_policy:
             from django_ai_sdk.oversight.registry import get_policy_class
 
