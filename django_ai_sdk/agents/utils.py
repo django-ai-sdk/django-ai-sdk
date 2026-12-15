@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from django.utils.module_loading import import_string
+
 from django_ai_sdk.adapters.base import Run
 from django_ai_sdk.generators import openai_responses_chat
 from django_ai_sdk.logger import get_logger
@@ -17,6 +19,12 @@ logger = get_logger(__name__)
 
 EXTRACTION_MODEL_SETTING = "AI_SDK_EXTRACTION_MODEL"
 TASK_MODEL_SETTING = "AI_SDK_TASK_MODEL"
+TASK_LLM_SETTING = "AI_SDK_TASK_LLM"
+
+
+def llm_factory() -> Any:
+    llm = resolve_setting(TASK_LLM_SETTING)
+    return import_string(llm) if llm else openai_responses_chat
 
 
 def llm_generator() -> Any:
@@ -28,7 +36,10 @@ def llm_generator() -> Any:
 
 def task_runner() -> Run | None:
     model = resolve_setting(TASK_MODEL_SETTING)
-    return Run(generator=openai_responses_chat(model=model)) if model else None
+    if not model:
+        return None
+    llm = llm_factory()
+    return Run(generator=llm(model=model))
 
 
 async def extract_artifact(

@@ -24,6 +24,8 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_EXTRACTION_MODEL` | `None` | Model used by the document-extraction generator (`agents/utils.py`). Falls back to `AI_SDK_DEFAULT_MODEL` when unset. |
 | `AI_SDK_ALLOWED_MODELS` | `[]` | Models a runtime agent may be created with or switched to; any other gets a 400. Empty allows every model. |
 | `AI_SDK_MODEL_PRICES` | `{}` | Per-million-token prices by model or model prefix: `{"gpt-4.1-mini": {"input": 0.4, "output": 1.6}}`. Fills the cost of traces, turns and judges. |
+| `AI_SDK_TASK_MODEL` | `None` | Model for side tasks - thread titles, follow-up suggestions and citation placement. When unset those tasks fall back to the chat agent's own generator. |
+| `AI_SDK_TASK_LLM` | `None` | Optional dotted path to the generator factory used for side tasks, e.g. `django_ai_sdk.generators.groq_chat`. Leave unset to use the SDK default. |
 
 ## RAG and vector stores
 
@@ -269,6 +271,8 @@ variable of the same name.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | `openai_chat`, `openai_responses_chat` | OpenAI API key. |
 | `OPENAI_API_URL` | same | Custom base URL, e.g. a self-hosted OpenAI-compatible endpoint. |
+| `GROQ_API_KEY` | `groq_chat` | Groq API key. The factory reuses `OpenAIChatGenerator`, so when this is unset Haystack falls back to `OPENAI_API_KEY`, not `GROQ_API_KEY`. |
+| `GROQ_API_URL` | same | Custom base URL. Defaults to `https://api.groq.com/openai/v1`. |
 | `ANTHROPIC_API_KEY` | `anthropic_chat` | Anthropic API key. `AnthropicChatGenerator` has no base-URL parameter, so there is no `ANTHROPIC_API_URL`. |
 | `MISTRAL_API_KEY` | `mistral_chat` | Mistral API key. |
 | `MISTRAL_API_URL` | same | Custom base URL. |
