@@ -16,7 +16,7 @@ class Artifact(models.Model):
     artifact_type = models.CharField(max_length=50, default="data_table")
     data = models.JSONField()
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

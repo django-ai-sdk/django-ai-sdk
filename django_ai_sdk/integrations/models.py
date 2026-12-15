@@ -40,7 +40,7 @@ class IntegrationAccount(models.Model):
         default=True, help_text="Unchecking removes it from the registry immediately."
     )
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
