@@ -244,6 +244,19 @@ class TestRuntimeForm:
         assert [call.kwargs["max_tool_calls"] for call in built.call_args_list] == [3, None]
 
     @pytest.mark.asyncio
+    async def test_an_inactive_runtime_subagent_is_not_offered(self):
+        off = runtime_row("Off", is_public=True, active=False)
+        await off.asave()
+        coordinator = RuntimeAgent(runtime_row("Coordinator", subagents=[str(off.id)]))
+        coordinator.agents = [RuntimeAgent(off)]
+
+        tools = await coordinator.get_agent_tools(
+            thread_id="t1", user=MagicMock(is_authenticated=True)
+        )
+
+        assert tools == []
+
+    @pytest.mark.asyncio
     async def test_a_private_runtime_subagent_is_only_offered_to_its_members(self):
         private = runtime_row("Private")
         await private.asave()
