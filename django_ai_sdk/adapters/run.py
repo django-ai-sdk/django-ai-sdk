@@ -182,21 +182,20 @@ class Run:
         result = await run_with_oversight(agent, converted, turn=request, **schema)
         request.raise_if_blocked()
         replies = result.get("messages") or []
+        last_reply = replies[-1] if replies else HaystackChatMessage.from_assistant(None)
         if not response_format:
-            return replies[-1].text if replies else None
+            return last_reply.text
         finished = request.finish_result
         if finished is not None and finished.changed:
             return response_format.model_validate_json(finished.text)
         structured = result.get(STRUCTURED_OUTPUT_KEY)
         if structured is not None:
             return response_format.model_validate(structured)
-        text = replies[-1].text if replies else None
-        if not text:
+        if not last_reply.text:
             raise EmptyStructuredReplyError(
-                response_format,
-                finish_reason=replies[-1].meta.get("finish_reason") if replies else None,
+                response_format, finish_reason=last_reply.meta.get("finish_reason")
             )
-        return response_format.model_validate_json(text)
+        return response_format.model_validate_json(last_reply.text)
 
 
 __all__ = ["Run", "get_user_message", "get_user_text", "user_content"]
