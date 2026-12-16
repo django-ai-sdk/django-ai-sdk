@@ -640,7 +640,6 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
         Raises:
             Blocked: The policy blocked the question or withheld the answer; show `message`.
-            ValueError: `tools` is True and a `response_format` applies.
         """
 
         from django_ai_sdk.adapters.run import Run
@@ -650,11 +649,6 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
         from django_ai_sdk.oversight.plugin import mask_stored_question
 
         resolved = self.response_format if response_format is self._UNSET else response_format
-        if tools and resolved is not None:
-            raise ValueError(
-                f"{type(self).__name__}.run() can't combine tools=True with a response_format "
-                f"yet. Pass tools=False, or response_format=None to get plain text back."
-            )
         rendered_prompt = (
             system_prompt
             if system_prompt is not None
