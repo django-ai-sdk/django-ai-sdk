@@ -26,7 +26,7 @@ logger = get_logger(__name__)
 
 ATTACHMENT_CONTEXT_META_KEY = "django_ai_sdk.attachment_context_at"
 STRUCTURED_OUTPUT_KEY = "structured_output"
-STRUCTURED_OUTPUT_RETRIES = 2
+DEFAULT_STRUCTURED_OUTPUT_RETRIES = 2
 
 _native_schema_withheld: ContextVar[bool] = ContextVar(
     "django_ai_sdk.native_schema_withheld", default=False
@@ -127,7 +127,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
-        structured_output_retries: int = STRUCTURED_OUTPUT_RETRIES,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> str | None: ...
     @overload
     async def run(
@@ -140,7 +140,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
-        structured_output_retries: int = STRUCTURED_OUTPUT_RETRIES,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> T | None: ...
 
     async def run(
@@ -153,7 +153,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
-        structured_output_retries: int = STRUCTURED_OUTPUT_RETRIES,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> T | str | None:
         """With `response_format`, a reply that does not fit gets `structured_output_retries`
         correction turns.
