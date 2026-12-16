@@ -328,12 +328,12 @@ class TestTheSchemaReachesTheAgentUntouched:
         assert outcome.detail == "the agent returned no structured output"
 
     async def test_a_declared_schema_with_an_empty_reply_is_a_failure(self):
-        from django_ai_sdk.errors import NoStructuredReply
+        from django_ai_sdk.errors import EmptyStructuredReplyError
 
         class WithSchema(StubStep):
             schema = Extracted
 
-        StubAgent.result = NoStructuredReply(Extracted, finish_reason="content_filter")
+        StubAgent.result = EmptyStructuredReplyError(Extracted, finish_reason="content_filter")
 
         outcome = await WithSchema().run(WorkflowContext())
 

@@ -187,7 +187,7 @@ class Blocked(AiSdkError):
         self.turn_id = turn_id
 
 
-class NoStructuredReply(AiSdkError):
+class EmptyStructuredReplyError(AiSdkError):
     """A response_format run got a reply without text; `finish_reason` says why."""
 
     def __init__(self, schema: type, *, finish_reason: str | None = None) -> None:

@@ -54,7 +54,7 @@ class TestWithoutTools:
         assert result == Out(value="x")
 
     async def test_a_structured_call_without_reply_text_raises(self):
-        from django_ai_sdk.errors import NoStructuredReply
+        from django_ai_sdk.errors import EmptyStructuredReplyError
 
         class Out(BaseModel):
             value: str
@@ -62,7 +62,7 @@ class TestWithoutTools:
         reply = HaystackChatMessage.from_assistant(None, meta={"finish_reason": "length"})
         generator = Scripted(reply)
 
-        with pytest.raises(NoStructuredReply) as raised:
+        with pytest.raises(EmptyStructuredReplyError) as raised:
             await Run(generator=generator).run([user_message()], response_format=Out)
         assert raised.value.finish_reason == "length"
 

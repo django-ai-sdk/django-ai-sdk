@@ -10,7 +10,7 @@ from haystack.dataclasses import ChatMessage as HaystackChatMessage
 from haystack.dataclasses import ChatRole, ImageContent
 from haystack.hooks.structured_output import StructuredOutputHook
 
-from django_ai_sdk.errors import NoStructuredReply
+from django_ai_sdk.errors import EmptyStructuredReplyError
 from django_ai_sdk.generators import schema_kwargs
 from django_ai_sdk.logger import get_logger
 
@@ -153,8 +153,8 @@ class Run:
         """With `response_format`, a reply that does not fit gets two correction turns.
 
         Raises `Blocked` when the gate blocked the question or finish withheld the answer,
-        `NoStructuredReply` when the reply has no text, and pydantic's `ValidationError` when
-        the last reply still does not fit.
+        `EmptyStructuredReplyError` when the reply has no text, and pydantic's `ValidationError`
+        when the last reply still does not fit.
         """
         from django_ai_sdk.oversight.guard.request import TurnRequest
         from django_ai_sdk.oversight.plugin import run_with_oversight
@@ -192,7 +192,7 @@ class Run:
             return response_format.model_validate(structured)
         text = replies[-1].text if replies else None
         if not text:
-            raise NoStructuredReply(
+            raise EmptyStructuredReplyError(
                 response_format,
                 finish_reason=replies[-1].meta.get("finish_reason") if replies else None,
             )

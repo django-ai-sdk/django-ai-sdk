@@ -621,7 +621,7 @@ class MyAgent(Agent):
 
 Pass `response_format=None` explicitly to `run()` to disable structured output for a single call.
 
-A reply without text (empty, refused or cut off) raises `django_ai_sdk.errors.NoStructuredReply`,
+A reply without text (empty, refused or cut off) raises `django_ai_sdk.errors.EmptyStructuredReplyError`,
 with the provider's `finish_reason`.
 
 `run()` also takes `tools` (default `False`). Pass `tools=True` and the agent resolves
