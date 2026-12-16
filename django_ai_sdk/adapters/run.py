@@ -207,4 +207,4 @@ class Run:
         return response_format.model_validate_json(last_reply.text)
 
 
-__all__ = ["Run", "get_user_message", "get_user_text", "user_content"]
+__all__ = ["Run", "get_user_message", "get_user_text", "user_content", "withhold_native_schema"]
