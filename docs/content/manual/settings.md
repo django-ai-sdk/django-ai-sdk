@@ -71,6 +71,7 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_MCP_SERVER_LIST_CACHE_TTL` | `30` | Seconds the integrations registry caches its server list. It also governs the cached `IntegrationAccount` rows. |
 | `AI_SDK_MCP_REFRESH_THRESHOLD_MINUTES` | `10` | Refresh OAuth tokens proactively when they expire within this many minutes. |
 | `AI_SDK_MCP_OAUTH_SUCCESS_URL` | `"/"` | Redirect target after a successful MCP OAuth flow. |
+| `AI_SDK_MCP_OAUTH_RETURN_URLS` | `[]` | URL prefixes a native app may pass as `return_url` to `connect`, e.g. `["studio://"]`. The callback then redirects there with `code` and `state` for the app to finish with `complete`. See [Connecting from a native app](../agents/integrations.md#connecting-from-a-native-app). |
 
 ## Integrations
 

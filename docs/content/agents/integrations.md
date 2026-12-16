@@ -144,6 +144,16 @@ AI_SDK_MCP_OAUTH_SUCCESS_URL = "/settings/integrations"
 
 The full list (refresh thresholds, issuer allow-lists, client name, cache TTLs) is in the [Settings Reference](../manual/settings.md).
 
+### Connecting from a native app
+
+A native app opens the provider in the system browser, which does not share the app's session. Allow its custom URL scheme:
+
+```python
+AI_SDK_MCP_OAUTH_RETURN_URLS = ["studio://"]
+```
+
+The app sends `POST /integrations/{name}/connect` with `{"return_url": "studio://connected"}` and opens the `redirect_url` it gets back. The flow stays in the app's session; the signed `state` carries the return URL. After approval the callback skips login and redirects to `studio://connected?server={name}&code=...&state=...`, or `?server={name}&error=...` when the provider refuses. The app then sends `POST /integrations/{name}/complete` with `{"code": ..., "state": ...}` in its own session; the SDK exchanges the code, stores the token for that user and returns `{"status": ...}`. A `return_url` that does not start with an allowed prefix is refused with a 400.
+
 ### Declaring MCP servers in the database
 
 You can also create MCP servers at runtime, from an admin UI or through the models. These are DB-configured dynamic MCP integrations, including OAuth-connected servers whose tokens are stored per user.
