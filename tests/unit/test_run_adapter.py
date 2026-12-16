@@ -88,14 +88,17 @@ def lookup_tool(looked_up: list[str]) -> Any:
     )
 
 
-async def run_shaped_agent(generator: Any, tool: Any) -> Any:
+async def run_shaped_agent(generator: Any, tool: Any, max_agent_steps: int = 6) -> Any:
     from django_ai_sdk import Agent
+
+    steps = max_agent_steps
 
     class ShapedAgent(Agent):
         abstract = True
         name = "Shaped"
         model = "gpt-4o-mini"
         response_format = Answer
+        max_agent_steps = steps
 
         async def get_run_adapter(self, thread_id=None, user=None):
             return Run(generator=generator)
@@ -348,6 +351,24 @@ class TestToolsWithResponseFormat:
         assert result == Answer(value="x")
         assert looked_up == ["x"]
         assert all(not kwargs for kwargs in generator.generation_kwargs)
+
+    async def test_running_out_of_steps_on_a_tool_call_raises_an_empty_structured_reply(self):
+        from django_ai_sdk.errors import EmptyStructuredReplyError
+
+        generator = Sequenced([lookup_call(), lookup_call()])
+        looked_up: list[str] = []
+
+        with pytest.raises(EmptyStructuredReplyError) as raised:
+            await run_shaped_agent(generator, lookup_tool(looked_up), max_agent_steps=2)
+        assert raised.value.finish_reason is None
+        assert looked_up == ["x", "x"]
+
+    async def test_corrections_count_toward_max_agent_steps(self):
+        generator = Sequenced([lookup_call(), '{"other": 1}', '{"other": 2}', '{"value": "x"}'])
+
+        with pytest.raises(ValidationError):
+            await run_shaped_agent(generator, lookup_tool([]), max_agent_steps=3)
+        assert len(generator.generation_kwargs) == 3
 
     async def test_response_format_none_lets_tools_run_on_a_shaped_agent(self):
         from django_ai_sdk import Agent
