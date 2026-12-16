@@ -41,12 +41,13 @@ class MCPServerConfigForm(forms.ModelForm):
 @admin.register(MCPServerConfig)
 class MCPServerConfigAdmin(admin.ModelAdmin):
     form = MCPServerConfigForm
-    list_display = ("name", "label", "auth", "url", "enabled", "updated_at")
-    list_filter = ("auth", "enabled")
+    list_display = ("name", "label", "auth", "url", "owner", "enabled", "updated_at")
+    list_filter = ("auth", "enabled", ("owner", admin.EmptyFieldListFilter))
+    list_select_related = ("owner",)
     search_fields = ("name", "label", "url")
     readonly_fields = ("created_at", "updated_at")
     fieldsets = (
-        (None, {"fields": ("name", "label", "hint", "url", "enabled")}),
+        (None, {"fields": ("name", "label", "hint", "url", "enabled", "owner")}),
         ("Auth", {"fields": ("auth", "token", "client_id", "client_secret", "scope")}),
         (
             "OAuth discovery overrides (optional — auto-discovered if left blank)",

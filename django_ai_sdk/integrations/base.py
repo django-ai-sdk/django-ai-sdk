@@ -37,7 +37,27 @@ class IntegrationStatus(StrEnum):
     DISCONNECTED = "disconnected"
 
 
-class Integration(ABC):
+def is_superuser(user: AbstractBaseUser | AnonymousUser | None) -> bool:
+    return bool(user is not None and user.is_authenticated and getattr(user, "is_superuser", False))
+
+
+class UserOwned:
+    """No owner shares it with everyone; an owner keeps it to them and superusers."""
+
+    owner_id: int | None
+
+    def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        if self.owner_id is None:
+            return True
+        return self.is_manageable_by(user)
+
+    def is_manageable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        if is_superuser(user):
+            return True
+        return self.owner_id is not None and user is not None and self.owner_id == user.pk
+
+
+class Integration(UserOwned, ABC):
     name: str = ""
     label: str = ""
 
@@ -57,6 +77,8 @@ class Integration(ABC):
     detail: str | None = None
 
     account: IntegrationAccount | None = None
+
+    owner_id: int | None = None
 
     def secret(self, key: str, default: str = "") -> str:
         """The bound account's KEY, else AI_SDK_INTEGRATIONS[self.name][KEY], else ``default``."""
@@ -141,7 +163,7 @@ class Integration(ABC):
         from django_ai_sdk.permissions import get_integration_permissions
         from django_ai_sdk.permissions import has_perms as has_user_perms
 
-        if self.account is not None and not self.account.is_usable_by(user):
+        if not self.is_usable_by(user):
             if raise_on_deny:
                 raise PermissionDenied(f"{self.name!r} belongs to another user")
             return False

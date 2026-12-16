@@ -3,16 +3,21 @@ from __future__ import annotations
 import ipaddress
 import socket
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 from urllib.parse import urlparse
 
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone as tz
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.base import UserOwned, is_superuser
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
+
+if TYPE_CHECKING:
+    from django_ai_sdk.types import UserType
 
 logger = get_logger(__name__)
 
@@ -118,7 +123,26 @@ class MCPOAuthClient(models.Model):
         )
 
 
-class MCPServerConfig(models.Model):
+class MCPServerQuerySet(models.QuerySet["MCPServerConfig"]):
+    def usable_by(self, user: UserType) -> Self:
+        if is_superuser(user):
+            return self
+        if user is None or not user.is_authenticated:
+            return self.filter(owner=None)
+        return self.filter(Q(owner=None) | Q(owner=user))
+
+
+if TYPE_CHECKING:
+
+    class MCPServerManager(models.Manager["MCPServerConfig"]):
+        def get_queryset(self) -> MCPServerQuerySet: ...
+        def usable_by(self, user: UserType) -> MCPServerQuerySet: ...
+
+else:
+    MCPServerManager = models.Manager.from_queryset(MCPServerQuerySet)
+
+
+class MCPServerConfig(UserOwned, models.Model):
     """One MCP server declared as data; never overrides an installed-app integration."""
 
     AUTH_CHOICES = [
@@ -154,8 +178,20 @@ class MCPServerConfig(models.Model):
     enabled = models.BooleanField(
         default=True, help_text="Unchecking removes it from the registry immediately."
     )
+    owner = models.ForeignKey(
+        str(settings.AUTH_USER_MODEL),
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="mcp_servers",
+        help_text="Empty shares the server with everyone; otherwise only its owner uses it.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    owner_id: int | None
+
+    objects: ClassVar[MCPServerManager] = MCPServerManager()
 
     class Meta:
         app_label = "django_ai_sdk_mcp"
@@ -201,6 +237,8 @@ class MCPServerConfig(models.Model):
             token_endpoint=self.token_endpoint,
             token=self.get_token(),
         )
-        return DynamicMCPIntegration(
+        integration = DynamicMCPIntegration(
             self.name, config, needs_setup=needs_setup, intended_kind=self.auth
         )
+        integration.owner_id = self.owner_id
+        return integration

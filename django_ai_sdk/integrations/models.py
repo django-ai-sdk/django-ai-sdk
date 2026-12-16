@@ -8,21 +8,37 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
+from django_ai_sdk.integrations.base import UserOwned
 from django_ai_sdk.integrations.messaging import Recipient
 from django_ai_sdk.integrations.registry import get_registered_integration, invalidate_db_rows_cache
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
-    from django.contrib.auth.base_user import AbstractBaseUser
-    from django.contrib.auth.models import AnonymousUser
-
     from django_ai_sdk.integrations.base import Integration
 
 logger = get_logger(__name__)
 
 
-class IntegrationAccount(models.Model):
+def is_integration_name_taken(name: str, *, row: models.Model | None = None) -> bool:
+    """Whether an installed app, an account or an MCP server other than row uses name."""
+    if get_registered_integration(name) is not None:
+        return True
+    row_models: list[type[models.Model]] = [IntegrationAccount]
+    if django_apps.is_installed("django_ai_sdk.integrations.mcp"):
+        from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+
+        row_models.append(MCPServerConfig)
+    for model in row_models:
+        rows = model._default_manager.filter(name=name)
+        if isinstance(row, model) and row.pk is not None:
+            rows = rows.exclude(pk=row.pk)
+        if rows.exists():
+            return True
+    return False
+
+
+class IntegrationAccount(UserOwned, models.Model):
     integration_type = models.CharField(
         max_length=100,
         help_text="Name of the code-registered integration this account runs, e.g. 'telegram'.",
@@ -75,27 +91,12 @@ class IntegrationAccount(models.Model):
                 f"No installed app registers an integration named {self.integration_type!r}."
             )
         if self.name and self.is_name_taken():
-            errors["name"] = (
-                f"{self.name!r} is already the name of a code-registered or MCP integration."
-            )
+            errors["name"] = f"{self.name!r} is already the name of another integration."
         if errors:
             raise ValidationError(errors)
 
-    def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-        if self.owner_id is None:
-            return True
-        if user is None or not user.is_authenticated:
-            return False
-        return bool(getattr(user, "is_superuser", False)) or self.owner_id == user.pk
-
     def is_name_taken(self) -> bool:
-        if get_registered_integration(self.name) is not None:
-            return True
-        if not django_apps.is_installed("django_ai_sdk.integrations.mcp"):
-            return False
-        from django_ai_sdk.integrations.mcp.models import MCPServerConfig
-
-        return MCPServerConfig.objects.filter(name=self.name).exists()
+        return is_integration_name_taken(self.name, row=self)
 
     def get_secrets(self) -> dict[str, Any]:
         if self.decrypted_secrets is None:
@@ -142,6 +143,7 @@ class IntegrationAccount(models.Model):
         integration.name = self.name
         integration.label = self.label or registered.label
         integration.account = self
+        integration.owner_id = self.owner_id
         return integration
 
 

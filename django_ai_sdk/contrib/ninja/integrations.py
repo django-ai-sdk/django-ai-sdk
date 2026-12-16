@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Collection
-from typing import Any
+from typing import Any, cast
 
+from django.apps import apps
 from django.http import HttpRequest
 from django.urls import reverse
 from ninja import Router
@@ -14,10 +15,21 @@ from django_ai_sdk.contrib.ninja.schemas import (
     StatusOut,
 )
 from django_ai_sdk.errors import NotFound
+from django_ai_sdk.integrations.mcp.schemas import (
+    MCPServerCreateIn,
+    MCPServerOut,
+    MCPServerUpdateIn,
+)
+from django_ai_sdk.integrations.mcp.servers import (
+    MCPServerCreateData,
+    MCPServerService,
+    MCPServerUpdateData,
+)
 from django_ai_sdk.integrations.schemas import IntegrationOut
 from django_ai_sdk.integrations.services import IntegrationService
 
 routes = ApiRouter()
+mcp_server_routes = ApiRouter()
 
 
 @routes.get("/", response=list[IntegrationOut])
@@ -60,7 +72,49 @@ async def reconnect_integration(request: HttpRequest, name: str) -> Any:
     return StatusOut(status=status)
 
 
+@mcp_server_routes.get("/mcp-servers/", response=list[MCPServerOut])
+async def list_mcp_servers(request: HttpRequest) -> Any:
+    """The caller's MCP servers and the shared ones."""
+    servers = await MCPServerService.list_for_user(request.user)
+    return [MCPServerOut.from_server(server, request.user) for server in servers]
+
+
+@mcp_server_routes.post("/mcp-servers/", response={201: MCPServerOut})
+async def create_mcp_server(request: HttpRequest, payload: MCPServerCreateIn) -> Any:
+    """Add an MCP server owned by the caller; only a superuser may share it."""
+    server = await MCPServerService.create(
+        cast("MCPServerCreateData", payload.model_dump()), request.user
+    )
+    return 201, MCPServerOut.from_server(server, request.user)
+
+
+@mcp_server_routes.get("/mcp-servers/{name}/", response=MCPServerOut)
+async def get_mcp_server(request: HttpRequest, name: str) -> Any:
+    """One MCP server the caller may use."""
+    server = await MCPServerService.get(name, request.user)
+    return MCPServerOut.from_server(server, request.user)
+
+
+@mcp_server_routes.patch("/mcp-servers/{name}/", response=MCPServerOut)
+async def update_mcp_server(request: HttpRequest, name: str, payload: MCPServerUpdateIn) -> Any:
+    """Change an MCP server; a blank token or client secret keeps the stored one."""
+    server = await MCPServerService.update(
+        name, cast("MCPServerUpdateData", payload.model_dump(exclude_unset=True)), request.user
+    )
+    return MCPServerOut.from_server(server, request.user)
+
+
+@mcp_server_routes.delete("/mcp-servers/{name}/", response={204: None})
+async def delete_mcp_server(request: HttpRequest, name: str) -> Any:
+    """Delete an MCP server the caller owns, or any as a superuser."""
+    await MCPServerService.delete(name, request.user)
+    return 204, None
+
+
 def get_integrations_router(*, exclude: Collection[str] = (), **router_kwargs: Any) -> Router:
     """A new Router with the integration endpoints; mount with
     ``api.add_router("/integrations", ...)``."""
-    return routes.build(exclude=exclude, **router_kwargs)
+    table = routes
+    if apps.is_installed("django_ai_sdk.integrations.mcp"):
+        table = ApiRouter(routes, mcp_server_routes)
+    return table.build(exclude=exclude, **router_kwargs)

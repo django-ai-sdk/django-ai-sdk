@@ -183,6 +183,25 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     active = serializers.BooleanField(required=False)
 
 
+class MCPServerUpdateSerializer(serializers.Serializer):
+    label = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    hint = serializers.CharField(required=False, allow_blank=True)
+    url = serializers.URLField(required=False, max_length=200)
+    auth = serializers.ChoiceField(choices=["static", "token", "oauth"], required=False)
+    token = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    client_id = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    client_secret = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    scope = serializers.CharField(required=False, allow_blank=True, max_length=500)
+    tools = serializers.ListField(child=serializers.CharField(), required=False)
+    enabled = serializers.BooleanField(required=False)
+    shared = serializers.BooleanField(required=False)
+
+
+class MCPServerCreateSerializer(MCPServerUpdateSerializer):
+    name = serializers.SlugField(max_length=50)
+    url = serializers.URLField(max_length=200)
+
+
 class WorkflowDefinitionField(serializers.JSONField):
     def to_internal_value(self, data: Any) -> WorkflowDefinition:
         try:
