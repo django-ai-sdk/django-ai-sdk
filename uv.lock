@@ -991,6 +991,9 @@ haystack = [
 huggingface = [
     { name = "huggingface-api-haystack" },
 ]
+images = [
+    { name = "pillow" },
+]
 local = [
     { name = "huggingface-hub" },
     { name = "numpy" },
@@ -1082,7 +1085,7 @@ requires-dist = [
     { name = "django-ai-sdk", extras = ["anthropic", "huggingface", "mistral", "ollama", "openrouter"], marker = "extra == 'providers'" },
     { name = "django-ai-sdk", extras = ["chroma", "qdrant"], marker = "extra == 'rag'" },
     { name = "django-ai-sdk", extras = ["dbos"], marker = "extra == 'durable-streams'" },
-    { name = "django-ai-sdk", extras = ["dbos", "durable-streams", "files", "haystack", "local", "mcp", "providers", "rag", "slack", "telegram", "transformers"], marker = "extra == 'all'" },
+    { name = "django-ai-sdk", extras = ["dbos", "durable-streams", "files", "haystack", "images", "local", "mcp", "providers", "rag", "slack", "telegram", "transformers"], marker = "extra == 'all'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'chroma'" },
     { name = "django-ai-sdk", extras = ["embeddings"], marker = "extra == 'qdrant'" },
     { name = "django-ai-sdk", extras = ["haystack"], marker = "extra == 'embeddings'" },
@@ -1112,6 +1115,7 @@ requires-dist = [
     { name = "pdf-inspector", marker = "extra == 'files'", specifier = ">=1.27.0" },
     { name = "pdf-oxide", marker = "extra == 'files'", specifier = "==0.3.78" },
     { name = "pillow", marker = "extra == 'files'", specifier = ">=10.3.0,<14" },
+    { name = "pillow", marker = "extra == 'images'", specifier = ">=10.3.0,<14" },
     { name = "puremagic", specifier = ">=2.3.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "python-docx", marker = "extra == 'files'", specifier = ">=1.2.0" },
@@ -1124,7 +1128,7 @@ requires-dist = [
     { name = "transformers-haystack", marker = "extra == 'transformers'", specifier = ">=2.0.1" },
     { name = "typesafe-sdk", marker = "extra == 'typesafe'", specifier = ">=0.5.7" },
 ]
-provides-extras = ["all", "providers", "rag", "haystack", "mcp", "slack", "telegram", "ninja", "drf", "files", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos", "durable-streams"]
+provides-extras = ["all", "providers", "rag", "haystack", "mcp", "slack", "telegram", "ninja", "drf", "files", "images", "embeddings", "chroma", "qdrant", "anthropic", "huggingface", "mistral", "ollama", "openrouter", "transformers", "typesafe", "local", "dbos", "durable-streams"]
 
 [package.metadata.requires-dev]
 dev = [
