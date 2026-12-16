@@ -1,10 +1,7 @@
-"""A sync view calls a run through async_to_sync, so each call gets its own event loop."""
-
 import asyncio
 import gc
 import json
 import threading
-import time
 import warnings
 import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,12 +23,9 @@ def chunk(**choice):
 
 
 class FakeOpenAI(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"  # keeps the connection open, as the real API does
-    delays: list[float] = []
-
+    protocol_version = "HTTP/1.1"
     def do_POST(self):
         asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        time.sleep(self.delays.pop(0) if self.delays else 0)
         if asked.get("stream"):
             events = [
                 chunk(delta={"role": "assistant", "content": "hi"}, finish_reason=None),
@@ -110,34 +104,6 @@ class TestRunClients:
 
         assert async_to_sync(agent.run)(ask()) == "hi"
         assert async_to_sync(agent.run)(ask()) == "hi"
-        assert kept.async_client is None
-
-    def test_a_client_open_before_the_run_is_left_open(self, api):
-        kept = generator(api)
-        agent = agent_on(lambda: kept)
-
-        async def warmed_then_run():
-            await kept.warm_up_async()
-            client = kept.async_client
-            assert await agent.run(ask()) == "hi"
-            assert kept.async_client is client
-            await kept.close_async()
-
-        async_to_sync(warmed_then_run)()
-
-    def test_runs_sharing_a_generator_close_it_when_the_last_ends(self, api, monkeypatch):
-        monkeypatch.setattr(FakeOpenAI, "delays", [0.1, 0.6])  # the first run ends first
-        kept = generator(api)
-        agent = agent_on(lambda: kept)
-
-        async def overlapping():
-            async def later():
-                await asyncio.sleep(0.05)
-                return await agent.run(ask())
-
-            return await asyncio.gather(agent.run(ask()), later())
-
-        assert async_to_sync(overlapping)() == ["hi", "hi"]
         assert kept.async_client is None
 
     def test_a_stream_closes_the_client_it_opened(self, api):

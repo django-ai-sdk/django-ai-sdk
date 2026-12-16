@@ -103,7 +103,7 @@ class TestWithoutTools:
         class Out(BaseModel):
             value: str
 
-        generator = MagicMock()
+        generator = MagicMock(close_async=AsyncMock())
         fake_agent = MagicMock()
         fake_agent.run_async = AsyncMock(
             return_value={"messages": [], "structured_output": {"value": "x"}}
@@ -157,7 +157,7 @@ class TestAgentRunToolsDefault:
         await config.asave()
         agent = RuntimeAgent(config)
 
-        generator = MagicMock()
+        generator = MagicMock(close_async=AsyncMock())
         fake_agent = MagicMock()
         fake_agent.run_async = AsyncMock(
             return_value={"messages": [HaystackChatMessage.from_assistant("done")]}
@@ -192,7 +192,7 @@ class TestAgentRunToolsDefault:
         from django_ai_sdk import Agent
         from django_ai_sdk.adapters.base import Run
 
-        generator = MagicMock()
+        generator = MagicMock(close_async=AsyncMock())
 
         class TightAgent(Agent):
             name = "Tight"

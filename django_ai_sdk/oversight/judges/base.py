@@ -367,8 +367,7 @@ def per_loop[T](
     """What `build` makes, kept once per running event loop and rebuilt when `key` changes.
 
     An async client is bound to the loop that opened it, and background tasks under
-    async_to_sync run on their own loop. A client holds its loop, so the weak key never
-    lets go of a closed one: it is dropped here.
+    async_to_sync run on their own loop.
     """
     for ended in [loop for loop in cache if loop.is_closed()]:
         del cache[ended]

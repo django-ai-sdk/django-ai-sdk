@@ -19,7 +19,7 @@ from django_ai_sdk.adapters.citations.grounding import Grounder, rebase, uncited
 from django_ai_sdk.adapters.citations.registry import current_registry
 from django_ai_sdk.adapters.run import (
     ATTACHMENT_CONTEXT_META_KEY,
-    closing_opened_client,
+    close_async_client,
     get_user_message,
     get_user_text,
 )
@@ -497,12 +497,14 @@ class Stream:
         streaming_callback: Any,
     ) -> asyncio.Task[Any]:
         async def run() -> Any:
-            async with closing_opened_client(self.generator):
+            try:
                 if self.agent_component:
                     return await self._run_agent(
                         self.agent_component, haystack_messages, streaming_callback
                     )
                 return await self.pipeline.run_async({"messages": haystack_messages})
+            finally:
+                await close_async_client(self.generator)
 
         return asyncio.create_task(run())
 
