@@ -1078,7 +1078,7 @@ requires-dist = [
     { name = "chroma-haystack", marker = "extra == 'chroma'", specifier = ">=5.1.1" },
     { name = "cryptography", specifier = ">=46.0.0" },
     { name = "dbos", marker = "extra == 'dbos'", specifier = ">=3.5.0,<4" },
-    { name = "django", specifier = ">=5.2.6,<6.2" },
+    { name = "django", specifier = ">=5.2.20,<6.2" },
     { name = "django-ai-sdk", extras = ["anthropic", "huggingface", "mistral", "ollama", "openrouter"], marker = "extra == 'providers'" },
     { name = "django-ai-sdk", extras = ["chroma", "qdrant"], marker = "extra == 'rag'" },
     { name = "django-ai-sdk", extras = ["dbos"], marker = "extra == 'durable-streams'" },
