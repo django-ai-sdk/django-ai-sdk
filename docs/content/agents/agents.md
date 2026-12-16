@@ -572,9 +572,9 @@ it off for one-shot calls (title generation, structured extraction, a workflow s
 that need no tools.
 
 :::caution
-Setting a
-`response_format` skips tools whatever the flag says. The SDK doesn't support
-structured output and a tool loop together. See
+`tools=True` with a `response_format` raises `ValueError`. The SDK doesn't support
+structured output and a tool loop together yet. Pass `response_format=None` to run
+the tools on an agent that sets one. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
 :::
 

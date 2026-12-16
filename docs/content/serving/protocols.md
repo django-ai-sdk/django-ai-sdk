@@ -143,8 +143,8 @@ The flag defaults to `False`: a one-shot call (title generation, structured
 extraction) calls no tools unless it passes `tools=True`.
 
 :::caution
-Passing a `response_format` skips tool resolution whatever `tools` says. The SDK
-doesn't support structured output and tool use together. See
+`tools=True` with a `response_format` raises `ValueError`. The SDK doesn't support
+structured output and tool use together yet. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop)
 for the two-call alternative.
 :::

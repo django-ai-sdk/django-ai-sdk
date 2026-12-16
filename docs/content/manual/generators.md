@@ -144,8 +144,9 @@ providers reject it, and rely on the hook alone.
 
 ### Structured output from a tool loop
 
-The SDK does not support `agent.run(tools=True, response_format=Schema)`. Passing both
-does not raise. `response_format` wins and the run skips tools entirely, see
+The SDK does not support `agent.run(tools=True, response_format=Schema)` yet. Passing
+both, or `tools=True` on an agent that sets `response_format`, raises `ValueError`. Pass
+`response_format=None` to run the tools and get plain text back, see
 [Tools](../serving/protocols.md#tools).
 
 The supported approach uses two calls. Run the tool loop free-form, then make one more
