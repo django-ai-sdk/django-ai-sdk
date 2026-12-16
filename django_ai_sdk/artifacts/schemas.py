@@ -8,13 +8,17 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 from uuid import uuid4
 
 from haystack.tools import Tool
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from django_ai_sdk.common import prompt
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from django.contrib.auth.base_user import AbstractBaseUser
     from django.contrib.auth.models import AnonymousUser
+
+    from django_ai_sdk.artifacts.tool_artifacts import ArtifactFileContent
 
 
 def _to_snake(name: str) -> str:
@@ -60,6 +64,7 @@ class ArtifactSchema(ArtifactModel):
         "Once it returns artifact_id, respond with exactly one sentence that briefly "
         "describes what the data shows, do NOT repeat the data as text or markdown."
     )
+    hidden_fields: ClassVar[tuple[str, ...]] = ()
     data: Any
 
     @classmethod
@@ -72,28 +77,39 @@ class ArtifactSchema(ArtifactModel):
         return f"artifact_{_to_snake(cls.__name__)}"
 
     @classmethod
+    def to_client_data(
+        cls, data: dict[str, Any], thread_id: str, artifact_id: str
+    ) -> dict[str, Any]:
+        return data
+
+    @classmethod
     async def store(
         cls,
         data: dict[str, Any],
         thread_id: str,
         user: AbstractBaseUser | AnonymousUser | None = None,
+        files: Sequence[ArtifactFileContent] = (),
     ) -> dict[str, Any]:
         """Validate, resolve and save `data`; returns the tool result payload.
 
         Raises ValidationError or ValueError for data the model must fix.
         """
-        from django_ai_sdk.artifacts.models import Artifact  # noqa: PLC0415
+        from django_ai_sdk.artifacts.models import asave_artifact  # noqa: PLC0415
 
         cast("type[BaseModel]", cls.model_fields["data"].annotation).model_validate(data)
         data = await cls.resolve(data, thread_id)
-        artifact = await Artifact.objects.acreate(
+        artifact = await asave_artifact(
+            files,
             thread_id=thread_id,
             schema_name=cls.__name__,
             artifact_type=str(cls.artifact_type),
             data=data,
             created_by=user if (user and not getattr(user, "is_anonymous", True)) else None,
         )
-        return {"artifact_id": str(artifact.id), **data}
+        return {
+            "artifact_id": str(artifact.id),
+            **cls.to_client_data(data, thread_id, str(artifact.id)),
+        }
 
     @classmethod
     def as_tool(
@@ -103,10 +119,14 @@ class ArtifactSchema(ArtifactModel):
     ) -> Tool:
 
         schema = cast("type[BaseModel]", cls.model_fields["data"].annotation).model_json_schema()
+        hidden = cls.hidden_fields
+        for key in hidden:
+            schema.get("properties", {}).pop(key, None)
 
         async def submit(**kwargs: Any) -> str:
+            data = {key: value for key, value in kwargs.items() if key not in hidden}
             try:
-                payload = await cls.store(kwargs, thread_id, user)
+                payload = await cls.store(data, thread_id, user)
             except (ValidationError, ValueError) as e:
                 return json.dumps({"error": str(e)})
             if (written := turn_artifacts.get()) is not None:
@@ -560,11 +580,18 @@ class TaskArtifact(ArtifactSchema):
 
 class ImageData(ArtifactModel):
     id: str = Field(default_factory=lambda: str(uuid4()))
-    url: str
+    url: str | None = None
+    file_id: str | None = Field(default=None, alias="fileId")
     alt: str | None = None
     mime_type: str | None = Field(default=None, alias="mimeType")
     width: int | None = None
     height: int | None = None
+
+    @model_validator(mode="after")
+    def validate_source(self) -> ImageData:
+        if not (self.url or self.file_id):
+            raise ValueError("An image needs a url or a fileId")
+        return self
 
 
 class ImageArtifact(ArtifactSchema):
@@ -576,7 +603,20 @@ class ImageArtifact(ArtifactSchema):
         and optional `width`/`height` in pixels.
         Call it when presenting an image result to the user.
     """)
+    hidden_fields: ClassVar[tuple[str, ...]] = ("fileId", "file_id")
     data: ImageData
+
+    @classmethod
+    def to_client_data(
+        cls, data: dict[str, Any], thread_id: str, artifact_id: str
+    ) -> dict[str, Any]:
+        from django_ai_sdk.artifacts.models import get_artifact_file_url  # noqa: PLC0415
+
+        file_id = data.get("fileId")
+        if not file_id or data.get("url"):
+            return data
+        url = get_artifact_file_url(thread_id, artifact_id, file_id)
+        return {**data, "url": url} if url else data
 
 
 class FileItem(ArtifactModel):

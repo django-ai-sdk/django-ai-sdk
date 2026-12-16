@@ -23,6 +23,7 @@ from django_ai_sdk.storage import services as thread_services
 from django_ai_sdk.tracing import services as trace_services
 from django_ai_sdk.views import permissions as object_permissions
 from django_ai_sdk.views.files import (
+    artifact_file_response,
     source_file_response,
     source_page_response,
     thread_file_response,
@@ -131,6 +132,16 @@ class ThreadViewSet(ApiViewSet):
             agent, messages, user=request.user, thread_id=thread_id
         )
         return Response({"result": result, "thread_id": thread_id, "blocked": blocked})
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=rf"artifacts/(?P<artifact_id>{ID})/files/(?P<file_id>{ID})",
+    )
+    def artifact_file(
+        self, request: Request, thread_id: str, artifact_id: str, file_id: str
+    ) -> FileResponse:
+        return artifact_file_response(thread_id, artifact_id, file_id, user=request.user)
 
     @action(detail=True, methods=["get"])
     def sources(self, request: Request, thread_id: str) -> Response:

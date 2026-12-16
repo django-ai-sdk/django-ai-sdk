@@ -52,15 +52,17 @@ from django_ai_sdk.artifacts.schemas import (
     TestSuite,
     _to_snake,
 )
-from django_ai_sdk.artifacts.tool_artifacts import ToolArtifact
+from django_ai_sdk.artifacts.tool_artifacts import ArtifactFileContent, BuiltArtifact, ToolArtifact
 
 __all__ = [
     "ApprovalCardArtifact",
     "ApprovalCardData",
     "ApprovalCardMetadataItem",
+    "ArtifactFileContent",
     "ArtifactModel",
     "ArtifactSchema",
     "ArtifactType",
+    "BuiltArtifact",
     "ChainOfThoughtArtifact",
     "ChainOfThoughtData",
     "ChainOfThoughtStep",

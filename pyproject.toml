@@ -58,7 +58,7 @@ Changelog = "https://github.com/django-ai-sdk/django-ai-sdk/releases"
 
 [project.optional-dependencies]
 # Leaves out typesafe: it is a paid hosted service, so a host opts in on purpose.
-all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos,durable-streams,slack,telegram]"]
+all = ["django-ai-sdk[haystack,rag,mcp,files,images,providers,transformers,local,dbos,durable-streams,slack,telegram]"]
 providers = ["django-ai-sdk[anthropic,huggingface,mistral,ollama,openrouter]"]
 rag = ["django-ai-sdk[chroma,qdrant]"]
 # Kept so the documented `django-ai-sdk[haystack]` keeps working; it is a core
@@ -80,6 +80,7 @@ files = [
   "python-docx>=1.2.0",
   "python-pptx>=1.0.2",
 ]
+images = ["pillow>=10.3.0,<14"]
 
 # Vector stores
 embeddings = ["fastembed-haystack>=3.0.1", "django-ai-sdk[haystack]"]
