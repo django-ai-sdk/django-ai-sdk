@@ -104,7 +104,7 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     )
 ```
 
-The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools, its RAG tools, a per-turn citation registry and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the tool budget do nothing.
+The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools, its RAG tools, a per-turn citation registry and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the budgets (see [Budgets](../agents/agents.md#budgets)) do nothing.
 
 ## Storage resolution
 

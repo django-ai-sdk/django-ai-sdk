@@ -84,6 +84,10 @@ These class attributes configure an agent's behavior:
 | `agents` | `[]` | Subagents: `Agent` classes or instances, id or name strings, or `SubAgent` specs (see [Multi-Agent Swarms](#multi-agent-swarms)) |
 | `max_agent_steps` | `6` | Loop limit when this agent runs as a subagent (`build_subagent`) |
 | `max_tool_calls` | `6` | Tool-call cap as a subagent; `None` disables it |
+| `tool_budgets` | `{}` | Calls allowed per tool per run, by tool name or `"*"` (see [Budgets](#budgets)) |
+| `max_total_tokens` | `None` | Token budget per run; `None` uses `AI_SDK_MAX_TOTAL_TOKENS` (off when unset) |
+| `remind_within_steps` | `None` | Tell the model how many steps are left over its last N steps; `None` is off |
+| `backup_answer` | `False` | Write a short final answer when a run stops on its step or token budget |
 | `integrations` | `[]` | Integration names whose tools reach this agent |
 | `artifacts` | `[]` | `ArtifactSchema` subclasses exposed as submission tools |
 | `rag_provider` | `None` | `RAGProvider` instance to enable RAG |
@@ -300,6 +304,31 @@ class MySubagent(Agent):
 ```
 
 Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. `SubAgent(max_tool_calls=...)` replaces the subagent's cap for one coordinator. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+
+### Budgets
+
+Every run gets the agent's budgets from `default_hooks(agent)`, which adds Haystack's budget hooks (Haystack 3.6, experimental) next to the SDK's own:
+
+| Attribute | Hook | What happens at the limit |
+| --- | --- | --- |
+| `max_agent_steps` | Haystack's `max_agent_steps` | The run stops with `exit_reason="max_agent_steps"` |
+| `max_tool_calls` | `ToolCallBudgetHook` (SDK) | Total tool calls across all tools. Further calls are skipped and the tools are taken from the next step, so the model answers |
+| `tool_budgets` | `ToolBudgetHook` | Per tool: `{"web_search": 3, "*": 10}`. A call over budget gets an error result saying the budget is used up |
+| `max_total_tokens` | `TokenBudgetHook` | The run stops before the next model call with `exit_reason="token_budget_exceeded"` |
+| `remind_within_steps` | `StepBudgetReminderHook` | Over the last N steps the model gets a `<system-reminder>` with the steps left |
+| `backup_answer` | `BackupAnswerHook` | A run that stopped on `max_agent_steps` or the token budget gets one extra call, without tools, that writes the answer from what was gathered |
+
+All but `max_agent_steps` and `max_tool_calls` are off by default, so existing agents behave as before. The token budget counts the usage the model reports for the run, the same `token_usage` the tracer records, and only the agent's own model calls (not subagents or tools). `AI_SDK_MAX_TOTAL_TOKENS` sets a default for agents that leave `max_total_tokens` at `None`; `0` or unset turns it off. `backup_answer` builds the backup call's generator with `get_llm()`.
+
+```python
+class Researcher(Agent):
+    max_agent_steps = 8
+    max_tool_calls = 12
+    tool_budgets = {"web_search": 4}
+    max_total_tokens = 200_000
+    remind_within_steps = 2
+    backup_answer = True
+```
 
 ### Observability
 
