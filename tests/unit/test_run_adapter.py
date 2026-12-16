@@ -54,7 +54,7 @@ class TestWithoutTools:
         assert result == Out(value="x")
 
     async def test_a_structured_call_without_reply_text_raises(self):
-        from django_ai_sdk.errors import EmptyStructuredReplyError
+        from django_ai_sdk.errors import EmptyStructuredReplyError, ErrorCode
 
         class Out(BaseModel):
             value: str
@@ -65,6 +65,19 @@ class TestWithoutTools:
         with pytest.raises(EmptyStructuredReplyError) as raised:
             await Run(generator=generator).run([user_message()], response_format=Out)
         assert raised.value.finish_reason == "length"
+        assert raised.value.code == ErrorCode.UNKNOWN
+
+    async def test_a_filtered_structured_reply_is_content_filtered(self):
+        from django_ai_sdk.errors import EmptyStructuredReplyError, ErrorCode
+
+        class Out(BaseModel):
+            value: str
+
+        reply = HaystackChatMessage.from_assistant(None, meta={"finish_reason": "content_filter"})
+
+        with pytest.raises(EmptyStructuredReplyError) as raised:
+            await Run(generator=Scripted(reply)).run([user_message()], response_format=Out)
+        assert raised.value.code == ErrorCode.CONTENT_FILTERED
 
     async def test_a_reply_that_does_not_fit_gets_corrected(self):
         from haystack.components.generators.chat import MockChatGenerator
