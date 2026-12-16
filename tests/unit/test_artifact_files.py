@@ -110,6 +110,68 @@ class TestArtifactFile:
         assert not [path for path in tmp_path.rglob("*") if path.is_file()]
 
 
+@pytest.fixture
+def stranger(django_user_model):
+    return django_user_model.objects.create(email="stranger@example.com")
+
+
+URLS = [
+    "/api/threads/{t}/artifacts/{a}/files/{f}/",
+    "/drf/threads/{t}/artifacts/{a}/files/{f}/",
+]
+MISSING = "00000000-0000-0000-0000-000000000000"
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("mock_agents_registry")
+@pytest.mark.parametrize("url", URLS)
+class TestArtifactFileDownload:
+    def _url(self, url, file, **ids):
+        return url.format(
+            **{"t": file.artifact.thread_id, "a": file.artifact_id, "f": file.id, **ids}
+        )
+
+    def test_a_thread_reader_gets_the_image_inline(self, client, owner, artifact_file, url):
+        client.force_login(owner)
+
+        response = client.get(self._url(url, artifact_file))
+
+        assert response.status_code == 200
+        assert response["Content-Type"] == "image/webp"
+        assert "attachment" not in response.get("Content-Disposition", "")
+        assert response["Content-Security-Policy"] == "sandbox"
+        assert b"".join(response.streaming_content) == WEBP
+
+    def test_someone_who_cannot_see_the_thread_is_refused(
+        self, client, stranger, artifact_file, url
+    ):
+        client.force_login(stranger)
+
+        response = client.get(self._url(url, artifact_file))
+
+        assert response.status_code == 403
+
+    @pytest.mark.parametrize("ids", [{"f": MISSING}, {"a": MISSING}, {"f": "nope"}, {"t": MISSING}])
+    def test_an_unknown_id_is_not_found(self, client, owner, artifact_file, url, ids):
+        client.force_login(owner)
+
+        response = client.get(self._url(url, artifact_file, **ids))
+
+        assert response.status_code == 404
+
+    def test_a_file_of_another_threads_artifact_is_not_found(
+        self, client, owner, artifact_file, url
+    ):
+        from django_ai_sdk.conversation.models import Thread
+
+        other = Thread.objects.create(user=owner, metadata={"agent_id": "test-agent"})
+        client.force_login(owner)
+
+        response = client.get(self._url(url, artifact_file, t=other.id))
+
+        assert response.status_code == 404
+
+
 class TestImageData:
     def test_an_image_needs_a_url_or_a_file(self):
         from pydantic import ValidationError
@@ -154,6 +216,77 @@ async def test_a_builder_attaches_files_to_the_stored_artifact(owner):
     assert data["fileId"] == str(content.id)
     with stored.file.open("rb") as file:
         assert file.read() == WEBP
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("mock_agents_registry")
+class TestArtifactFileUrl:
+    def _get_url(self, artifact_file):
+        from django_ai_sdk.artifacts.models import get_artifact_file_url
+
+        return get_artifact_file_url(
+            artifact_file.artifact.thread_id, artifact_file.artifact_id, artifact_file.id
+        )
+
+    def test_the_url_reaches_the_endpoint_that_serves_the_file(self, client, owner, artifact_file):
+        url = self._get_url(artifact_file)
+        client.force_login(owner)
+
+        response = client.get(url)
+
+        assert url.endswith(
+            f"/threads/{artifact_file.artifact.thread_id}/artifacts/"
+            f"{artifact_file.artifact_id}/files/{artifact_file.id}/"
+        )
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content) == WEBP
+
+    @pytest.mark.parametrize(
+        ("url_name", "prefix"),
+        [
+            ("ai-test:ai-sdk-thread-artifact-file", "/api/"),
+            ("ai-sdk-thread-artifact-file", "/drf/"),
+        ],
+    )
+    def test_the_setting_picks_the_route(self, settings, artifact_file, url_name, prefix):
+        settings.AI_SDK_ARTIFACT_FILE_URL = url_name
+
+        assert self._get_url(artifact_file).startswith(prefix)
+
+    def test_no_route_means_no_url(self, settings, artifact_file):
+        settings.AI_SDK_ARTIFACT_FILE_URL = "nowhere"
+
+        assert self._get_url(artifact_file) == ""
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_a_file_backed_image_reaches_the_client_with_a_url(owner):
+    from django_ai_sdk.artifacts import (
+        ArtifactFileContent,
+        BuiltArtifact,
+        ImageArtifact,
+        ToolArtifact,
+    )
+    from django_ai_sdk.artifacts.models import Artifact
+    from django_ai_sdk.artifacts.tool_artifacts import build_artifact
+    from django_ai_sdk.conversation.models import Thread
+
+    thread = await Thread.objects.acreate(user=owner)
+    content = ArtifactFileContent(file_name="a.webp", content=WEBP, content_type="image/webp")
+    spec = ToolArtifact(
+        ImageArtifact,
+        lambda arguments, result, thread_id: BuiltArtifact(
+            {"fileId": str(content.id)}, files=(content,)
+        ),
+    )
+
+    data, payload = await build_artifact(spec, {}, None, str(thread.id), owner)
+
+    expected = f"/threads/{thread.id}/artifacts/{payload['artifact_id']}/files/{content.id}/"
+    assert payload["url"].endswith(expected) and data["url"] == payload["url"]
+    assert payload["fileId"] == str(content.id)
+    stored = await Artifact.objects.aget(id=payload["artifact_id"])
+    assert stored.data == {"fileId": str(content.id)}
 
 
 @pytest.mark.django_db(transaction=True)

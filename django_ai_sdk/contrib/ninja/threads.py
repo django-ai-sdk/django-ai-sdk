@@ -7,6 +7,7 @@ from django.http import HttpRequest
 from ninja import Router
 
 from django_ai_sdk.agents.services import AgentService
+from django_ai_sdk.artifacts.models import ARTIFACT_FILE_URL_NAME
 from django_ai_sdk.contrib.ninja.routing import ApiRouter, Limit, Offset
 from django_ai_sdk.contrib.ninja.schemas import (
     CreateThreadResponse,
@@ -34,6 +35,7 @@ from django_ai_sdk.storage.services import (
 from django_ai_sdk.tracing.schemas import TokenUsage
 from django_ai_sdk.tracing.services import TraceService
 from django_ai_sdk.views.chat import get_resume_offset
+from django_ai_sdk.views.files import aartifact_file_response
 from django_ai_sdk.views.permissions import athread_permissions
 from django_ai_sdk.views.schemas import (
     ChatRequest,
@@ -159,6 +161,16 @@ async def get_thread_file_meta(request: HttpRequest, thread_id: str) -> Any:
 async def get_thread_sources(request: HttpRequest, thread_id: str) -> Any:
     """Every source found in the thread"""
     return ThreadSourcesResponse(sources=await aget_thread_sources(thread_id, user=request.user))
+
+
+@routes.get(
+    "/threads/{thread_id}/artifacts/{artifact_id}/files/{file_id}/",
+    url_name=ARTIFACT_FILE_URL_NAME,
+)
+async def download_artifact_file(
+    request: HttpRequest, thread_id: str, artifact_id: str, file_id: str
+) -> Any:
+    return await aartifact_file_response(thread_id, artifact_id, file_id, user=request.user)
 
 
 @routes.post("/threads/{thread_id}/messages/{message_id}/rate/", response=MessageResponse)
