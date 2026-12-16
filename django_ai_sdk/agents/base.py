@@ -13,6 +13,7 @@ from django_ai_sdk.adapters.citations import (
     SourceRegistry,
     SourcesFormatter,
 )
+from django_ai_sdk.adapters.run import DEFAULT_STRUCTURED_OUTPUT_RETRIES
 from django_ai_sdk.agents.attachments import InlineFileCapability
 from django_ai_sdk.agents.mixins import AgentInfoMixin
 from django_ai_sdk.agents.registry import registry
@@ -163,6 +164,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     storage: type[BaseStorageAdapter] | None = None
 
     response_format: type[BaseModel] | None = None
+
+    structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES
 
     hidden: bool = False
 
@@ -647,6 +650,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
         Raises:
             Blocked: The policy blocked the question or withheld the answer; show `message`.
+            EmptyStructuredReplyError: A `response_format` run got a reply without text.
         """
 
         from django_ai_sdk.adapters.run import Run
@@ -683,17 +687,15 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 )
             storage = await thread_storage(self, thread_id)
             sent, request.history_vouched = await history_for(storage, given, request)
-            with_tools = tools and resolved is None
             return await adapter.run(
                 sent,
                 rendered_prompt,
                 response_format=resolved,
-                tools=await self.get_tools(thread_id=thread_id or "", user=user)
-                if with_tools
-                else None,
-                max_agent_steps=self.max_agent_steps if with_tools else None,
+                tools=await self.get_tools(thread_id=thread_id or "", user=user) if tools else None,
+                max_agent_steps=self.max_agent_steps if tools else None,
                 hooks=default_hooks(self),
                 request=request,
+                structured_output_retries=self.structured_output_retries,
             )
 
     async def get_run_adapter(
