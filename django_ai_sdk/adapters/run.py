@@ -27,6 +27,7 @@ logger = get_logger(__name__)
 
 ATTACHMENT_CONTEXT_META_KEY = "django_ai_sdk.attachment_context_at"
 STRUCTURED_OUTPUT_KEY = "structured_output"
+DEFAULT_STRUCTURED_OUTPUT_RETRIES = 2
 
 _native_schema_withheld: ContextVar[bool] = ContextVar(
     "django_ai_sdk.native_schema_withheld", default=False
@@ -78,13 +79,15 @@ def final_reply_text(produced: list[HaystackChatMessage]) -> str:
 
 
 def with_structured_output(
-    hooks: dict[str, list[Any]] | None, schema: type[BaseModel]
+    hooks: dict[str, list[Any]] | None, schema: type[BaseModel], *, max_retries: int
 ) -> dict[str, list[Any]]:
     """Last on exit, so another on_exit hook that keeps the run going is heard first."""
     hooks = hooks or {}
     on_exit = [
         *hooks.get("on_exit", []),
-        StructuredOutputHook(schema=schema, state_key=STRUCTURED_OUTPUT_KEY),
+        StructuredOutputHook(
+            schema=schema, state_key=STRUCTURED_OUTPUT_KEY, max_retries=max_retries
+        ),
     ]
     return {**hooks, "on_exit": on_exit}
 
@@ -125,6 +128,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> str | None: ...
     @overload
     async def run(
@@ -137,6 +141,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> T: ...
 
     async def run(
@@ -149,8 +154,10 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> T | str | None:
-        """With `response_format`, a reply that does not fit gets two correction turns.
+        """With `response_format`, a reply that does not fit gets `structured_output_retries`
+        correction turns.
 
         Raises `Blocked` when the gate blocked the question or finish withheld the answer,
         `EmptyStructuredReplyError` when the reply has no text, and pydantic's `ValidationError`
@@ -165,7 +172,9 @@ class Run:
         if max_agent_steps is not None:
             options["max_agent_steps"] = max_agent_steps
         if response_format:
-            options["hooks"] = with_structured_output(hooks, response_format)
+            options["hooks"] = with_structured_output(
+                hooks, response_format, max_retries=structured_output_retries
+            )
             options["state_schema"] = {STRUCTURED_OUTPUT_KEY: {"type": dict}}
             request = replace(request, read_answer=request.read_answer or final_reply_text)
         agent = Agent(chat_generator=self.generator, tools=tools, **options)

@@ -97,6 +97,7 @@ These class attributes configure an agent's behavior:
 | `compaction` | `None` | Compact long conversations before they reach the model: `True`, a dict, `False`, or `None` for `AI_SDK_COMPACTION` (see [Long conversations](#long-conversations)) |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
+| `structured_output_retries` | `2` | Correction turns for a structured reply that does not fit; `0` turns them off |
 | `file_upload` | `False` | Enable file upload for threads |
 | `file_pipelines` | `[]` | Per-file-type processing pipelines |
 | `citation_formatter_class` | `DefaultCitationFormatter` | How RAG sources are rendered to the model |

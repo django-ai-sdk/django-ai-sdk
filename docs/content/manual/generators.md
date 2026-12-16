@@ -124,8 +124,8 @@ by generator class name. A subclass uses its parent's row.
 
 Every generator also gets Haystack's `StructuredOutputHook`. It reads the final reply as
 JSON (a markdown code fence around it is fine), validates it against the schema, and,
-when it does not fit, asks the model to correct it up to two times. When the last reply
-still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
+when it does not fit, asks the model to correct it up to `structured_output_retries`
+times, two by default. When the last reply still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
 count toward `max_agent_steps`. Oversight's finish step checks only the last reply.
 
 A final reply without text (empty, refused or cut off) raises
@@ -156,7 +156,13 @@ report = await agent.run(messages, response_format=ResearchSummary, tools=True)
 ```
 
 The model calls its tools as usual. When it stops, `StructuredOutputHook` checks the final
-reply against the schema and asks for up to two corrections, as described above. A
+reply against the schema and asks for up to `structured_output_retries` corrections, as
+described above. Each correction is one more agent step, so tool calls and corrections
+share `max_agent_steps`: a loop that spends its steps on tools has fewer left to correct
+the reply, and `run()` raises `ValidationError` before the retries run out. A loop that
+runs out of steps while the model still calls tools ends on a tool result instead of a
+reply, and `run()` raises `EmptyStructuredReplyError` with `finish_reason` set to `None`.
+Raise `max_agent_steps` on the agent when its tool loops are long. A
 generator in the table that takes a schema keyword also gets the schema on every step of
 the loop. A provider that rejects a schema next to tools can run inside
 `withhold_native_schema()` from `django_ai_sdk.adapters.run`, and the hook alone does the
