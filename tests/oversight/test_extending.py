@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -321,7 +322,7 @@ class TestLocalClassifierLoading:
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: does not load: OSError"
             assert log.warning.called
-            local._load_errors[key] = ("OSError", 0.0)
+            local._load_errors[key] = ("OSError", time.monotonic() - local.LOAD_RETRY_SECONDS)
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: loading"
             await loaded()
