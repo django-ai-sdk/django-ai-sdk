@@ -369,6 +369,8 @@ def per_loop[T](
     An async client is bound to the loop that opened it, and background tasks under
     async_to_sync run on their own loop.
     """
+    for ended in [loop for loop in cache if loop.is_closed()]:
+        del cache[ended]
     loop = asyncio.get_running_loop()
     cached = cache.get(loop)
     if cached is None or cached[0] != key:

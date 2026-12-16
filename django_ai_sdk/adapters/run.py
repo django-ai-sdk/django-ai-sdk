@@ -92,6 +92,11 @@ def with_structured_output(
     return {**hooks, "on_exit": on_exit}
 
 
+async def close_async_client(generator: Any) -> None:
+    if close := getattr(generator, "close_async", None):
+        await close()
+
+
 class Run:
     model: str | None = None
     instructions: str | None = None
@@ -188,7 +193,10 @@ class Run:
             else {}
         )
         schema = {"generation_kwargs": native} if native else {}
-        result = await run_with_oversight(agent, converted, turn=request, **schema)
+        try:
+            result = await run_with_oversight(agent, converted, turn=request, **schema)
+        finally:
+            await close_async_client(self.generator)
         request.raise_if_blocked()
         replies = result.get("messages") or []
         last_reply = replies[-1] if replies else HaystackChatMessage.from_assistant(None)
