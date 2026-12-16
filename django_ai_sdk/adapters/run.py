@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, overload
@@ -14,7 +14,7 @@ from django_ai_sdk.generators import schema_kwargs
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import AsyncGenerator, Generator
 
     from pydantic import BaseModel
 
@@ -86,6 +86,26 @@ def with_structured_output(
         StructuredOutputHook(schema=schema, state_key=STRUCTURED_OUTPUT_KEY),
     ]
     return {**hooks, "on_exit": on_exit}
+
+
+# Runs using a generator, by id: (how many, whether they opened its client).
+_open_runs: dict[int, tuple[int, bool]] = {}
+
+
+@asynccontextmanager
+async def closing_opened_client(generator: Any) -> AsyncGenerator[None]:
+    """A client opened here would outlive its loop under async_to_sync; one open before stays."""
+    key = id(generator)
+    runs, opened = _open_runs.get(key, (0, getattr(generator, "async_client", False) is None))
+    _open_runs[key] = (runs + 1, opened)
+    try:
+        yield
+    finally:
+        runs, opened = _open_runs.pop(key)
+        if runs > 1:
+            _open_runs[key] = (runs - 1, opened)
+        elif opened and getattr(generator, "async_client", None) is not None:
+            await generator.close_async()
 
 
 class Run:
@@ -177,7 +197,8 @@ class Run:
             else {}
         )
         schema = {"generation_kwargs": native} if native else {}
-        result = await run_with_oversight(agent, converted, turn=request, **schema)
+        async with closing_opened_client(self.generator):
+            result = await run_with_oversight(agent, converted, turn=request, **schema)
         request.raise_if_blocked()
         replies = result.get("messages") or []
         if not response_format:
