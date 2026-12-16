@@ -72,10 +72,9 @@ command: code that needs tool access while nobody watches a live response.
 answer = await agent.run(messages, tools=True)
 ```
 
-`Agent.run()` runs its tools only when both conditions hold:
+`Agent.run()` runs its tools only when `tools` is `True`. This is opt-in. Resolving tools calls `self.get_tools()`, which reaches every configured integration. A one-shot call, such as title generation or structured extraction, pays that cost only when it asks for tools.
 
-- **`tools` is `True`.** This is opt-in. Resolving tools calls `self.get_tools()`, which reaches every configured integration. A one-shot call, such as title generation or structured extraction, pays that cost only when it asks for tools.
-- **No `response_format` applies**: none is passed, and the agent sets none. An explicit `response_format=None` overrides the agent's. The SDK does not support structured output and a tool loop together, see [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop). If both are set, `run()` raises `ValueError` before it resolves any tool.
+When a `response_format` applies as well, passed in or set on the agent, the tool loop ends with the reply validated against it and `run()` returns the model. An explicit `response_format=None` overrides the agent's and gives plain text. See [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop).
 
 `get_run_adapter()` must return a `Run`. For any other adapter `Agent.run()` raises `TypeError`.
 
