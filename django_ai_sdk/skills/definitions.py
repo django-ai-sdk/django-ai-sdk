@@ -90,6 +90,13 @@ class SkillPack:
         return cls(name=name, description=description, skills=[FileSystemSkillStore(path)])
 
 
+def unpack_skills(items: Sequence[Skill | SkillPack | SkillStore]) -> list[Skill | SkillStore]:
+    skills: list[Skill | SkillStore] = []
+    for item in items:
+        skills.extend(item.skills if isinstance(item, SkillPack) else [item])
+    return skills
+
+
 __all__ = [
     "MAX_DESCRIPTION_LENGTH",
     "MAX_INSTRUCTIONS_LENGTH",
@@ -97,4 +104,5 @@ __all__ = [
     "Skill",
     "SkillPack",
     "check_skill",
+    "unpack_skills",
 ]
