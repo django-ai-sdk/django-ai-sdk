@@ -38,6 +38,7 @@ The main class attributes are below. The [Agents guide](../agents/agents.md) has
 | `rag_provider` | `None` | `RAGProvider` instance for RAG |
 | `memories` | `[]` | Default connected memories |
 | `max_history` | `None` | Cap on messages sent to the model |
+| `compaction` | `None` | Compact long conversations before each model call; `None` uses `AI_SDK_COMPACTION`. See [Long conversations](../agents/agents.md#long-conversations) |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `oversight` | `None` | Oversight policy: a `Policy` subclass, a name, `None` (`DEFAULT_POLICY`) or `False`; see [Oversight](oversight.md#agents-and-runs) |
@@ -104,7 +105,7 @@ async def get_pipeline_adapter(self, thread_id=None, user=None):
     )
 ```
 
-The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools, its RAG tools, a per-turn citation registry and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the tool budget do nothing.
+The default `get_pipeline_adapter()` is this Stream over a `ToolAgent` with `get_llm()`, the agent's tools, its RAG tools, a per-turn citation registry and its limits. Override it for another pipeline, and keep `max_agent_steps` and `hooks=default_hooks(self)` (from `django_ai_sdk.agents.tool_agent`): without them the step limit and the budgets (see [Budgets](../agents/agents.md#budgets)) do nothing.
 
 ## Storage resolution
 

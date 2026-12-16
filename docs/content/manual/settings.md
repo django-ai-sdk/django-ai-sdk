@@ -15,6 +15,7 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_AGENTS` | `[]` | Dotted module paths to import so their `Agent` subclasses auto-register. See the [Agents guide](../agents/agents.md) and [Agent Registry](agent-registry.md). |
 | `AI_SDK_RUNTIME_AGENT_BASES` | `[]` | Base classes a DB-configured runtime agent can be built on, as dotted paths. See [Runtime-Configured Agents](../serving/views-and-routing.md#runtime-configured-agents). |
 | `AI_SDK_RUNTIME_AGENT_TOOLS` | `{}` | Tools selectable in runtime agent configuration: `{"key": "path.to.provider"}`. |
+| `AI_SDK_COMPACTION` | `False` | Default for an agent's `compaction`: `True` or a dict of `context_window`, `compact_at`, `compact_to` and `model`. See [Long conversations](../agents/agents.md#long-conversations). |
 
 ## Models
 
@@ -157,6 +158,7 @@ These settings apply to an integration that a platform pushes events into. Per-p
 | `AI_SDK_SUGGESTION_TIMEOUT` | `5.0` | Seconds before suggestion generation is abandoned. |
 | `AI_SDK_TITLE_SANITY_LIMIT` | `80` | Character ceiling for auto-generated thread titles. |
 | `AI_SDK_SUBAGENT_DIGEST_LIMIT` | `6000` | Character budget for the digest of a subagent's tool results, used when its run ended without a written report. Shared across all results; `0` or below disables truncation. See [Handoff output](agent.md#handoff-output). |
+| `AI_SDK_MAX_TOTAL_TOKENS` | unset | Token budget per agent run for agents whose `max_total_tokens` is `None`. Unset or `0` turns it off. See [Budgets](../agents/agents.md#budgets). |
 | `AI_SDK_TOOL_OUTPUT_LIMIT` | `100000` | Character cap per tool result the model gets within a run; the model is told it was cut. `ToolAgentConfig.max_tool_output_chars` overrides it per agent. `0` or below disables it. See [Error Handling](../serving/errors.md#what-the-model-sees). |
 | `AI_SDK_HISTORY_TOOL_OUTPUT_LIMIT` | `4000` | Character cap per subagent handoff result replayed into a later turn. `0` or below disables truncation. See [Subagent Delegation](agent.md#handoff-history). |
 

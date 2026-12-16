@@ -153,6 +153,10 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     max_agent_steps: int = 6
     max_tool_calls: int | None = 6
+    tool_budgets: dict[str, int] = {}
+    max_total_tokens: int | None = None
+    remind_within_steps: int | None = None
+    backup_answer: bool = False
 
     protocol = None
 
@@ -171,6 +175,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     # Maximum conversation history to send to LLM (None = unlimited).
     max_history: int | None = None
+
+    compaction: bool | dict[str, Any] | None = None
 
     file_upload: bool = False
 
@@ -362,7 +368,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
             kwargs["generation_kwargs"] = merge_generation_kwargs(
                 self.llm_kwargs, kwargs.get("generation_kwargs")
             )
-        return factory(model=self.get_model() or None, **kwargs)
+        kwargs.setdefault("model", self.get_model() or None)
+        return factory(**kwargs)
 
     def get_suggestion_generator(self) -> SuggestionGenerator | None:
         """Return a configured SuggestionGenerator, or None to disable."""

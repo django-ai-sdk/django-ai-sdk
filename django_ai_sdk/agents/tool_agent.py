@@ -9,6 +9,8 @@ from haystack import Pipeline
 from haystack.components.agents import Agent as HaystackAgent
 from haystack.components.agents.state.state import State, replace_values
 from haystack.dataclasses import ChatMessage, ToolCallResult
+from haystack.hooks.backup_answer import BackupAnswerHook
+from haystack.hooks.budget import StepBudgetReminderHook, TokenBudgetHook, ToolBudgetHook
 from pydantic import BaseModel
 
 from django_ai_sdk.logger import get_logger
@@ -213,9 +215,72 @@ class RequireToolsHook:
         state.set("continue_run", True)
 
 
+COMPACTION_DEFAULTS: dict[str, Any] = {
+    "context_window": 128_000,
+    "compact_at": 0.7,
+    "compact_to": 0.4,
+    "model": None,
+}
+
+
+def compaction_hooks(agent: Any) -> list[Any]:
+    compaction = getattr(agent, "compaction", None)
+    if compaction is None:
+        compaction = resolve_setting("AI_SDK_COMPACTION", False)
+    if not compaction:
+        return []
+    from haystack.hooks.compaction import (
+        CompactionHook,
+        SummarizationCompactor,
+        ToolResultPruningCompactor,
+    )
+
+    config = {**COMPACTION_DEFAULTS, **(compaction if isinstance(compaction, dict) else {})}
+    model = config.pop("model")
+    summarizer = agent.get_llm(model=model) if model else agent.get_llm()
+    return [
+        CompactionHook(ToolResultPruningCompactor(), **config),
+        CompactionHook(SummarizationCompactor(summarizer), **config),
+    ]
+
+
+def token_budget(max_total_tokens: int | None = None) -> int | None:
+    limit = (
+        max_total_tokens
+        if max_total_tokens is not None
+        else resolve_setting("AI_SDK_MAX_TOTAL_TOKENS", None)
+    )
+    return limit if limit is not None and limit > 0 else None
+
+
+def budget_hooks(agent: Any) -> dict[str, list[Any]]:
+    hooks: dict[str, list[Any]] = {"before_tool": [], "before_llm": [], "after_run": []}
+    if tool_budgets := getattr(agent, "tool_budgets", None):
+        hooks["before_tool"].append(ToolBudgetHook(budgets=dict(tool_budgets)))
+    if (max_total_tokens := token_budget(getattr(agent, "max_total_tokens", None))) is not None:
+        hooks["before_llm"].append(TokenBudgetHook(max_total_tokens=max_total_tokens))
+    if remind_within_steps := getattr(agent, "remind_within_steps", None):
+        hooks["before_llm"].append(StepBudgetReminderHook(remind_within_steps=remind_within_steps))
+    if getattr(agent, "backup_answer", False):
+        hooks["after_run"].append(
+            BackupAnswerHook(
+                chat_generator=agent.get_llm(),
+                exit_reasons=("max_agent_steps", "token_budget_exceeded"),
+            )
+        )
+    return {point: items for point, items in hooks.items() if items}
+
+
 def default_hooks(agent: Any, *, max_tool_calls: int | None = None) -> dict[str, list[Any]]:
+    budgets = budget_hooks(agent)
+    hooks: dict[str, list[Any]] = {
+        **budgets,
+        "before_tool": [LogToolCallsHook(), *budgets.get("before_tool", [])],
+    }
+    if before_llm := [*compaction_hooks(agent), *budgets.get("before_llm", [])]:
+        hooks["before_llm"] = before_llm
     return _tool_hooks(
-        {"before_tool": [LogToolCallsHook()]},
+        hooks,
         max_tool_calls=max_tool_calls if max_tool_calls is not None else agent.max_tool_calls,
         max_output_chars=None,
         required_tools=getattr(agent, "required_tools", None),

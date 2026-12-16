@@ -84,12 +84,17 @@ These class attributes configure an agent's behavior:
 | `agents` | `[]` | Subagents: `Agent` classes or instances, id or name strings, or `SubAgent` specs (see [Multi-Agent Swarms](#multi-agent-swarms)) |
 | `max_agent_steps` | `6` | Loop limit when this agent runs as a subagent (`build_subagent`) |
 | `max_tool_calls` | `6` | Tool-call cap as a subagent; `None` disables it |
+| `tool_budgets` | `{}` | Calls allowed per tool per run, by tool name or `"*"` (see [Budgets](#budgets)) |
+| `max_total_tokens` | `None` | Token budget per run; `None` uses `AI_SDK_MAX_TOTAL_TOKENS` (off when unset) |
+| `remind_within_steps` | `None` | Tell the model how many steps are left over its last N steps; `None` is off |
+| `backup_answer` | `False` | Write a short final answer when a run stops on its step or token budget |
 | `integrations` | `[]` | Integration names whose tools reach this agent |
 | `artifacts` | `[]` | `ArtifactSchema` subclasses exposed as submission tools |
 | `rag_provider` | `None` | `RAGProvider` instance to enable RAG |
 | `memories` | `[]` | Default connected memories |
 | `permissions` | `None` | Permission classes gating agent operations; `None` or `[]` uses the `agent` domain default |
 | `max_history` | `None` | Cap on messages sent to the model |
+| `compaction` | `None` | Compact long conversations before they reach the model: `True`, a dict, `False`, or `None` for `AI_SDK_COMPACTION` (see [Long conversations](#long-conversations)) |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
 | `file_upload` | `False` | Enable file upload for threads |
@@ -120,6 +125,32 @@ You are the team's workspace assistant.
 Answer from the internal docs and cite the page you used.
 - If the docs don't cover it, say so and suggest who to ask.
 :::
+
+### Long conversations
+
+`compaction` keeps a long chat or tool run inside the model's context window. It is off by default. Turn it on for one agent, or for every agent with `AI_SDK_COMPACTION`:
+
+```python
+class SupportAgent(Agent):
+    compaction = True
+
+class ResearchAgent(Agent):
+    compaction = {"context_window": 200_000, "model": "gpt-4.1-nano"}
+```
+
+Before each model call, Haystack's `CompactionHook` estimates the conversation's size. Once it passes `compact_at` of `context_window`, two steps bring it down to `compact_to`:
+
+1. Old, bulky tool results are replaced with a short placeholder. The latest step's results stay.
+2. If that is not enough, the oldest turns are summarised with `model`, or with the agent's own model when `model` is unset.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `context_window` | `128_000` | The model's context window, in tokens |
+| `compact_at` | `0.7` | The fraction of the window that triggers compaction |
+| `compact_to` | `0.4` | The fraction of the window to compact down to |
+| `model` | `None` | A cheaper model for the summaries, built with the agent's `llm` factory |
+
+Compaction changes only what the model is sent. The thread's stored history keeps every message, so the chat UI still shows them all. It applies to streamed chat turns, durable runs, `Agent.run()` and subagents. Unlike `max_history`, which drops old messages, compaction keeps their substance in a summary.
 
 ---
 
@@ -300,6 +331,31 @@ class MySubagent(Agent):
 ```
 
 Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. `SubAgent(max_tool_calls=...)` replaces the subagent's cap for one coordinator. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+
+### Budgets
+
+Every run gets the agent's budgets from `default_hooks(agent)`, which adds Haystack's budget hooks (Haystack 3.6, experimental) next to the SDK's own:
+
+| Attribute | Hook | What happens at the limit |
+| --- | --- | --- |
+| `max_agent_steps` | Haystack's `max_agent_steps` | The run stops with `exit_reason="max_agent_steps"` |
+| `max_tool_calls` | `ToolCallBudgetHook` (SDK) | Total tool calls across all tools. Further calls are skipped and the tools are taken from the next step, so the model answers |
+| `tool_budgets` | `ToolBudgetHook` | Per tool: `{"web_search": 3, "*": 10}`. A call over budget gets an error result saying the budget is used up |
+| `max_total_tokens` | `TokenBudgetHook` | The run stops before the next model call with `exit_reason="token_budget_exceeded"` |
+| `remind_within_steps` | `StepBudgetReminderHook` | Over the last N steps the model gets a `<system-reminder>` with the steps left |
+| `backup_answer` | `BackupAnswerHook` | A run that stopped on `max_agent_steps` or the token budget gets one extra call, without tools, that writes the answer from what was gathered |
+
+All but `max_agent_steps` and `max_tool_calls` are off by default, so existing agents behave as before. The token budget counts the usage the model reports for the run, the same `token_usage` the tracer records, and only the agent's own model calls (not subagents or tools). `AI_SDK_MAX_TOTAL_TOKENS` sets a default for agents that leave `max_total_tokens` at `None`; `0` or unset turns it off. `backup_answer` builds the backup call's generator with `get_llm()`.
+
+```python
+class Researcher(Agent):
+    max_agent_steps = 8
+    max_tool_calls = 12
+    tool_budgets = {"web_search": 4}
+    max_total_tokens = 200_000
+    remind_within_steps = 2
+    backup_answer = True
+```
 
 ### Observability
 
