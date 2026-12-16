@@ -128,6 +128,10 @@ when it does not fit, asks the model to correct it up to `structured_output_retr
 times, two by default. When the last reply still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
 count toward `max_agent_steps`. Oversight's finish step checks only the last reply.
 
+A final reply without text (empty, refused or cut off) raises
+`django_ai_sdk.errors.EmptyStructuredReplyError` instead. Its `finish_reason` holds the
+provider's reason, and a `content_filter` finish carries the `content_filtered` error code.
+
 A generator in the last two rows gets no schema keyword, because its client would reject
 one, so the hook alone does the work. Say in the prompt that you want JSON. Ollama can
 also take the schema when the generator is built, which constrains the reply:

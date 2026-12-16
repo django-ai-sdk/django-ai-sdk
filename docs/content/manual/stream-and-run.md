@@ -36,11 +36,11 @@ response = await run.run(
     messages: list[ChatMessage],
     system_prompt: str | None = None,
     response_format: type[T] | None = None,
-)  # -> T | str | None
+)  # -> T, or str | None without response_format
 ```
 
 - Without `response_format`, returns the reply text as a `str`.
-- With `response_format`, passes the Pydantic model to the generator where it takes one, validates the reply through Haystack's `StructuredOutputHook` (up to `structured_output_retries` correction turns) and returns an instance. When the last reply still does not fit, it raises pydantic's `ValidationError`. See [Structured output](generators.md#structured-output).
+- With `response_format`, passes the Pydantic model to the generator where it takes one, validates the reply through Haystack's `StructuredOutputHook` (up to `structured_output_retries` correction turns) and returns an instance. When the last reply still does not fit, it raises pydantic's `ValidationError`, and a reply without text raises `EmptyStructuredReplyError`. See [Structured output](generators.md#structured-output).
 
 ```python
 from pydantic import BaseModel

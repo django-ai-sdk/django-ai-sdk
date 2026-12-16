@@ -27,6 +27,8 @@ class StubAgent(Agent):
                 "user": kwargs.get("user"),
             }
         )
+        if isinstance(StubAgent.result, Exception):
+            raise StubAgent.result
         return StubAgent.result
 
 
@@ -319,6 +321,19 @@ class TestTheSchemaReachesTheAgentUntouched:
             schema = Extracted
 
         StubAgent.result = "just text"
+
+        outcome = await WithSchema().run(WorkflowContext())
+
+        assert outcome.status == "failed"
+        assert outcome.detail == "the agent returned no structured output"
+
+    async def test_a_declared_schema_with_an_empty_reply_is_a_failure(self):
+        from django_ai_sdk.errors import EmptyStructuredReplyError
+
+        class WithSchema(StubStep):
+            schema = Extracted
+
+        StubAgent.result = EmptyStructuredReplyError(Extracted, finish_reason="content_filter")
 
         outcome = await WithSchema().run(WorkflowContext())
 
