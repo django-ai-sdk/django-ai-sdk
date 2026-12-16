@@ -21,6 +21,8 @@ from django_ai_sdk.utils import resolve_setting
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from pydantic import BaseModel
+
 logger = get_logger(__name__)
 
 # Haystack wraps provider errors in PipelineRuntimeError one or two frames deep.
@@ -190,11 +192,12 @@ class Blocked(AiSdkError):
 class EmptyStructuredReplyError(AiSdkError):
     """A response_format run got a reply without text; `finish_reason` says why."""
 
-    def __init__(self, schema: type, *, finish_reason: str | None = None) -> None:
-        super().__init__(f"No {schema.__name__} in the reply (finish_reason={finish_reason})")
+    def __init__(self, schema: type[BaseModel], *, finish_reason: str | None = None) -> None:
+        super().__init__(
+            f"No {schema.__name__} in the reply (finish_reason={finish_reason})",
+            code=ErrorCode.CONTENT_FILTERED if finish_reason == "content_filter" else None,
+        )
         self.finish_reason = finish_reason
-        if finish_reason == "content_filter":
-            self.code = ErrorCode.CONTENT_FILTERED
 
 
 # Providers report context overflow as a 400 with prose, and OpenAI-compatible
