@@ -215,6 +215,35 @@ class RequireToolsHook:
         state.set("continue_run", True)
 
 
+COMPACTION_DEFAULTS: dict[str, Any] = {
+    "context_window": 128_000,
+    "compact_at": 0.7,
+    "compact_to": 0.4,
+    "model": None,
+}
+
+
+def compaction_hooks(agent: Any) -> list[Any]:
+    compaction = getattr(agent, "compaction", None)
+    if compaction is None:
+        compaction = resolve_setting("AI_SDK_COMPACTION", False)
+    if not compaction:
+        return []
+    from haystack.hooks.compaction import (
+        CompactionHook,
+        SummarizationCompactor,
+        ToolResultPruningCompactor,
+    )
+
+    config = {**COMPACTION_DEFAULTS, **(compaction if isinstance(compaction, dict) else {})}
+    model = config.pop("model")
+    summarizer = agent.get_llm(model=model) if model else agent.get_llm()
+    return [
+        CompactionHook(ToolResultPruningCompactor(), **config),
+        CompactionHook(SummarizationCompactor(summarizer), **config),
+    ]
+
+
 def token_budget(max_total_tokens: int | None = None) -> int | None:
     limit = (
         max_total_tokens
@@ -244,8 +273,14 @@ def budget_hooks(agent: Any) -> dict[str, list[Any]]:
 
 def default_hooks(agent: Any, *, max_tool_calls: int | None = None) -> dict[str, list[Any]]:
     budgets = budget_hooks(agent)
+    hooks: dict[str, list[Any]] = {
+        **budgets,
+        "before_tool": [LogToolCallsHook(), *budgets.get("before_tool", [])],
+    }
+    if before_llm := [*compaction_hooks(agent), *budgets.get("before_llm", [])]:
+        hooks["before_llm"] = before_llm
     return _tool_hooks(
-        {**budgets, "before_tool": [LogToolCallsHook(), *budgets.get("before_tool", [])]},
+        hooks,
         max_tool_calls=max_tool_calls if max_tool_calls is not None else agent.max_tool_calls,
         max_output_chars=None,
         required_tools=getattr(agent, "required_tools", None),

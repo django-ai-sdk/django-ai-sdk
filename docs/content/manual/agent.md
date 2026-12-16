@@ -38,6 +38,7 @@ The main class attributes are below. The [Agents guide](../agents/agents.md) has
 | `rag_provider` | `None` | `RAGProvider` instance for RAG |
 | `memories` | `[]` | Default connected memories |
 | `max_history` | `None` | Cap on messages sent to the model |
+| `compaction` | `None` | Compact long conversations before each model call; `None` uses `AI_SDK_COMPACTION`. See [Long conversations](../agents/agents.md#long-conversations) |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `oversight` | `None` | Oversight policy: a `Policy` subclass, a name, `None` (`DEFAULT_POLICY`) or `False`; see [Oversight](oversight.md#agents-and-runs) |
