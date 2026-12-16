@@ -51,8 +51,14 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_THREAD_FILE_URL` | `None` | URL name (as for `reverse()`) of your permission-checked thread-file download view, taking `thread_id` and `doc_id`; file parts and file artifacts link to it. Unset uses the storage url, fine for public storage only. The contrib Ninja and DRF routers ship such a view (`athread_file_response` / `thread_file_response`). |
 | `AI_SDK_FILE_PIPELINE_TIMEOUT` | `900` | Seconds before a background document pipeline is failed. `django_tasks` has no native timeout, so this guards hung or wedged upload processing. |
 | `AI_SDK_THREAD_FILE_PRIORITY` | `10` | `django_tasks` priority (-100 to 100) for thread uploads and their retries. Memory documents stay at 0, so a positive value lets a chat upload jump a bulk memory import in the queue. It only reorders waiting tasks: a document already running finishes first. Needs a backend with `supports_priority` (the immediate and database backends have it). |
-| `STORAGES["django_ai_sdk"]` | unset | A reserved `STORAGES` alias used for `EntryDocument.file` only. Define it like any other `STORAGES` entry (`BACKEND` + `OPTIONS`). Unset falls back to `STORAGES["default"]` See [Files](files.md). |
+| `STORAGES["django_ai_sdk"]` | unset | A reserved `STORAGES` alias used for `EntryDocument.file` and `ArtifactFile.file`. Define it like any other `STORAGES` entry (`BACKEND` + `OPTIONS`). Unset falls back to `STORAGES["default"]` See [Files](files.md). |
 | `AI_SDK_FILE_UPLOAD_TO` | `"memories/documents/"` | `upload_to` path for `EntryDocument.file`. Unset keeps the default (no migration needed); changing it requires running `makemigrations` in the host project, same as customizing any other third-party model field. See [Files](files.md). |
+| `AI_SDK_ARTIFACT_FILE_UPLOAD_TO` | `"artifacts/files/"` | Folder for `ArtifactFile.file`, the files stored with artifacts. Read when a file is saved, so changing it needs no migration. See [Image generation](../agents/images.md#artifact-files). |
+| `AI_SDK_ARTIFACT_FILE_URL` | `"ai-sdk-thread-artifact-file"` | URL name (as for `reverse()`) of the artifact file view, taking `thread_id`, `artifact_id` and `file_id`; file-backed images get its path as `url`. The default is the DRF route's name; with Ninja, add your API's namespace, for example `"api:ai-sdk-thread-artifact-file"`. See [Artifact files](../agents/images.md#artifact-files). |
+| `AI_SDK_IMAGE_MODEL` | `None` | The image model for the `generate_image` tool. Unset turns image generation off. See [Image generation](../agents/images.md). |
+| `AI_SDK_IMAGE_API_KEY` | `None` | API key for the image model. Unset uses the `OPENAI_API_KEY` environment variable. |
+| `AI_SDK_IMAGE_API_URL` | `None` | Base URL of a server with the OpenAI images API. Unset uses `OPENAI_API_URL`, then OpenAI. |
+| `AI_SDK_IMAGES` | sizes, `DAILY_LIMIT` 20, `QUALITY` `"auto"`, `TIMEOUT` 60, `PENDING_LIMIT` 16 | Image generation options, merged over the defaults. See [Image generation](../agents/images.md#settings). |
 
 ## MCP servers
 

@@ -493,6 +493,8 @@ class MyAgent(Agent):
 
 When the stream sees the tool's result, the builder gets the tool's arguments and its result (a returned list or dict comes back as one). The SDK then stores the artifact and streams it right after the result as its own `artifact_*` tool part. The frontend renders it with the component it already has, and the SDK saves it with the message. The model only gets the tool's own result. The SDK logs and skips data the artifact rejects. Only streamed chats show it, and only from the agent that streams the chat: on a subagent it never fires, while the agent that streams fires it for its subagents' tools too. The artifact is stored on the thread, so a chat without a stored thread shows none. In `Agent.run()` the tool runs as usual. It works for any tool of the run: your own, package, MCP or RAG tools, including ones your `get_pipeline_adapter` adds after `get_tools()`.
 
+A builder can also return a `BuiltArtifact` with files to store with the artifact, as the [image generation](images.md) tool does.
+
 ### Tool receipts
 
 When [oversight](../oversight/oversight.md) withholds an answer, the SDK drops every tool call's arguments and result with it, because they could reveal what was withheld. A tool that starts something durable, such as a workflow run or a payout claim, can declare the keys of its result that identify it, its receipt. Those keys are kept, so the chat can still show the run and the person does not start a second one:

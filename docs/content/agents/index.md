@@ -21,4 +21,8 @@ Shared keys, owned accounts, per-user MCP
 :::card[Decisions]{href="decisions.md"}
 Route a text to a label and run its handler
 :::
+
+:::card[Image generation]{href="images.md"}
+A generate_image tool and files on artifacts
+:::
 ::::
