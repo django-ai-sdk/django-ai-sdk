@@ -40,7 +40,7 @@ The main class attributes are below. The [Agents guide](../agents/agents.md) has
 | `max_history` | `None` | Cap on messages sent to the model |
 | `compaction` | `None` | Compact long conversations before each model call; `None` uses `AI_SDK_COMPACTION`. See [Long conversations](../agents/agents.md#long-conversations) |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
-| `structured_output_retries` | `2` | Correction turns for a structured reply that does not fit; `0` makes one model call |
+| `structured_output_retries` | `2` | Correction turns for a structured reply that does not fit; `0` turns them off |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `oversight` | `None` | Oversight policy: a `Policy` subclass, a name, `None` (`DEFAULT_POLICY`) or `False`; see [Oversight](oversight.md#agents-and-runs) |
 | `permissions` | `None` | Permission classes gating operations; `None` or `[]` uses the `agent` domain default |

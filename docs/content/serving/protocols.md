@@ -127,7 +127,7 @@ class Movie(BaseModel):
 movie = await run.run(messages, response_format=Movie)
 ```
 
-`Run` passes the Pydantic model to the generator with the keyword argument that generator wants, `text_format` on the OpenAI Responses API or `response_format` on Chat Completions. Vendors without a run-time schema parameter (Ollama, Anthropic, Hugging Face) get no keyword. The reply is validated for every generator, and the model gets up to two tries to correct it. See [Generators](../manual/generators.md#structured-output).
+`Run` passes the Pydantic model to the generator with the keyword argument that generator wants, `text_format` on the OpenAI Responses API or `response_format` on Chat Completions. Vendors without a run-time schema parameter (Ollama, Anthropic, Hugging Face) get no keyword. The reply is validated for every generator, and the model gets up to `structured_output_retries` tries to correct it. See [Generators](../manual/generators.md#structured-output).
 
 ### Tools
 
