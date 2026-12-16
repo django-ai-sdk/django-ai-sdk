@@ -358,6 +358,20 @@ AI_SDK_RUNTIME_AGENT_TOOLS = {
 
 Set `"hidden": true` on a runtime agent to leave it out of the agents list (`GET /agents/`). It still runs as a subagent and through the chat endpoints by its id.
 
+A runtime agent carries the same limits as a code agent, stored on its row and set on the agent when it is built:
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `max_history` | `null` | Cap on messages sent to the model |
+| `compaction` | `null` | `true` or `false` turns [compaction](../agents/agents.md#long-conversations) on or off; `null` follows `AI_SDK_COMPACTION` |
+| `max_total_tokens` | `null` | [Token budget](../agents/agents.md#budgets) per run; `null` uses `AI_SDK_MAX_TOTAL_TOKENS` |
+| `remind_within_steps` | `null` | Remind the model how many steps are left over its last N steps |
+| `backup_answer` | `false` | Write a short final answer when a run stops on its step or token budget |
+
+`max_total_tokens` and `remind_within_steps` below 1 are refused: `422` from the Ninja API, `400` from DRF. `remind_within_steps` may not exceed the base class's `max_agent_steps`; `AgentService` refuses it with a `UserError` (`400`).
+
+Responses also carry two read-only values for forms: `compaction_default`, the current `AI_SDK_COMPACTION`, which applies when `compaction` is `null`, and `max_agent_steps`, the base class's step limit.
+
 ---
 
 ## Permissions
