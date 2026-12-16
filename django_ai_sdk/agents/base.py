@@ -164,7 +164,6 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     response_format: type[BaseModel] | None = None
 
-    # Correction turns for a structured reply that does not fit; 0 makes a single model call.
     structured_output_retries: int = 2
 
     hidden: bool = False
