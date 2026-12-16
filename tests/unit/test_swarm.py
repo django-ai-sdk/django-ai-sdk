@@ -1405,7 +1405,17 @@ class TestSubagentSynthesis:
 
         built = HaystackAgent(
             chat_generator=MockChatGenerator(responses=["x"]),
-            hooks=_with_final_response(default_hooks(MagicMock()), MagicMock()),
+            hooks=_with_final_response(
+                default_hooks(
+                    MagicMock(
+                        tool_budgets={},
+                        max_total_tokens=None,
+                        remind_within_steps=None,
+                        backup_answer=False,
+                    )
+                ),
+                MagicMock(),
+            ),
         )
         after = _merge_oversight_hooks(built.hooks)["after_run"]
         assert [type(h) for h in after][-3:] == [
