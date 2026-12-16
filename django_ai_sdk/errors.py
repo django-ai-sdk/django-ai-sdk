@@ -190,8 +190,6 @@ class Blocked(AiSdkError):
 
 
 class EmptyStructuredReplyError(AiSdkError):
-    """A response_format run got a reply without text; `finish_reason` says why."""
-
     def __init__(self, schema: type[BaseModel], *, finish_reason: str | None = None) -> None:
         super().__init__(
             f"No {schema.__name__} in the reply (finish_reason={finish_reason})",
