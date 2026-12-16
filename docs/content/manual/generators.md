@@ -148,20 +148,20 @@ providers reject it, and rely on the hook alone.
 
 ### Structured output from a tool loop
 
-The SDK does not support `agent.run(tools=True, response_format=Schema)`. Passing both
-does not raise. `response_format` wins and the run skips tools entirely, see
-[Tools](../serving/protocols.md#tools).
-
-The supported approach uses two calls. Run the tool loop free-form, then make one more
-call without tools to put the finished text into the schema:
+Pass `tools=True` with a `response_format`, or `tools=True` on an agent that sets one,
+and `run()` returns the validated model after the tool loop:
 
 ```python
-text = await agent.run(messages, tools=True)
-report = await Run(generator=agent.get_llm()).run(
-    [ChatMessage(role="assistant", content=text)],
-    response_format=ResearchSummary,
-)
+report = await agent.run(messages, response_format=ResearchSummary, tools=True)
 ```
+
+The model calls its tools as usual. When it stops, `StructuredOutputHook` checks the final
+reply against the schema and asks for up to two corrections, as described above. A
+generator in the table that takes a schema keyword also gets the schema on every step of
+the loop. A provider that rejects a schema next to tools can run inside
+`withhold_native_schema()` from `django_ai_sdk.adapters.run`, and the hook alone does the
+work. Pass `response_format=None` to get plain text back on an agent that sets one, see
+[Tools](../serving/protocols.md#tools).
 
 ## Adding a vendor
 

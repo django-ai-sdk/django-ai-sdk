@@ -630,12 +630,9 @@ one final answer out. Resolving tools reaches every configured integration, so l
 it off for one-shot calls (title generation, structured extraction, a workflow step)
 that need no tools.
 
-:::caution
-Setting a
-`response_format` skips tools whatever the flag says. The SDK doesn't support
-structured output and a tool loop together. See
+With a `response_format` as well, the tools run first and `run()` returns the model
+instead of text. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
-:::
 
 `get_run_adapter()` must return a `Run`; anything else raises `TypeError`. See
 [Headless tool runs](../manual/stream-and-run.md#headless-tool-runs) for the details

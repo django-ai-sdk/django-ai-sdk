@@ -684,15 +684,12 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 )
             storage = await thread_storage(self, thread_id)
             sent, request.history_vouched = await history_for(storage, given, request)
-            with_tools = tools and resolved is None
             return await adapter.run(
                 sent,
                 rendered_prompt,
                 response_format=resolved,
-                tools=await self.get_tools(thread_id=thread_id or "", user=user)
-                if with_tools
-                else None,
-                max_agent_steps=self.max_agent_steps if with_tools else None,
+                tools=await self.get_tools(thread_id=thread_id or "", user=user) if tools else None,
+                max_agent_steps=self.max_agent_steps if tools else None,
                 hooks=default_hooks(self),
                 request=request,
             )

@@ -32,6 +32,78 @@ def user_message(text="Hello"):
     return ChatMessage(id="1", role="user", content=text)
 
 
+@component
+class Sequenced:
+    def __init__(self, replies: list[str | HaystackChatMessage]) -> None:
+        self.replies = [
+            reply if isinstance(reply, HaystackChatMessage) else HaystackChatMessage.from_assistant(reply)
+            for reply in replies
+        ]
+        self.generation_kwargs: list[dict[str, Any] | None] = []
+
+    @component.output_types(replies=list[HaystackChatMessage])
+    def run(
+        self,
+        messages: list[HaystackChatMessage],
+        generation_kwargs: dict[str, Any] | None = None,
+        tools: Any = None,
+    ) -> dict:
+        self.generation_kwargs.append(generation_kwargs)
+        return {"replies": [self.replies[len(self.generation_kwargs) - 1]]}
+
+    @component.output_types(replies=list[HaystackChatMessage])
+    async def run_async(
+        self,
+        messages: list[HaystackChatMessage],
+        generation_kwargs: dict[str, Any] | None = None,
+        tools: Any = None,
+    ) -> dict:
+        return self.run(messages, generation_kwargs, tools)
+
+
+class Answer(BaseModel):
+    value: str
+
+
+def lookup_call() -> HaystackChatMessage:
+    from haystack.dataclasses import ToolCall
+
+    return HaystackChatMessage.from_assistant(
+        tool_calls=[ToolCall(tool_name="lookup", arguments={"key": "x"}, id="call-1")]
+    )
+
+
+def lookup_tool(looked_up: list[str]) -> Any:
+    from haystack.tools import Tool
+
+    def lookup(key: str) -> str:
+        looked_up.append(key)
+        return key
+
+    return Tool(
+        name="lookup",
+        description="Look a key up.",
+        parameters={"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]},
+        function=lookup,
+    )
+
+
+async def run_shaped_agent(generator: Any, tool: Any) -> Any:
+    from django_ai_sdk import Agent
+
+    class ShapedAgent(Agent):
+        abstract = True
+        name = "Shaped"
+        model = "gpt-4o-mini"
+        response_format = Answer
+
+        async def get_run_adapter(self, thread_id=None, user=None):
+            return Run(generator=generator)
+
+    with patch.object(ShapedAgent, "get_tools", AsyncMock(return_value=[tool])):
+        return await ShapedAgent().run([user_message()], tools=True)
+
+
 class TestWithoutTools:
     async def test_a_bare_completion_is_unchanged(self):
         generator = Scripted("hi there")
@@ -241,8 +313,54 @@ class TestAgentRunToolsDefault:
 
 
 @pytest.mark.django_db(transaction=True)
-class TestStructuredCallsDoNotResolveTools:
-    async def test_a_response_format_call_neither_resolves_nor_warns(self):
+class TestToolsWithResponseFormat:
+    async def test_a_tool_runs_before_the_structured_result_comes_back(self):
+        generator = Sequenced([lookup_call(), '{"value": "x"}'])
+        looked_up: list[str] = []
+
+        result = await run_shaped_agent(generator, lookup_tool(looked_up))
+
+        assert result == Answer(value="x")
+        assert looked_up == ["x"]
+        assert generator.generation_kwargs[-1] == {"response_format": Answer}
+
+    async def test_a_withheld_native_schema_still_gives_the_structured_result(self):
+        from django_ai_sdk.adapters.run import withhold_native_schema
+
+        generator = Sequenced([lookup_call(), '{"value": "x"}'])
+        looked_up: list[str] = []
+
+        with withhold_native_schema():
+            result = await run_shaped_agent(generator, lookup_tool(looked_up))
+
+        assert result == Answer(value="x")
+        assert looked_up == ["x"]
+        assert all(not kwargs for kwargs in generator.generation_kwargs)
+
+    async def test_response_format_none_lets_tools_run_on_a_shaped_agent(self):
+        from django_ai_sdk import Agent
+
+        class Out(BaseModel):
+            value: str
+
+        generator = Scripted("plain")
+
+        class ShapedAgent(Agent):
+            abstract = True
+            name = "Shaped"
+            model = "gpt-4o-mini"
+            response_format = Out
+
+            async def get_run_adapter(self, thread_id=None, user=None):
+                return Run(generator=generator)
+
+        with patch.object(ShapedAgent, "get_tools", AsyncMock(return_value=[])) as tools:
+            result = await ShapedAgent().run([user_message()], response_format=None, tools=True)
+
+        assert result == "plain"
+        tools.assert_awaited_once()
+
+    async def test_a_response_format_without_tools_skips_tool_resolution(self):
         from uuid import uuid4
 
         from django_ai_sdk.agents.models import AgentSettings
@@ -255,19 +373,18 @@ class TestStructuredCallsDoNotResolveTools:
         await config.asave()
         agent = RuntimeAgent(config)
 
-        generator = Scripted('{"value": "x"}')
-
         with (
             patch.object(RuntimeAgent, "get_tools", AsyncMock(return_value=[MagicMock()])) as tools,
-            patch.object(RuntimeAgent, "get_llm", return_value=generator),
-            patch("django_ai_sdk.adapters.run.logger") as log,
+            patch.object(RuntimeAgent, "get_llm", return_value=Scripted('{"value": "x"}')),
         ):
-            result = await agent.run([user_message()], response_format=Out, tools=True)
+            result = await agent.run([user_message()], response_format=Out)
 
         assert result == Out(value="x")
         tools.assert_not_awaited()
-        log.warning.assert_not_called()
 
+
+@pytest.mark.django_db(transaction=True)
+class TestAgentRunAdapterType:
     async def test_an_adapter_that_is_no_run_is_refused(self):
         from uuid import uuid4
 

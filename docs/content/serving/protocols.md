@@ -142,12 +142,8 @@ reply = await agent.run(messages, tools=True)   # -> str | None
 The flag defaults to `False`: a one-shot call (title generation, structured
 extraction) calls no tools unless it passes `tools=True`.
 
-:::caution
-Passing a `response_format` skips tool resolution whatever `tools` says. The SDK
-doesn't support structured output and tool use together. See
-[Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop)
-for the two-call alternative.
-:::
+Add a `response_format` and the run returns the validated model after the tools, see
+[Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
 
 See [Headless tool runs](../manual/stream-and-run.md#headless-tool-runs)
 for the full call chain and a diagram.
