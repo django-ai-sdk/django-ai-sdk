@@ -77,13 +77,13 @@ def final_reply_text(produced: list[HaystackChatMessage]) -> str:
 
 
 def with_structured_output(
-    hooks: dict[str, list[Any]] | None, schema: type[BaseModel]
+    hooks: dict[str, list[Any]] | None, schema: type[BaseModel], retries: int
 ) -> dict[str, list[Any]]:
     """Last on exit, so another on_exit hook that keeps the run going is heard first."""
     hooks = hooks or {}
     on_exit = [
         *hooks.get("on_exit", []),
-        StructuredOutputHook(schema=schema, state_key=STRUCTURED_OUTPUT_KEY),
+        StructuredOutputHook(schema=schema, state_key=STRUCTURED_OUTPUT_KEY, max_retries=retries),
     ]
     return {**hooks, "on_exit": on_exit}
 
@@ -124,6 +124,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = 2,
     ) -> str | None: ...
     @overload
     async def run(
@@ -136,6 +137,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = 2,
     ) -> T | None: ...
 
     async def run(
@@ -148,8 +150,10 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = 2,
     ) -> T | str | None:
-        """With `response_format`, a reply that does not fit gets two correction turns.
+        """With `response_format`, a reply that does not fit gets `structured_output_retries`
+        correction turns.
 
         Raises `Blocked` when the gate blocked the question or finish withheld the answer,
         and pydantic's `ValidationError` when the last reply still does not fit.
@@ -163,7 +167,9 @@ class Run:
         if max_agent_steps is not None:
             options["max_agent_steps"] = max_agent_steps
         if response_format:
-            options["hooks"] = with_structured_output(hooks, response_format)
+            options["hooks"] = with_structured_output(
+                hooks, response_format, structured_output_retries
+            )
             options["state_schema"] = {STRUCTURED_OUTPUT_KEY: {"type": dict}}
             request = replace(request, read_answer=request.read_answer or final_reply_text)
         agent = Agent(chat_generator=self.generator, tools=tools, **options)

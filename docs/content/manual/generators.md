@@ -124,7 +124,8 @@ by generator class name. A subclass uses its parent's row.
 
 Every generator also gets Haystack's `StructuredOutputHook`. It reads the final reply as
 JSON (a markdown code fence around it is fine), validates it against the schema, and,
-when it does not fit, asks the model to correct it up to two times. When the last reply
+when it does not fit, asks the model to correct it up to two times (the agent's
+`structured_output_retries`). When the last reply
 still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
 count toward `max_agent_steps`. Oversight's finish step checks only the last reply.
 

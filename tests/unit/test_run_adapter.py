@@ -82,6 +82,18 @@ class TestWithoutTools:
             await Run(generator=generator).run([user_message()], response_format=Out)
         assert generator.calls == 3
 
+    async def test_no_correction_turns_means_a_single_call(self):
+        class Out(BaseModel):
+            value: str
+
+        generator = Scripted('{"other": 1}')
+
+        with pytest.raises(ValidationError):
+            await Run(generator=generator).run(
+                [user_message()], response_format=Out, structured_output_retries=0
+            )
+        assert generator.calls == 1
+
     async def test_the_callers_turn_request_is_left_alone(self):
         from django_ai_sdk.oversight.guard.request import TurnRequest
 
@@ -298,3 +310,25 @@ class TestDefaultRunAdapter:
         assert isinstance(adapter, Run) and adapter.generator is generator
         assert made == [{"model": "some-model"}]
         assert await Plain().run([user_message()]) == "Hi."
+
+    async def test_an_agent_sets_how_often_a_structured_reply_is_corrected(self):
+        from django_ai_sdk.agents.base import Agent
+        from django_ai_sdk.permissions import AllowAll
+
+        class Out(BaseModel):
+            value: str
+
+        generator = Scripted('{"other": 1}')
+
+        class FailFast(Agent):
+            _skip_auto_register = True
+            permissions = [AllowAll]
+            name = "fail-fast"
+            model = "some-model"
+            oversight = False
+            structured_output_retries = 0
+            llm = staticmethod(lambda **kwargs: generator)
+
+        with pytest.raises(ValidationError):
+            await FailFast().run([user_message()], response_format=Out)
+        assert generator.calls == 1

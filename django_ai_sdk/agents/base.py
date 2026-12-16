@@ -164,6 +164,9 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     response_format: type[BaseModel] | None = None
 
+    # Correction turns for a structured reply that does not fit; 0 makes a single model call.
+    structured_output_retries: int = 2
+
     hidden: bool = False
 
     abstract: bool = False
@@ -694,6 +697,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 max_agent_steps=self.max_agent_steps if with_tools else None,
                 hooks=default_hooks(self),
                 request=request,
+                structured_output_retries=self.structured_output_retries,
             )
 
     async def get_run_adapter(
