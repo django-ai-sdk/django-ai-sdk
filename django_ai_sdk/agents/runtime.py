@@ -41,6 +41,10 @@ class RuntimeAgent(Agent):
         self.memories = list(config.memories or [])
         self.title_generation = config.title_generation
         self.max_history = config.max_history
+        self.compaction = config.compaction
+        self.max_total_tokens = config.max_total_tokens
+        self.remind_within_steps = config.remind_within_steps
+        self.backup_answer = config.backup_answer
         self.file_upload = config.file_upload
         self.vision = config.vision
         self.hidden = config.hidden

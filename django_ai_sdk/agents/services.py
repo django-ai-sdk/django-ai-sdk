@@ -67,6 +67,10 @@ class AgentCreateData(TypedDict, total=False):
     suggestion_enabled: bool
     title_generation: bool
     max_history: int | None
+    compaction: bool | None
+    max_total_tokens: int | None
+    remind_within_steps: int | None
+    backup_answer: bool
     file_upload: bool
     vision: bool
     required_tools: list[str]
@@ -86,6 +90,10 @@ class AgentUpdateData(TypedDict, total=False):
     suggestion_enabled: bool
     title_generation: bool
     max_history: int | None
+    compaction: bool | None
+    max_total_tokens: int | None
+    remind_within_steps: int | None
+    backup_answer: bool
     file_upload: bool
     vision: bool
     required_tools: list[str]
@@ -491,6 +499,7 @@ class AgentService(PermissionsMixin):
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
         await check_oversight_policy_change(data.get("oversight_policy"), current="", user=user)
+        _check_step_reminder(data.get("agent", ""), data.get("remind_within_steps"))
 
         config = AgentSettings(
             name=data["name"],
@@ -504,6 +513,10 @@ class AgentService(PermissionsMixin):
             suggestion_enabled=data.get("suggestion_enabled", False),
             title_generation=data.get("title_generation", True),
             max_history=data.get("max_history"),
+            compaction=data.get("compaction"),
+            max_total_tokens=data.get("max_total_tokens"),
+            remind_within_steps=data.get("remind_within_steps"),
+            backup_answer=data.get("backup_answer", False),
             file_upload=data.get("file_upload", False),
             vision=data.get("vision", False),
             required_tools=data.get("required_tools", []),
@@ -539,6 +552,10 @@ class AgentService(PermissionsMixin):
 
         await check_oversight_policy_change(
             data.get("oversight_policy"), current=config.oversight_policy, user=user
+        )
+        _check_step_reminder(
+            data.get("agent", config.agent),
+            data.get("remind_within_steps", config.remind_within_steps),
         )
         update_fields: list[str] = []
         for field, value in data.items():
@@ -587,6 +604,16 @@ def clean_subagents(entries: Any) -> list[dict[str, Any]]:
         return dump_subagents(entries)
     except PydanticValidationError as exc:
         raise UserError(f"Invalid subagents: {exc.errors(include_url=False)}") from None
+
+
+def _check_step_reminder(agent: str | None, remind_within_steps: int | None) -> None:
+    from django_ai_sdk.agents.config import get_runtime_agent_class
+
+    if remind_within_steps is None:
+        return
+    max_agent_steps = get_runtime_agent_class(agent).max_agent_steps
+    if remind_within_steps > max_agent_steps:
+        raise UserError(f"Warn at most {max_agent_steps} steps before the end.")
 
 
 def _check_model_allowed(model: str) -> None:

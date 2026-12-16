@@ -153,6 +153,12 @@ class AgentSettingsOut(Schema):
     suggestion_enabled: bool
     title_generation: bool
     max_history: int | None
+    compaction: bool | None
+    max_total_tokens: int | None
+    remind_within_steps: int | None
+    backup_answer: bool
+    compaction_default: bool
+    max_agent_steps: int
     file_upload: bool
     vision: bool
     required_tools: list[str]

@@ -141,6 +141,14 @@ class RuntimeAgentCreateSerializer(serializers.Serializer):
     suggestion_enabled = serializers.BooleanField(required=False, default=False)
     title_generation = serializers.BooleanField(required=False, default=True)
     max_history = serializers.IntegerField(required=False, allow_null=True, default=None)
+    compaction = serializers.BooleanField(required=False, allow_null=True, default=None)
+    max_total_tokens = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=1
+    )
+    remind_within_steps = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=1
+    )
+    backup_answer = serializers.BooleanField(required=False, default=False)
     file_upload = serializers.BooleanField(required=False, default=False)
     vision = serializers.BooleanField(required=False, default=False)
     required_tools = serializers.ListField(
@@ -162,6 +170,10 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     suggestion_enabled = serializers.BooleanField(required=False)
     title_generation = serializers.BooleanField(required=False)
     max_history = serializers.IntegerField(required=False, allow_null=True)
+    compaction = serializers.BooleanField(required=False, allow_null=True)
+    max_total_tokens = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    remind_within_steps = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    backup_answer = serializers.BooleanField(required=False)
     file_upload = serializers.BooleanField(required=False)
     vision = serializers.BooleanField(required=False)
     required_tools = serializers.ListField(child=serializers.CharField(), required=False)
@@ -347,6 +359,12 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "suggestion_enabled",
             "title_generation",
             "max_history",
+            "compaction",
+            "max_total_tokens",
+            "remind_within_steps",
+            "backup_answer",
+            "compaction_default",
+            "max_agent_steps",
             "file_upload",
             "vision",
             "required_tools",
