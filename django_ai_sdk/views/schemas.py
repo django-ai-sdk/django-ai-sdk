@@ -122,6 +122,10 @@ class AgentSettingsCreateIn(BaseModel):
     suggestion_enabled: bool = False
     title_generation: bool = True
     max_history: int | None = None
+    compaction: bool | None = None
+    max_total_tokens: int | None = Field(default=None, ge=1)
+    remind_within_steps: int | None = Field(default=None, ge=1)
+    backup_answer: bool = False
     file_upload: bool = False
     vision: bool = False
     required_tools: list[str] = []
@@ -141,6 +145,10 @@ class AgentSettingsUpdateIn(BaseModel):
     suggestion_enabled: bool | None = None
     title_generation: bool | None = None
     max_history: int | None = None
+    compaction: bool | None = None
+    max_total_tokens: int | None = Field(default=None, ge=1)
+    remind_within_steps: int | None = Field(default=None, ge=1)
+    backup_answer: bool | None = None
     file_upload: bool | None = None
     vision: bool | None = None
     required_tools: list[str] | None = None
