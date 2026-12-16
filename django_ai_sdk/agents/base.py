@@ -647,6 +647,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
         Raises:
             Blocked: The policy blocked the question or withheld the answer; show `message`.
+            EmptyStructuredReplyError: A `response_format` run got a reply without text.
         """
 
         from django_ai_sdk.adapters.run import Run

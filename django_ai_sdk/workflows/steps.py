@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from django_ai_sdk.common import ChatMessage
-from django_ai_sdk.errors import Blocked
+from django_ai_sdk.errors import Blocked, EmptyStructuredReplyError
 from django_ai_sdk.workflows.registry import ADHOC
 
 if TYPE_CHECKING:
@@ -228,6 +228,8 @@ class AgentStep(Step):
         except Blocked as blocked:
             done = "blocked" if blocked.stage == "gate" else "withheld"
             return StepOutcome(status="failed", detail=f"{done} by oversight: {blocked.message}")
+        except EmptyStructuredReplyError:
+            return self.outcome_for(None)
         if result is None:
             return StepOutcome(status="failed", detail="the agent returned nothing")
         return self.outcome_for(result)
