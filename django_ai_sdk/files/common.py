@@ -65,11 +65,15 @@ def get_upload_settings() -> UploadSettings:
 AI_SDK_STORAGE_ALIAS = "django_ai_sdk"
 
 
-def get_entry_document_storage() -> Storage:
+def get_sdk_storage() -> Storage:
     try:
         return storages[AI_SDK_STORAGE_ALIAS]
     except InvalidStorageError:
         return storages[DEFAULT_STORAGE_ALIAS]
+
+
+def get_entry_document_storage() -> Storage:
+    return get_sdk_storage()
 
 
 DEFAULT_ENTRY_DOCUMENT_UPLOAD_TO = "memories/documents/"

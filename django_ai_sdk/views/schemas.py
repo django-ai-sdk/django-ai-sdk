@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from django_ai_sdk.agents.schemas import SubAgent
+
 
 class MessagePart(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -120,9 +122,16 @@ class AgentSettingsCreateIn(BaseModel):
     suggestion_enabled: bool = False
     title_generation: bool = True
     max_history: int | None = None
+    compaction: bool | None = None
+    max_total_tokens: int | None = Field(default=None, ge=1)
+    remind_within_steps: int | None = Field(default=None, ge=1)
+    backup_answer: bool = False
     file_upload: bool = False
     vision: bool = False
     required_tools: list[str] = []
+    subagents: list[SubAgent] = []
+    hidden: bool = False
+    oversight_policy: str = ""
 
 
 class AgentSettingsUpdateIn(BaseModel):
@@ -136,9 +145,16 @@ class AgentSettingsUpdateIn(BaseModel):
     suggestion_enabled: bool | None = None
     title_generation: bool | None = None
     max_history: int | None = None
+    compaction: bool | None = None
+    max_total_tokens: int | None = Field(default=None, ge=1)
+    remind_within_steps: int | None = Field(default=None, ge=1)
+    backup_answer: bool | None = None
     file_upload: bool | None = None
     vision: bool | None = None
     required_tools: list[str] | None = None
+    subagents: list[SubAgent] | None = None
+    hidden: bool | None = None
+    oversight_policy: str | None = None
     active: bool | None = None
 
 

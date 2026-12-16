@@ -7,7 +7,9 @@ from pydantic import ValidationError as PydanticValidationError
 from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
+from django_ai_sdk.agents.schemas import dump_subagents
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
+from django_ai_sdk.workflows.registry import get_stored_workflow_issues
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
 
 
@@ -107,6 +109,22 @@ class AddGroupSerializer(serializers.Serializer):
     can_manage = serializers.BooleanField(required=False, default=False)
 
 
+class SubAgentsField(serializers.JSONField):
+    def to_internal_value(self, data: Any) -> list[dict[str, Any]]:
+        value = super().to_internal_value(data)
+        if not isinstance(value, list):
+            raise serializers.ValidationError("Expected a list of subagents.")
+        try:
+            return dump_subagents(value)
+        except PydanticValidationError as exc:
+            raise serializers.ValidationError(
+                [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+            ) from None
+
+    def to_representation(self, value: Any) -> list[dict[str, Any]]:
+        return dump_subagents(value)
+
+
 class RuntimeAgentCreateSerializer(serializers.Serializer):
     name = serializers.CharField()
     slug = serializers.CharField(required=False, allow_blank=True, default="")
@@ -123,11 +141,22 @@ class RuntimeAgentCreateSerializer(serializers.Serializer):
     suggestion_enabled = serializers.BooleanField(required=False, default=False)
     title_generation = serializers.BooleanField(required=False, default=True)
     max_history = serializers.IntegerField(required=False, allow_null=True, default=None)
+    compaction = serializers.BooleanField(required=False, allow_null=True, default=None)
+    max_total_tokens = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=1
+    )
+    remind_within_steps = serializers.IntegerField(
+        required=False, allow_null=True, default=None, min_value=1
+    )
+    backup_answer = serializers.BooleanField(required=False, default=False)
     file_upload = serializers.BooleanField(required=False, default=False)
     vision = serializers.BooleanField(required=False, default=False)
     required_tools = serializers.ListField(
         child=serializers.CharField(), required=False, default=list
     )
+    subagents = SubAgentsField(required=False, default=list)
+    hidden = serializers.BooleanField(required=False, default=False)
+    oversight_policy = serializers.CharField(required=False, allow_blank=True, default="")
 
 
 class RuntimeAgentUpdateSerializer(serializers.Serializer):
@@ -141,9 +170,16 @@ class RuntimeAgentUpdateSerializer(serializers.Serializer):
     suggestion_enabled = serializers.BooleanField(required=False)
     title_generation = serializers.BooleanField(required=False)
     max_history = serializers.IntegerField(required=False, allow_null=True)
+    compaction = serializers.BooleanField(required=False, allow_null=True)
+    max_total_tokens = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    remind_within_steps = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    backup_answer = serializers.BooleanField(required=False)
     file_upload = serializers.BooleanField(required=False)
     vision = serializers.BooleanField(required=False)
     required_tools = serializers.ListField(child=serializers.CharField(), required=False)
+    subagents = SubAgentsField(required=False)
+    hidden = serializers.BooleanField(required=False)
+    oversight_policy = serializers.CharField(required=False, allow_blank=True)
     active = serializers.BooleanField(required=False)
 
 
@@ -160,6 +196,7 @@ class WorkflowDefinitionField(serializers.JSONField):
 class WorkflowCreateSerializer(serializers.Serializer):
     name = serializers.CharField()
     workflow = WorkflowDefinitionField()
+    active = serializers.BooleanField(required=False, allow_null=True, default=None)
 
 
 class WorkflowUpdateSerializer(serializers.Serializer):
@@ -170,6 +207,12 @@ class WorkflowUpdateSerializer(serializers.Serializer):
 
 class WorkflowStartSerializer(serializers.Serializer):
     inputs = serializers.DictField(required=False, default=dict)
+
+
+class WorkflowStepTestSerializer(serializers.Serializer):
+    definition = WorkflowDefinitionField(required=False, allow_null=True, default=None)
+    inputs = serializers.DictField(required=False, default=dict)
+    earlier = serializers.DictField(required=False, default=dict)
 
 
 class WorkflowDecisionSerializer(serializers.Serializer):
@@ -260,6 +303,7 @@ class TokenUsageSerializer(serializers.Serializer):
 class AgentSummarySerializer(serializers.Serializer):
     id = serializers.CharField()
     name = serializers.CharField(allow_null=True)
+    description = serializers.CharField(allow_blank=True)
     model = serializers.CharField(allow_null=True)
     file_upload = serializers.BooleanField()
     rag = serializers.BooleanField()
@@ -298,6 +342,8 @@ class AgentToolsSerializer(serializers.Serializer):
 
 
 class AgentSettingsSerializer(serializers.ModelSerializer):
+    subagents = SubAgentsField(read_only=True)
+
     class Meta:
         model = AgentSettings
         fields = [
@@ -313,9 +359,18 @@ class AgentSettingsSerializer(serializers.ModelSerializer):
             "suggestion_enabled",
             "title_generation",
             "max_history",
+            "compaction",
+            "max_total_tokens",
+            "remind_within_steps",
+            "backup_answer",
+            "compaction_default",
+            "max_agent_steps",
             "file_upload",
             "vision",
             "required_tools",
+            "subagents",
+            "hidden",
+            "oversight_policy",
             "active",
             "created_at",
             "updated_at",
@@ -440,9 +495,22 @@ class IntegrationSerializer(serializers.Serializer):
 
 
 class WorkflowSerializer(serializers.ModelSerializer):
+    title = serializers.SerializerMethodField()
+    ready = serializers.SerializerMethodField()
+    issues = serializers.SerializerMethodField()
+
     class Meta:
         model = Workflow
-        fields = ["id", "name", "slug", "definition", "active"]
+        fields = ["id", "name", "slug", "title", "definition", "active", "ready", "issues"]
+
+    def get_title(self, record: Workflow) -> str:
+        return str(record.definition.get("title") or "")
+
+    def get_issues(self, record: Workflow) -> list[dict[str, str]]:
+        return [issue.model_dump() for issue in get_stored_workflow_issues(record)]
+
+    def get_ready(self, record: Workflow) -> bool:
+        return not get_stored_workflow_issues(record)
 
 
 class StepRunSerializer(serializers.ModelSerializer):

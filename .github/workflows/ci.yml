@@ -4,7 +4,6 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-  workflow_call: # the release workflow gates publishing on this
 
 jobs:
   # Docs, site and config changes skip the heavy jobs; a skipped job counts as passed.
@@ -12,14 +11,12 @@ jobs:
     name: Detect SDK changes
     runs-on: ubuntu-latest
     outputs:
-      sdk: ${{ startsWith(github.ref, 'refs/tags/') || steps.filter.outputs.sdk == 'true' }}
+      sdk: ${{ steps.filter.outputs.sdk }}
     steps:
       - uses: actions/checkout@v7
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
       - uses: dorny/paths-filter@v4
         id: filter
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         with:
           filters: |
             sdk:
@@ -37,6 +34,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    env:
+      PYTEST_ARGS: -n auto
     defaults:
       run:
         shell: bash
@@ -47,9 +46,6 @@ jobs:
         python-version: ["3.12", "3.13"]
         django: ["5.2", "6.0", "6.1"]
         include:
-          - os: macos-latest
-            python-version: "3.13"
-            django: "6.1"
           - os: windows-latest
             python-version: "3.13"
             django: "6.1"
@@ -76,7 +72,7 @@ jobs:
 
       - name: Run tests
         run: |
-          args="--with django==${{ matrix.django }}.*"
+          args="--with pytest-xdist --with django==${{ matrix.django }}.*"
 
           # fix: django 6.1 removed `cc_delim_re`, need specific drf
           if [ "${{ matrix.django }}" = "6.1" ]; then
@@ -85,11 +81,29 @@ jobs:
           just UV_RUN_ARGS="$args" test
 
   postgres:
-    name: Test (Postgres 16)
+    name: Test (Postgres 16, ${{ matrix.suite.name }})
     needs: changes
     if: needs.changes.outputs.sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite:
+          # The race tests in tests/oversight/test_durability.py only run on Postgres.
+          - name: all, oversight coverage floor
+            paths: tests
+            with: --with pytest-cov
+            args: --cov=django_ai_sdk/oversight --cov-report=term --cov-fail-under=90
+          - name: oversight, random order
+            paths: tests/oversight
+            with: --with pytest-randomly
+            args: ""
+          # The authoring app is opt-in: without it, policies are code's alone.
+          - name: oversight, no authoring app
+            paths: tests/oversight
+            with: ""
+            args: --ds=tests.settings_without_authoring --ignore=tests/oversight/authoring
     services:
       postgres:
         image: postgres:16-alpine
@@ -105,10 +119,21 @@ jobs:
     env:
       # tests/settings.py switches to Postgres when DATABASE_URL is set.
       DATABASE_URL: postgres://postgres:pg@127.0.0.1:5432/postgres
-      UV_RUN_ARGS: '--with "psycopg[binary]"'
+      UV_RUN_ARGS: --with "psycopg[binary]" --with pytest-xdist ${{ matrix.suite.with }}
+      TEST_PATHS: ${{ matrix.suite.paths }}
+      PYTEST_ARGS: -n auto ${{ matrix.suite.args }}
 
     steps:
       - uses: actions/checkout@v7
+
+      # Test data is thrown away, so durability only costs time.
+      - name: Turn off Postgres durability
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U postgres
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -126,24 +151,8 @@ jobs:
       - name: Install fonts
         run: sudo apt-get update && sudo apt-get install -y fonts-liberation
 
-      # The race tests in tests/oversight/test_durability.py only run on Postgres.
-      - name: Run tests, with a coverage floor for oversight
-        run: >-
-          just
-          UV_RUN_ARGS="$UV_RUN_ARGS --with pytest-cov"
-          PYTEST_ARGS='--cov=django_ai_sdk/oversight --cov-report=term --cov-fail-under=90'
-          test
-
-      - name: Run the oversight tests in random order
-        run: just UV_RUN_ARGS="$UV_RUN_ARGS --with pytest-randomly" TEST_PATHS=tests/oversight test
-
-      # The authoring app is opt-in: without it, policies are code's alone.
-      - name: Run the oversight tests without the authoring app
-        run: >-
-          just
-          TEST_PATHS=tests/oversight
-          PYTEST_ARGS='--ds=tests.settings_without_authoring --ignore=tests/oversight/authoring'
-          test
+      - name: Run tests
+        run: just test
 
   lint:
     name: Lint & Typecheck

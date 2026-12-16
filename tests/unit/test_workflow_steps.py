@@ -27,6 +27,8 @@ class StubAgent(Agent):
                 "user": kwargs.get("user"),
             }
         )
+        if isinstance(StubAgent.result, Exception):
+            raise StubAgent.result
         return StubAgent.result
 
 
@@ -75,22 +77,15 @@ async def test_an_agent_step_passes_prompt_and_user_to_the_agent():
 
 
 class TestTheSystemPrompt:
-    async def test_no_instructions_leaves_the_agents_own_prompt_alone(self):
+    async def test_a_step_keeps_the_agents_own_prompt(self):
+        class Instructed(StubStep):
+            instruction = "Reply as a ship's log entry."
+
         StubAgent.result = "the answer"
 
-        await StubStep().run(WorkflowContext())
+        await Instructed().run(WorkflowContext())
 
         assert StubAgent.seen[-1]["system_prompt"] is None
-
-    async def test_declared_instructions_replace_it(self):
-        class Overridden(StubStep):
-            instructions = "Reply as a ship's log entry."
-
-        StubAgent.result = "the answer"
-
-        await Overridden().run(WorkflowContext())
-
-        assert StubAgent.seen[-1]["system_prompt"] == "Reply as a ship's log entry."
 
 
 class TestTheDefaultTurn:
@@ -168,6 +163,37 @@ class TestTheDefaultTurn:
 
         assert [m.content for m in StubAgent.seen[-1]["messages"]] == ["ahoy", "go on"]
 
+    async def test_the_instruction_is_the_last_user_turn_after_the_history(self):
+        step = AgentStep()
+        step.agent = StubAgent
+        step.name = "poem"
+        step.history = ("name",)
+        step.instruction = "Write a short poem about this name."
+        StubAgent.result = "the answer"
+
+        await step.run(WorkflowContext(inputs={"name": "Henk"}))
+
+        seen = StubAgent.seen[-1]
+        assert [(m.role, m.content) for m in seen["messages"]] == [
+            ("user", "Henk"),
+            ("user", "Write a short poem about this name."),
+        ]
+        assert seen["system_prompt"] is None
+
+    async def test_the_instruction_follows_what_the_required_steps_produced(self):
+        step = AgentStep()
+        step.agent = StubAgent
+        step.name = "judge"
+        step.requires = ("forecast",)
+        step.instruction = "Say if we should sail."
+        StubAgent.result = "the answer"
+
+        await step.run(WorkflowContext(steps={"forecast": StepOutcome(output="gale force 8")}))
+
+        assert StubAgent.seen[-1]["messages"][0].content == (
+            "[forecast]\ngale force 8\n\nSay if we should sail."
+        )
+
     async def test_an_input_nobody_named_is_not_mistaken_for_a_transcript(self):
         step = AgentStep()
         step.agent = StubAgent
@@ -178,7 +204,6 @@ class TestTheDefaultTurn:
         await step.run(ctx)
 
         assert StubAgent.seen[-1]["messages"] == []
-
 
     @pytest.mark.parametrize(
         "history",
@@ -296,6 +321,19 @@ class TestTheSchemaReachesTheAgentUntouched:
             schema = Extracted
 
         StubAgent.result = "just text"
+
+        outcome = await WithSchema().run(WorkflowContext())
+
+        assert outcome.status == "failed"
+        assert outcome.detail == "the agent returned no structured output"
+
+    async def test_a_declared_schema_with_an_empty_reply_is_a_failure(self):
+        from django_ai_sdk.errors import EmptyStructuredReplyError
+
+        class WithSchema(StubStep):
+            schema = Extracted
+
+        StubAgent.result = EmptyStructuredReplyError(Extracted, finish_reason="content_filter")
 
         outcome = await WithSchema().run(WorkflowContext())
 

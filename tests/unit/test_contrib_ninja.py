@@ -249,3 +249,120 @@ class TestWorkflowAccess:
         )
 
         assert response.status_code == 404
+
+
+DRAFT = {
+    "name": "draft-wf",
+    "title": "Reply to a customer",
+    "steps": [
+        {"name": "draft", "title": "Draft the reply"},
+        {"type": "approval", "name": "gate", "requires": ["draft"]},
+    ],
+}
+
+
+def patch_json(client, url, body):
+    return client.patch(url, data=json.dumps(body), content_type="application/json")
+
+
+@pytest.mark.django_db(transaction=True)
+class TestWorkflowDrafts:
+    def test_a_draft_saves_switched_off_with_what_it_still_needs(self, client, users, workflows):
+        client.force_login(users[0])
+
+        response = post_json(client, workflows, {"name": "Draft", "workflow": DRAFT})
+
+        assert response.status_code == 201, response.content
+        body = response.json()
+        assert (body["active"], body["ready"], body["title"]) == (
+            False,
+            False,
+            "Reply to a customer",
+        )
+        assert [(i["step"], i["field"], i["code"]) for i in body["issues"]] == [
+            ("draft", "agent_id", "needs_agent"),
+            ("gate", "config.prompt", "needs_question"),
+        ]
+        assert body["definition"]["steps"][0]["title"] == "Draft the reply"
+
+    def test_a_finished_workflow_reads_as_ready(self, client, users, workflows):
+        client.force_login(users[0])
+        workflow_id = created_id(client, workflows)
+
+        body = client.get(f"{workflows}{workflow_id}/").json()
+
+        assert (body["active"], body["ready"], body["issues"], body["title"]) == (
+            True,
+            True,
+            [],
+            "",
+        )
+
+    def test_switching_on_or_running_a_draft_is_a_conflict(self, client, users, workflows):
+        client.force_login(users[0])
+        workflow_id = post_json(client, workflows, {"name": "Draft", "workflow": DRAFT}).json()[
+            "id"
+        ]
+
+        switched = patch_json(client, f"{workflows}{workflow_id}/", {"active": True})
+        run = post_json(client, f"{workflows}draft/run/", {"inputs": {}})
+
+        assert switched.status_code == 409
+        assert switched.json()["code"] == "conflict"
+        assert "needs an agent" in switched.json()["message"]
+        assert run.status_code == 409
+        assert "cannot run" in run.json()["message"]
+
+    def test_switched_off_workflows_are_listed_on_request(self, client, users, workflows):
+        client.force_login(users[0])
+        live = created_id(client, workflows)
+        draft = post_json(client, workflows, {"name": "Draft", "workflow": DRAFT}).json()["id"]
+
+        default = [w["id"] for w in client.get(workflows).json()]
+        everything = [w["id"] for w in client.get(f"{workflows}?active_only=false").json()]
+
+        assert default == [live]
+        assert sorted(everything) == sorted([live, draft])
+
+
+@pytest.mark.django_db(transaction=True)
+class TestWorkflowApprovals:
+    def test_an_approver_sees_the_waiting_step_and_the_starter_does_not(
+        self, client, users, workflows
+    ):
+        from django.utils import timezone
+
+        from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
+        from tests.factories.db import VIEW_WORKFLOW_RUNS, grant
+
+        owner, approver, _ = users
+        grant(approver, "django_ai_sdk_workflows.approve_steprun", VIEW_WORKFLOW_RUNS)
+        record = Workflow.objects.create(name="Gate", definition=VALID)
+        run = WorkflowRun.objects.create(
+            workflow=record,
+            workflow_key=record.slug,
+            workflow_definition={**VALID, "title": "Gated"},
+            user=owner,
+            started_by=owner,
+            status=WorkflowRun.Status.RUNNING,
+            task_id="task-1",
+        )
+        StepRun.objects.create(
+            run=run,
+            sequence=0,
+            step_name="gate",
+            status="waiting",
+            detail="Send it?",
+            started_at=timezone.now(),
+        )
+
+        client.force_login(approver)
+        items = client.get(f"{workflows}approvals/").json()
+        client.force_login(owner)
+        own = client.get(f"{workflows}approvals/").json()
+
+        assert [(i["run_id"], i["step"], i["question"], i["workflow_title"]) for i in items] == [
+            (str(run.pk), "gate", "Send it?", "Gated")
+        ]
+        assert items[0]["started_by"] == "owner@example.com"
+        assert own == []

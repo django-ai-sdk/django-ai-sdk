@@ -114,7 +114,7 @@ An agent step runs its `agent_id` with `agent.run()`, without streaming. Its res
 | `listeners` | Listeners that fire for this step alone. |
 | `config` | Registered steps only. Settings handed to the step as `Step.config`, checked by the class's `validate_config` when the definition is stored or registered. A step takes none unless its class says otherwise. |
 
-A definition cannot replace an agent's system prompt. The engine refuses `system_prompt_override`. Change the agent, or write the step in code, where `AgentStep.instructions` and `system_prompt(ctx)` are available.
+A definition cannot replace an agent's system prompt; the engine refuses `system_prompt_override`. An agent step says what to do with `instruction`, which is sent as the last user message after the step's inputs, so the agent keeps its own system prompt and rules.
 
 ### Registered step types
 
@@ -402,7 +402,7 @@ A queued run compiles its definition into `Step` objects and calls the `run_step
 
 `config` holds what a definition configured a registered step with. It is empty for a step written in code. The classmethod `validate_config(config)` raises `ValueError` unless the type accepts the config, and by default a step accepts none. `skip_if(ctx) -> str` returns a reason to skip, or `""` to run. A skipped step is recorded with its reason and produces nothing, so every step that reads it is skipped as well. `run(ctx) -> StepOutcome` does the work. `channel(ctx)` is the channel the step's turns are recorded on (`workflow:<key>:<step>`). `turn(ctx, agent_or_policy, input=... | messages=...)` opens a turn for a model the step calls itself, because a step's model calls must come from a turn. See [Model calls of your own](../oversight/oversight.md#model-calls-of-your-own-run_with_oversight).
 
-`AgentStep` adds `agent` / `agent_id`, `schema`, `instructions` and `history`. `schema` is a pydantic model, so it can describe nested output. `history` lists the inputs to send as the conversation. A `str` input is one turn, and a list is a conversation. `AgentStep` implements `run` as one structured call. You can override the async `system_prompt(ctx)`, `user_message(ctx)` and `messages(ctx)`, and the overrides may run queries. A `None` result is reported as `failed`, not stored.
+`AgentStep` adds `agent` / `agent_id`, `schema`, `instruction` and `history`. `schema` is a pydantic model, so it can describe nested output. `history` lists the inputs to send as the conversation. A `str` input is one turn, and a list is a conversation. `AgentStep` implements `run` as one structured call. You can override the async `user_message(ctx)` and `messages(ctx)`, and the overrides may run queries. A `None` result is reported as `failed`, not stored.
 
 ### WorkflowContext and StepOutcome
 

@@ -56,9 +56,7 @@ if typing.TYPE_CHECKING:
     from django_ai_sdk.oversight.guard.request import TurnRequest
     from django_ai_sdk.oversight.guard.stages import StageResult
     from django_ai_sdk.oversight.judges.local import load_local_classifier
-    from django_ai_sdk.oversight.packs.quality import QualityPack
-    from django_ai_sdk.oversight.packs.safety import SafetyPack
-    from django_ai_sdk.oversight.packs.security import INJECTION_PATTERNS, SecurityPack
+    from django_ai_sdk.oversight.packs.security import SecurityPack
     from django_ai_sdk.oversight.plugin import (
         needs_own_turn,
         needs_own_turn_sync,
@@ -78,9 +76,7 @@ _LAZY = {
     "StageResult": "guard.stages",
     "TurnRequest": "guard.request",
     "load_local_classifier": "judges.local",
-    "QualityPack": "packs.quality",
-    "SafetyPack": "packs.safety",
-    **dict.fromkeys(["INJECTION_PATTERNS", "SecurityPack"], "packs.security"),
+    "SecurityPack": "packs.security",
     **dict.fromkeys(
         [
             "needs_own_turn",

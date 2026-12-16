@@ -1,5 +1,5 @@
+import json
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
 
 import pytest
 
@@ -63,6 +63,14 @@ def test_the_default_set_is_find_start_and_check(django_user_model):
     assert names == ["find_workflows", "start_workflow", "check_workflow_run"]
 
 
+def test_start_workflow_takes_a_strict_schema(django_user_model):
+    [tool] = start_workflow_tool(user=django_user_model(email="a@example.com"))
+
+    assert tool.parameters["additionalProperties"] is False
+    assert tool.parameters["required"] == ["workflow", "inputs"]
+    assert tool.parameters["properties"]["inputs"]["items"]["additionalProperties"] is False
+
+
 @pytest.mark.parametrize("factory", [find_workflows_tool, start_workflow_tool, check_workflow_run_tool])
 def test_an_anonymous_user_gets_no_tools(factory):
     from django.contrib.auth.models import AnonymousUser
@@ -92,14 +100,39 @@ class TestFindWorkflows:
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.asyncio
 class TestStartWorkflow:
-    async def test_starts_and_tells_the_run_id(self, user):
+    async def test_starts_and_tells_the_run_for_a_run_card(self, user):
+        from django_ai_sdk.workflows.models import WorkflowRun
+
         slug = await a_stored_workflow(user)
+        pairs = [{"name": "topic", "value": "tea"}]
 
         with patch(ENQUEUE) as enqueue:
-            text = await call(start_workflow_tool, user, workflow=slug, inputs={"topic": "tea"})
+            reply = json.loads(await call(start_workflow_tool, user, workflow=slug, inputs=pairs))
 
         [run_id] = enqueue.call_args.args
-        assert text.startswith(f"Started {slug} (run {run_id}).")
+        run = await WorkflowRun.objects.aget(pk=run_id)
+        assert reply["run_id"] == str(run_id)
+        assert reply["workflow_id"] == str(run.workflow_id)
+        assert reply["workflow"] == reply["name"] == slug
+        assert run.inputs == {"topic": "tea", "tone": None}
+
+    async def test_a_pair_value_takes_the_declared_type(self, user):
+        from django_ai_sdk.workflows.models import WorkflowRun
+
+        definition = WorkflowDefinition(
+            title="Counted",
+            input_fields={"count": FieldDefinition(type="int"), "loud": FieldDefinition(type="bool")},
+            steps=[StepDefinition(name="result", agent_id="asst-1")],
+        )
+        slug = (await WorkflowService.create("Count", definition, user=user)).slug
+        pairs = [{"name": "count", "value": "3"}, {"name": "loud", "value": "true"}]
+
+        with patch(ENQUEUE) as enqueue:
+            reply = json.loads(await call(start_workflow_tool, user, workflow=slug, inputs=pairs))
+
+        [run_id] = enqueue.call_args.args
+        assert (await WorkflowRun.objects.aget(pk=run_id)).inputs == {"count": 3, "loud": True}
+        assert reply["name"] == "Counted"
 
     async def test_on_started_gets_the_run_and_the_thread(self, user):
         slug = await a_stored_workflow(user)
@@ -128,12 +161,12 @@ class TestStartWorkflow:
         assert text.startswith("Not started:") and "topic" in text
         enqueue.assert_not_called()
 
-    async def test_inputs_that_are_not_an_object_are_refused(self, user):
+    async def test_inputs_that_are_not_pairs_are_refused(self, user):
         slug = await a_stored_workflow(user)
 
         text = await call(start_workflow_tool, user, workflow=slug, inputs=["tea"])
 
-        assert text == "inputs must be an object of name: value."
+        assert text == "inputs must be a list of {name, value} pairs."
 
 
 @pytest.mark.django_db(transaction=True)
@@ -143,6 +176,7 @@ class TestCheckWorkflowStart:
         slug = await a_stored_workflow(user)
 
         assert await check_workflow_start(slug, {"topic": "tea"}, user=user) is None
+        assert await check_workflow_start(slug, [{"name": "topic", "value": "t"}], user=user) is None
 
     async def test_a_user_who_may_not_run_workflows_is_refused(self, user):
         with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
@@ -189,7 +223,7 @@ class TestCheckWorkflowRun:
             f"{run.workflow_key} failed: provider 503"
         )
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_or_malformed_id_is_no_run(self, user, run_id):
         assert await call(check_workflow_run_tool, user, run_id=run_id) == "No run with that id."
 
@@ -277,7 +311,7 @@ class TestStopAndResume:
 
         assert text.startswith("Not stopped:")
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_run_is_no_run(self, user, run_id):
         from django_ai_sdk.workflows.tools import resume_workflow_run_tool, stop_workflow_run_tool
 
@@ -425,7 +459,7 @@ class TestDecideWorkflowStep:
 
         assert text.startswith("Not decided:")
 
-    @pytest.mark.parametrize("run_id", ["not-a-uuid", str(uuid4())])
+    @pytest.mark.parametrize("run_id", ["not-a-uuid", "00000000-0000-4000-8000-000000000000"])
     async def test_an_unknown_run_is_no_run(self, approver, run_id):
         from django_ai_sdk.workflows.tools import decide_workflow_step_tool
 

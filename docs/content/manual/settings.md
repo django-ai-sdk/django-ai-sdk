@@ -15,6 +15,7 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_AGENTS` | `[]` | Dotted module paths to import so their `Agent` subclasses auto-register. See the [Agents guide](../agents/agents.md) and [Agent Registry](agent-registry.md). |
 | `AI_SDK_RUNTIME_AGENT_BASES` | `[]` | Base classes a DB-configured runtime agent can be built on, as dotted paths. See [Runtime-Configured Agents](../serving/views-and-routing.md#runtime-configured-agents). |
 | `AI_SDK_RUNTIME_AGENT_TOOLS` | `{}` | Tools selectable in runtime agent configuration: `{"key": "path.to.provider"}`. |
+| `AI_SDK_COMPACTION` | `False` | Default for an agent's `compaction`: `True` or a dict of `context_window`, `compact_at`, `compact_to` and `model`. See [Long conversations](../agents/agents.md#long-conversations). |
 
 ## Models
 
@@ -24,6 +25,8 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_EXTRACTION_MODEL` | `None` | Model used by the document-extraction generator (`agents/utils.py`). Falls back to `AI_SDK_DEFAULT_MODEL` when unset. |
 | `AI_SDK_ALLOWED_MODELS` | `[]` | Models a runtime agent may be created with or switched to; any other gets a 400. Empty allows every model. |
 | `AI_SDK_MODEL_PRICES` | `{}` | Per-million-token prices by model or model prefix: `{"gpt-4.1-mini": {"input": 0.4, "output": 1.6}}`. Fills the cost of traces, turns and judges. |
+| `AI_SDK_TASK_MODEL` | `None` | Model for side tasks - thread titles, follow-up suggestions and citation placement. When unset those tasks fall back to the chat agent's own generator. |
+| `AI_SDK_TASK_LLM` | `None` | Optional dotted path to the generator factory used for side tasks, e.g. `django_ai_sdk.generators.groq_chat`. Leave unset to use the SDK default. |
 
 ## RAG and vector stores
 
@@ -48,8 +51,14 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_THREAD_FILE_URL` | `None` | URL name (as for `reverse()`) of your permission-checked thread-file download view, taking `thread_id` and `doc_id`; file parts and file artifacts link to it. Unset uses the storage url, fine for public storage only. The contrib Ninja and DRF routers ship such a view (`athread_file_response` / `thread_file_response`). |
 | `AI_SDK_FILE_PIPELINE_TIMEOUT` | `900` | Seconds before a background document pipeline is failed. `django_tasks` has no native timeout, so this guards hung or wedged upload processing. |
 | `AI_SDK_THREAD_FILE_PRIORITY` | `10` | `django_tasks` priority (-100 to 100) for thread uploads and their retries. Memory documents stay at 0, so a positive value lets a chat upload jump a bulk memory import in the queue. It only reorders waiting tasks: a document already running finishes first. Needs a backend with `supports_priority` (the immediate and database backends have it). |
-| `STORAGES["django_ai_sdk"]` | unset | A reserved `STORAGES` alias used for `EntryDocument.file` only. Define it like any other `STORAGES` entry (`BACKEND` + `OPTIONS`). Unset falls back to `STORAGES["default"]` See [Files](files.md). |
+| `STORAGES["django_ai_sdk"]` | unset | A reserved `STORAGES` alias used for `EntryDocument.file` and `ArtifactFile.file`. Define it like any other `STORAGES` entry (`BACKEND` + `OPTIONS`). Unset falls back to `STORAGES["default"]` See [Files](files.md). |
 | `AI_SDK_FILE_UPLOAD_TO` | `"memories/documents/"` | `upload_to` path for `EntryDocument.file`. Unset keeps the default (no migration needed); changing it requires running `makemigrations` in the host project, same as customizing any other third-party model field. See [Files](files.md). |
+| `AI_SDK_ARTIFACT_FILE_UPLOAD_TO` | `"artifacts/files/"` | Folder for `ArtifactFile.file`, the files stored with artifacts. Read when a file is saved, so changing it needs no migration. See [Image generation](../agents/images.md#artifact-files). |
+| `AI_SDK_ARTIFACT_FILE_URL` | `"ai-sdk-thread-artifact-file"` | URL name (as for `reverse()`) of the artifact file view, taking `thread_id`, `artifact_id` and `file_id`; file-backed images get its path as `url`. The default is the DRF route's name; with Ninja, add your API's namespace, for example `"api:ai-sdk-thread-artifact-file"`. See [Artifact files](../agents/images.md#artifact-files). |
+| `AI_SDK_IMAGE_MODEL` | `None` | The image model for the `generate_image` tool. Unset turns image generation off. See [Image generation](../agents/images.md). |
+| `AI_SDK_IMAGE_API_KEY` | `None` | API key for the image model. Unset uses the `OPENAI_API_KEY` environment variable. |
+| `AI_SDK_IMAGE_API_URL` | `None` | Base URL of a server with the OpenAI images API. Unset uses `OPENAI_API_URL`, then OpenAI. |
+| `AI_SDK_IMAGES` | sizes, `DAILY_LIMIT` 20, `QUALITY` `"auto"`, `TIMEOUT` 60, `PENDING_LIMIT` 16 | Image generation options, merged over the defaults. See [Image generation](../agents/images.md#settings). |
 
 ## MCP servers
 
@@ -155,6 +164,7 @@ These settings apply to an integration that a platform pushes events into. Per-p
 | `AI_SDK_SUGGESTION_TIMEOUT` | `5.0` | Seconds before suggestion generation is abandoned. |
 | `AI_SDK_TITLE_SANITY_LIMIT` | `80` | Character ceiling for auto-generated thread titles. |
 | `AI_SDK_SUBAGENT_DIGEST_LIMIT` | `6000` | Character budget for the digest of a subagent's tool results, used when its run ended without a written report. Shared across all results; `0` or below disables truncation. See [Handoff output](agent.md#handoff-output). |
+| `AI_SDK_MAX_TOTAL_TOKENS` | unset | Token budget per agent run for agents whose `max_total_tokens` is `None`. Unset or `0` turns it off. See [Budgets](../agents/agents.md#budgets). |
 | `AI_SDK_TOOL_OUTPUT_LIMIT` | `100000` | Character cap per tool result the model gets within a run; the model is told it was cut. `ToolAgentConfig.max_tool_output_chars` overrides it per agent. `0` or below disables it. See [Error Handling](../serving/errors.md#what-the-model-sees). |
 | `AI_SDK_HISTORY_TOOL_OUTPUT_LIMIT` | `4000` | Character cap per subagent handoff result replayed into a later turn. `0` or below disables truncation. See [Subagent Delegation](agent.md#handoff-history). |
 
@@ -269,6 +279,8 @@ variable of the same name.
 | --- | --- | --- |
 | `OPENAI_API_KEY` | `openai_chat`, `openai_responses_chat` | OpenAI API key. |
 | `OPENAI_API_URL` | same | Custom base URL, e.g. a self-hosted OpenAI-compatible endpoint. |
+| `GROQ_API_KEY` | `groq_chat` | Groq API key. The factory reuses `OpenAIChatGenerator`, so when this is unset Haystack falls back to `OPENAI_API_KEY`, not `GROQ_API_KEY`. |
+| `GROQ_API_URL` | same | Custom base URL. Defaults to `https://api.groq.com/openai/v1`. |
 | `ANTHROPIC_API_KEY` | `anthropic_chat` | Anthropic API key. `AnthropicChatGenerator` has no base-URL parameter, so there is no `ANTHROPIC_API_URL`. |
 | `MISTRAL_API_KEY` | `mistral_chat` | Mistral API key. |
 | `MISTRAL_API_URL` | same | Custom base URL. |

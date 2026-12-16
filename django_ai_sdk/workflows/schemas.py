@@ -20,6 +20,7 @@ MAX_LISTENERS = 20
 MAX_DEFINITION_BYTES = 256 * 1024
 MAX_TRIGGERS = 10
 TRIGGER_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,49}$")
+TITLE_MAX_LENGTH = 120
 
 _SCALARS = ("str", "int", "float", "bool")
 
@@ -129,9 +130,11 @@ class StepDefinition(BaseModel):
 
     type: str = AGENT_STEP
     name: str
+    title: str = Field(default="", max_length=TITLE_MAX_LENGTH)
     requires: list[str] = []
     on_error: Literal["stop", "continue"] = "stop"
     agent_id: str = ""
+    instruction: str = Field(default="", max_length=4000)
     output_fields: dict[str, FieldDefinition] = {}
     history: list[str] = []
     listeners: list[ListenerDefinition] = []
@@ -152,14 +155,12 @@ class StepDefinition(BaseModel):
         if not self.name:
             raise ValueError("A step needs a name; its outcome is recorded under it.")
         if self.type == AGENT_STEP:
-            if not self.agent_id:
-                raise ValueError("An agent step needs an agent_id.")
             if self.config:
                 raise ValueError("An agent step takes no config; configure the agent.")
-        elif self.agent_id or self.output_fields or self.history:
+        elif self.agent_id or self.instruction or self.output_fields or self.history:
             raise ValueError(
                 f"Step type {self.type!r} is a registered step, not an agent, so it "
-                f"takes no agent_id, no output_fields and no history."
+                f"takes no agent_id, no instruction, no output_fields and no history."
             )
         return self
 
@@ -202,6 +203,7 @@ Trigger = Annotated[CronTrigger | EventTrigger, Field(discriminator="kind")]
 class WorkflowDefinition(BaseModel):
     version: Literal[1] = 1
     name: str = ""
+    title: str = Field(default="", max_length=TITLE_MAX_LENGTH)
     input_fields: dict[str, FieldDefinition] = {}
     steps: list[StepDefinition]
     listeners: list[ListenerDefinition] = []
@@ -324,9 +326,17 @@ def _type_kwargs(annotation: Any, where: str) -> dict[str, Any]:
     return {"type": field_type}
 
 
+class SetupIssue(BaseModel):
+    step: str = ""
+    field: str
+    code: str
+    message: str
+
+
 class WorkflowCreateRequest(BaseModel):
     name: str
     workflow: WorkflowDefinition
+    active: bool | None = None
 
 
 class WorkflowUpdateRequest(BaseModel):
@@ -339,14 +349,22 @@ class WorkflowStartRequest(BaseModel):
     inputs: dict[str, Any] = {}
 
 
+class WorkflowStepTestRequest(BaseModel):
+    definition: WorkflowDefinition | None = None
+    inputs: dict[str, Any] = {}
+    earlier: dict[str, Any] = {}
+
+
 __all__ = [
     "MAX_STEPS",
     "FieldDefinition",
     "FieldType",
     "ListenerDefinition",
+    "SetupIssue",
     "StepDefinition",
     "WorkflowCreateRequest",
     "WorkflowDefinition",
     "WorkflowStartRequest",
+    "WorkflowStepTestRequest",
     "WorkflowUpdateRequest",
 ]

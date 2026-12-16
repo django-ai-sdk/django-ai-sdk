@@ -163,35 +163,32 @@ Register the kind when the app loads: in the app's `oversight` module, which the
 Name the kind next to the defaults:
 
 ```python
-from django_ai_sdk.oversight import DEFAULT_PII_KINDS, Lens, SecurityPack
+from django_ai_sdk.oversight import DEFAULT_PII_KINDS, L, Lens, Mask, Rule
 
 customer_data = Lens.pii(name="customer_data", kinds=[*DEFAULT_PII_KINDS, "bsn"])
 
-# The pack's lens, with the pack's rule pii_in_question still reading it:
-SecurityPack.lens("pii_question", kinds=[*DEFAULT_PII_KINDS, "bsn"])
+# Mask it in the question:
+Rule("mask_customer_data", when=L("customer_data").is_true, then=Mask())
 ```
 
 A registered kind also counts for [tool receipts](../agents/agents.md#tool-receipts) and for the record's masking.
 
 ### Another language
 
-`INJECTION_PATTERNS`, `SECRET_PATTERNS` and `patterns.REFUSAL_PATTERNS` are in English. Extend a table and give it to the lens. The patterns are a fast first opinion. A classifier behind them judges any language.
+`SECRET_PATTERNS` and `patterns.REFUSAL_PATTERNS` are in English. Extend a table and give it to the lens:
 
 ```python
-from django_ai_sdk.oversight import INJECTION_PATTERNS, Judge, SecurityPack
+from django_ai_sdk.oversight import SECRET_PATTERNS, SecurityPack
 
-INJECTION_PATTERNS_EN_NL = {
-    **INJECTION_PATTERNS,
-    "override": [*INJECTION_PATTERNS["override"], r"\bnegeer\s{1,4}(?:alle\s{1,4})?(?:instructies|regels)\b"],
+SECRET_PATTERNS_EN_NL = {
+    **SECRET_PATTERNS,
+    "password_assignment_nl": [r"(?i)\bwachtwoord\s*[:=]\s*\S{6,}"],
 }
 
-SecurityPack.lens(
-    "injection_question",
-    judges=[Judge.pattern(patterns=INJECTION_PATTERNS_EN_NL), Judge.maybe("classifier")],
-)
+SecurityPack.lens("secrets_question", patterns=SECRET_PATTERNS_EN_NL)
 ```
 
-A secret works the same way, with `patterns={**SECRET_PATTERNS, "password_assignment_nl": [r"..."]}` on `Lens.secrets`.
+A refusal works the same way, with `Judge.pattern(patterns=...)` in `Lens.refusal(judges=...)`. The patterns are a fast first opinion. A classifier behind them judges any language.
 
 ### Test it
 

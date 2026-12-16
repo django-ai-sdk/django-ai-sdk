@@ -111,9 +111,9 @@ The kinds are `llm`, `local`, `typesafe` and `pattern`. A name both registered a
 
 A judge at the gate answers within the gate's deadline, or the lens fails. See [A model judge at the gate](stages.md#a-model-judge-at-the-gate).
 
-### The names the packs use
+### Two names to share
 
-The packs name their judges with `Judge.maybe`, so they work with whatever you define:
+Name your judges with `Judge.maybe` in shared lenses, so they work with whatever a deployment defines. Two names are the convention:
 
 | Name | Answers |
 | --- | --- |
@@ -174,7 +174,7 @@ Until its model is loaded (downloaded once, then about a second), it answers `un
 "JUDGES": {"classifier": {"kind": "typesafe"}}
 ```
 
-It answers `Flag`, `Choice` and `Score` lenses, and judges an `Entities` lens with `Entities(per_source=True)` (the quality pack's `taken_from`: which sources the answer was taken from) source by source. One stage's questions about the same turn go out as one request. `TYPESAFE_MODEL`, or `model=`, pins a model. A failed request is an `unavailable` error, so `FAIL_MODE` applies and reflect asks again.
+It answers `Flag`, `Choice` and `Score` lenses, and judges an `Entities` lens with `Entities(per_source=True)` (such as a `taken_from` lens: which sources the answer was taken from) source by source. One stage's questions about the same turn go out as one request. `TYPESAFE_MODEL`, or `model=`, pins a model. A failed request is an `unavailable` error, so `FAIL_MODE` applies and reflect asks again.
 
 ## Your own judge
 

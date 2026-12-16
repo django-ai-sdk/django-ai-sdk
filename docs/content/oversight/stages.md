@@ -50,7 +50,7 @@ A lens has failed when its judge raised, timed out, missed the stage's deadline,
 A block that only failed lenses made does not look like a content block. The person reads "Safety checks are unavailable right now, so this wasn't answered. Try again shortly." (the `oversight_unavailable` [error code](../serving/errors.md)), and in chat the message ends as an error: an `error` part with that code and finish reason `error`, not `content-filter`. The `data-oversight` notice says `"unchecked": true`. The same holds when a stage itself raised or the policy could not load. A block on what a lens did answer stays a content block, also when another rule failed beside it. Each such block logs one warning naming the turn, stage, policy, rules and what their lenses failed on:
 
 ```text
-Oversight blocked turn 3f2c... on gate: policy support, rule injection_in_question could not be checked (injection_question: classifier unavailable: APIConnectionError (ConnectError))
+Oversight blocked turn 3f2c... on gate: policy support, rule no_harm could not be checked (harm_question: classifier unavailable: APIConnectionError (ConnectError))
 ```
 
 An external judge's failure is recorded as `unavailable: <error> (<the error it wraps>)`, never with the error's text. A model judge's client does not retry.

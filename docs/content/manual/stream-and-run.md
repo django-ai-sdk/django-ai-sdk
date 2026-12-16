@@ -36,11 +36,11 @@ response = await run.run(
     messages: list[ChatMessage],
     system_prompt: str | None = None,
     response_format: type[T] | None = None,
-)  # -> T | str | None
+)  # -> T, or str | None without response_format
 ```
 
 - Without `response_format`, returns the reply text as a `str`.
-- With `response_format`, passes the Pydantic model to the generator where it takes one, validates the reply through Haystack's `StructuredOutputHook` (up to two correction turns) and returns an instance. When the last reply still does not fit, it raises pydantic's `ValidationError`. See [Structured output](generators.md#structured-output).
+- With `response_format`, passes the Pydantic model to the generator where it takes one, validates the reply through Haystack's `StructuredOutputHook` (up to `structured_output_retries` correction turns) and returns an instance. When the last reply still does not fit, it raises pydantic's `ValidationError`, and a reply without text raises `EmptyStructuredReplyError`. See [Structured output](generators.md#structured-output).
 
 ```python
 from pydantic import BaseModel
@@ -72,10 +72,9 @@ command: code that needs tool access while nobody watches a live response.
 answer = await agent.run(messages, tools=True)
 ```
 
-`Agent.run()` runs its tools only when both conditions hold:
+`Agent.run()` runs its tools only when `tools` is `True`. This is opt-in. Resolving tools calls `self.get_tools()`, which reaches every configured integration. A one-shot call, such as title generation or structured extraction, pays that cost only when it asks for tools.
 
-- **`tools` is `True`.** This is opt-in. Resolving tools calls `self.get_tools()`, which reaches every configured integration. A one-shot call, such as title generation or structured extraction, pays that cost only when it asks for tools.
-- **No `response_format` applies**: none is passed, and the agent sets none. An explicit `response_format=None` overrides the agent's. The SDK does not support structured output and a tool loop together, see [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop). If both are set, `response_format` wins without a warning and tools are never resolved.
+When a `response_format` applies as well, passed in or set on the agent, the tool loop ends with the reply validated against it and `run()` returns the model. An explicit `response_format=None` overrides the agent's and gives plain text. See [Structured output from a tool loop](generators.md#structured-output-from-a-tool-loop).
 
 `get_run_adapter()` must return a `Run`. For any other adapter `Agent.run()` raises `TypeError`.
 

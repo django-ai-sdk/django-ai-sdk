@@ -497,7 +497,7 @@ class TestEachErrorIsRaised:
     def test_a_default_policy_that_names_no_policy_is_e006(self):
         found = [m.msg for m in errors_with("E006", DEFAULT_POLICY="no-such-policy")]
         assert len(found) == 1 and "'no-such-policy'" in found[0]
-        assert not errors_with("E006", DEFAULT_POLICY="default")
+        assert not errors_with("E006", DEFAULT_POLICY="security")
 
 
 class TestJudgePoolDeployChecks:

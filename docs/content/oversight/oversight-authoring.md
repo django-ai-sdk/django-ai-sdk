@@ -14,7 +14,7 @@ The line between the two is fixed. A lens or rule declared in code changes only 
 
 What a definition holds:
 
-- **What it extends**: code's policies and the packs (`security`, `safety`, `quality`). Never another authored policy. Copy its rules, or have a developer move the base into code.
+- **What it extends**: code's policies and the `security` pack. Never another authored policy. Copy its rules, or have a developer move the base into code.
 - **Lenses of its own**: a lens answered by judges the deployment or the developers named (`"judge"`, or `{"maybe": "classifier"}` for one the lens skips while it is undefined), a keyword judge or a set of registered checks written inline, or a ready-made lens (`pattern` of keywords, `pii`, `secrets`, `refusal`, `length`, `language`).
 - **Rules of its own**: a condition over its lenses (inherited ones included) and actions: `block`, `mask`, `restrict_tools`, `queue`, `notify`.
 - **Options**: `rule_mode`, `capture`, `stream_mode`, `fail_mode`, `retention`.
@@ -111,7 +111,7 @@ The JSON has the same keys as the Python constructors:
 - **A judge** in `judges` is a name (`"judge"`), `{"maybe": "classifier"}`, or one of the two inline judges: `{"kind": "pattern", "keywords": ...}` and `{"kind": "all_checks", "checks": ["too_short", "has_url"]}`.
 - **A condition** is the JSON form of `L()`: `{"lens", "op", "value"}`, combined with `{"all": [...]}`, `{"any": [...]}` and `{"not": ...}`.
 - **An action** is `{"kind": ..., ...}` with the action's arguments: `{"kind": "block", "message": ...}`, `{"kind": "restrict_tools", "names": [...], "message": ...}`, `{"kind": "mask", "lenses": [...], "message": ...}`, `{"kind": "queue", "queue": ...}`, `{"kind": "notify", "severity": ..., "to": ...}`. A notify without `to`, or with `null`, sends to every notifier; `[]` only marks the turn.
-- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, or when it is `DEFAULT_POLICY`.
+- **A rule** takes `name`, `when`, `then`, `mode`, `notice` and `description`. Without `mode` it takes the policy's `rule_mode`, else `report`, as a rule in code does ([Modes](rules.md#modes)). The text a person sees lives on the action, not the rule. An agent runs an authored policy when its `get_oversight()` returns `get_policy_class("refunds")`, looked up on each turn, when a runtime agent's `oversight_policy` names it, or when it is `DEFAULT_POLICY`. Only a user with `AUTHOR_OVERSIGHT` sets or clears `oversight_policy`, and under `MUST_EXTEND` it names one of those policies or one that extends them. A policy that a runtime agent runs cannot be deleted.
 
 From Python, `AuthoringService` does the same, with the same checks:
 
@@ -127,7 +127,7 @@ await AuthoringService.save_policy("refunds", PolicyIn(**definition), user=reque
 An authored policy is checked as code's are (every lens has what answers it, every rule acts, a Mask points at an Entities lens, no cycle), and on top of that it may not:
 
 - **take a code policy's name**: code wins, and the save is refused;
-- **wait for a lens judged too late**: an enforced rule that blocks on an inline lens next to one judged only at reflect, or masks the question next to a lens judged after the gate, is a warning for code's policies (W018, W019) and refused here, on save and when the saved policy loads;
+- **add a problem a code policy only gets a warning for**: an enforced rule that blocks on an inline lens next to one judged only at reflect, or masks the question next to a lens judged after the gate (W018, W019), a mask or withhold on a live-streamed answer (W011), or a judge slower than its stage's deadline. It is refused on save and when the saved policy loads, unless a parent already has it: then it stays that parent's warning;
 - **extend an authored policy**: only code's policies and the packs;
 - **change an inherited lens or rule**: a lens or rule of its own may not take a name it inherits, a preset's default name (`pii`, `secrets`, …) included, and after the build every lens and rule of every parent must be exactly as that parent builds it, so a later parent cannot replace an earlier one's either. A lens or rule declared in code stays code's, mode included;
 - **keep more than a parent**: a higher `capture`, a longer `retention` (compared with what each parent builds, the `RETENTION` setting included for a kind it does not set), or `fail_mode: "open"` over a parent that fails closed;
@@ -141,7 +141,7 @@ Toggles change only what the policy itself declares:
 
 - **a rule of its own** gets a mode: `off`, `report` or `enforce`;
 - **a lens of its own** is turned off (`enabled: false`) or on;
-- **the whole policy** is turned off (`is_active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that names it then runs under its parents alone.
+- **the whole policy** is turned off (`is_active: false`): its own lenses and rules stop, and **the policies it extends keep running**. An agent that looks it up with `get_policy_class()` then runs under its parents alone. Like deleting, turning it off is refused while it is `DEFAULT_POLICY`, an agent class's `oversight` or a runtime agent's `oversight_policy`.
 
 Toggling a rule or lens it inherits returns 400. Each toggle is checked like a save, and applies like one. A save or toggle locks the row, so concurrent changes apply one after the other.
 

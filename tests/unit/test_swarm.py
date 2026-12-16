@@ -852,7 +852,9 @@ class TestCoordinatorGetAgentTools:
         from django_ai_sdk.agents.runtime import RuntimeAgent
 
         def row(name: str) -> AgentSettings:
-            return AgentSettings(id=uuid4(), name=name, slug=str(uuid4()), agent="test")
+            return AgentSettings(
+                id=uuid4(), name=name, slug=str(uuid4()), agent="test", is_public=True
+            )
 
         hr, it, own = row("Helper"), row("Helper"), row("Coordinator")
 
@@ -868,6 +870,38 @@ class TestCoordinatorGetAgentTools:
             tools = await Coordinator(own).get_agent_tools(thread_id="t1", user=user)
 
         assert [t.name for t in tools] == ["helper", f"helper_{str(it.id).replace('-', '')[:6]}"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.django_db(transaction=True)
+    async def test_private_runtime_agents_are_only_subagents_for_their_members(self):
+        from uuid import uuid4
+
+        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+        from django_ai_sdk.agents.runtime import RuntimeAgent
+
+        from tests.factories.db import UserFactory
+
+        def row(name: str) -> AgentSettings:
+            return AgentSettings(name=name, slug=str(uuid4()), agent="test")
+
+        private, own = row("Private"), row("Coordinator")
+        await private.asave()
+        member, stranger = await UserFactory.acreate(), await UserFactory.acreate()
+        await AgentUser.objects.acreate(agent=private, user=member)
+
+        class Coordinator(RuntimeAgent):
+            async def get_agents(self, user=None):
+                return [RuntimeAgent(private)]
+
+        with patch(
+            "django_ai_sdk.agents.base.Agent.get_llm",
+            return_value=MockChatGenerator(responses=["ok"]),
+        ):
+            for_member = await Coordinator(own).get_agent_tools(thread_id="t1", user=member)
+            for_stranger = await Coordinator(own).get_agent_tools(thread_id="t1", user=stranger)
+
+        assert [t.name for t in for_member] == ["private"]
+        assert for_stranger == []
 
 
 class TestSwarmEndToEnd:
@@ -1371,7 +1405,17 @@ class TestSubagentSynthesis:
 
         built = HaystackAgent(
             chat_generator=MockChatGenerator(responses=["x"]),
-            hooks=_with_final_response(default_hooks(MagicMock()), MagicMock()),
+            hooks=_with_final_response(
+                default_hooks(
+                    MagicMock(
+                        tool_budgets={},
+                        max_total_tokens=None,
+                        remind_within_steps=None,
+                        backup_answer=False,
+                    )
+                ),
+                MagicMock(),
+            ),
         )
         after = _merge_oversight_hooks(built.hooks)["after_run"]
         assert [type(h) for h in after][-3:] == [
@@ -1430,3 +1474,36 @@ class TestUnstreamedResults:
 
         ids = [c.tool_call_result.origin.id for c in received]
         assert ids.count("c1") == 1
+
+    @pytest.mark.usefixtures("installs_as_is")
+    @pytest.mark.asyncio
+    async def test_stream_filter_does_not_resend_results_from_the_thread(self):
+        earlier = ToolCall(tool_name="web_researcher", arguments={"task": "t"}, id="old")
+        history = [
+            ChatMessage.from_user("Research Leukeleu"),
+            ChatMessage.from_assistant(tool_calls=[earlier]),
+            ChatMessage.from_tool(tool_result="earlier report", origin=earlier),
+        ]
+        search = ToolCall(tool_name="search_web", arguments={"query": "Leukeleu"}, id="new")
+        inner = AsyncMock()
+        inner.hooks, inner.tools = {}, []
+        inner.run_async = AsyncMock(
+            return_value={
+                "messages": [
+                    *history,
+                    ChatMessage.from_assistant(tool_calls=[search]),
+                    ChatMessage.from_tool(tool_result="two results", origin=search),
+                ],
+                "last_message": ChatMessage.from_assistant("report"),
+            }
+        )
+        received = []
+
+        async def sink(chunk):
+            received.append(chunk)
+
+        await SubagentStreamFilter(inner).run_async(
+            messages=history, task="t", streaming_callback=sink
+        )
+
+        assert [chunk.tool_call_result.origin.id for chunk in received] == ["new"]

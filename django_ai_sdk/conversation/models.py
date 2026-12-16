@@ -19,7 +19,7 @@ class Thread(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=THREAD_TITLE_MAX_LENGTH, blank=True, default="")
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         on_delete=models.CASCADE,
         related_name="threads",
         null=True,
@@ -138,7 +138,7 @@ class MessageFeedback(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="feedbacks")
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         on_delete=models.SET_NULL,
         null=True,
         blank=True,

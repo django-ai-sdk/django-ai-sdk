@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import sync_to_async
@@ -99,7 +100,7 @@ class AuthoringService(OversightAccess):
 
     @classmethod
     async def set_active(cls, name: str, is_active: bool, *, user: UserType) -> PolicyOut | None:
-        return await _change_policy(name, user, lambda row: setattr(row, "is_active", is_active))
+        return await _change_policy(name, user, partial(set_policy_active, is_active=is_active))
 
     @classmethod
     async def set_rule_mode(
@@ -211,9 +212,7 @@ def _delete_unused_policy(name: str) -> bool:
         row = AuthoredPolicy.objects.select_for_update().filter(name=name).first()
         if row is None:
             return False
-        users = _dependents(name)
-        if users:
-            raise UserError(f"{name!r} is still used: {'; '.join(users)}.")
+        refuse_policy_in_use(name)
         row.delete()
     load_authored_policies()
     return True
@@ -227,7 +226,20 @@ def _set_values(
     return [{**item, **values} if item.get("name") == name else item for item in items]
 
 
+def set_policy_active(row: AuthoredPolicy, *, is_active: bool) -> None:
+    if not is_active:
+        refuse_policy_in_use(row.name)
+    row.is_active = is_active
+
+
+def refuse_policy_in_use(name: str) -> None:
+    if users := _dependents(name):
+        raise UserError(f"{name!r} is still used: {'; '.join(users)}.")
+
+
 def _dependents(name: str) -> list[str]:
+    from django_ai_sdk.agents.models import AgentSettings
+
     found: list[str] = []
     if oversight_setting("DEFAULT_POLICY") == name:
         found.append("it is DEFAULT_POLICY")
@@ -241,6 +253,11 @@ def _dependents(name: str) -> list[str]:
             continue
     if named:
         found.append(f"agents {named} name it in code")
+    runtime = sorted(
+        AgentSettings.objects.filter(oversight_policy=name).values_list("name", flat=True)
+    )
+    if runtime:
+        found.append(f"agents {runtime} run it")
     return found
 
 

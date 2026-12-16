@@ -23,6 +23,7 @@ from django_ai_sdk.storage import services as thread_services
 from django_ai_sdk.tracing import services as trace_services
 from django_ai_sdk.views import permissions as object_permissions
 from django_ai_sdk.views.files import (
+    artifact_file_response,
     source_file_response,
     source_page_response,
     thread_file_response,
@@ -131,6 +132,16 @@ class ThreadViewSet(ApiViewSet):
             agent, messages, user=request.user, thread_id=thread_id
         )
         return Response({"result": result, "thread_id": thread_id, "blocked": blocked})
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=rf"artifacts/(?P<artifact_id>{ID})/files/(?P<file_id>{ID})",
+    )
+    def artifact_file(
+        self, request: Request, thread_id: str, artifact_id: str, file_id: str
+    ) -> FileResponse:
+        return artifact_file_response(thread_id, artifact_id, file_id, user=request.user)
 
     @action(detail=True, methods=["get"])
     def sources(self, request: Request, thread_id: str) -> Response:
@@ -293,10 +304,11 @@ class AgentViewSet(ApiViewSet):
     def retrieve(self, request: Request, agent_id: str) -> Response:
         agent = get_agent(agent_id)
         info = agent_services.get_agent_info(agent_id, user=request.user)
+        permissions = object_permissions.agent_permissions(request.user, agent_id)
         data = {
             **info.model_dump(),
-            "instructions": agent.get_system_prompt(),
-            "permissions": object_permissions.agent_permissions(request.user, agent_id),
+            "instructions": agent.get_system_prompt() if permissions.can_manage else "",
+            "permissions": permissions,
         }
         return Response(s.AgentInfoSerializer(data).data)
 
@@ -490,10 +502,10 @@ class RuntimeAgentViewSet(ApiViewSet):
 
     def _with_permissions(self, request: Request, config: Any) -> dict[str, Any]:
         perms = async_to_sync(AgentService.get_object_permissions)(request.user, config)
-        return {
-            **s.AgentSettingsSerializer(config).data,
-            "permissions": s.ObjectPermissionsSerializer(perms).data,
-        }
+        data = s.AgentSettingsSerializer(config).data
+        if not perms.can_manage:
+            data["system_prompt"] = ""
+        return {**data, "permissions": s.ObjectPermissionsSerializer(perms).data}
 
 
 class MemoryViewSet(ApiViewSet):
@@ -732,12 +744,19 @@ class WorkflowViewSet(ApiViewSet):
         "partial_update": s.WorkflowUpdateSerializer,
         "start": s.WorkflowStartSerializer,
         "decide": s.WorkflowDecisionSerializer,
+        "test_step": s.WorkflowStepTestSerializer,
         "pause_trigger": s.WorkflowTriggerPauseSerializer,
     }
 
     def list(self, request: Request) -> Response:
         limit, offset = self.page(request)
-        records = workflow_services.list_workflows(user=request.user, limit=limit, offset=offset)
+        active_only = request.query_params.get("active_only", "true").lower() not in (
+            "false",
+            "0",
+        )
+        records = workflow_services.list_workflows(
+            user=request.user, active_only=active_only, limit=limit, offset=offset
+        )
         return Response(s.WorkflowSerializer(records, many=True).data)
 
     def create(self, request: Request) -> Response:
@@ -747,6 +766,7 @@ class WorkflowViewSet(ApiViewSet):
             serializer.validated_data["name"],
             serializer.validated_data["workflow"],
             user=request.user,
+            active=serializer.validated_data["active"],
         )
         return Response(s.WorkflowSerializer(record).data, status=201)
 
@@ -770,6 +790,22 @@ class WorkflowViewSet(ApiViewSet):
     def destroy(self, request: Request, workflow_id: str) -> Response:
         workflow_services.delete_workflow(workflow_id, user=request.user)
         return Response(status=NO_CONTENT)
+
+    @action(detail=True, methods=["post"], url_path=rf"steps/(?P<step>{ID})/test")
+    def test_step(self, request: Request, workflow_id: str, step: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        return Response(
+            workflow_services.test_workflow_step(
+                workflow_id,
+                step,
+                user=request.user,
+                workflow=data["definition"],
+                inputs=data["inputs"],
+                earlier=data["earlier"],
+            )
+        )
 
     @action(detail=False, methods=["get"], url_path="listeners")
     def list_listeners(self, request: Request) -> Response:
@@ -812,6 +848,10 @@ class WorkflowViewSet(ApiViewSet):
             run_id, step, user=request.user, **serializer.validated_data
         )
         return Response({"run_id": str(run.id), "status": run.status})
+
+    @action(detail=False, methods=["get"], url_path="approvals")
+    def list_approvals(self, request: Request) -> Response:
+        return Response(workflow_services.list_workflow_approvals(user=request.user))
 
     @action(detail=False, methods=["get"], url_path="triggers")
     def triggers(self, request: Request) -> Response:

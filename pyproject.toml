@@ -33,8 +33,8 @@ dependencies = [
   "aiofiles>=25.1.0",
   "cashews>=7.6.0,<9",
   "cryptography>=46.0.0",
-  "django>=5.2.6,<6.2",
-  "haystack-ai>=3.5.0",
+  "django>=5.2.20,<6.2",
+  "haystack-ai>=3.6.0",
   "django-tasks>=0.12.0",
   "httpx>=0.28.1",
   "httpx2>=2.12.0,<3",
@@ -44,6 +44,7 @@ dependencies = [
   "tenacity>=9.2.1",
   "python-frontmatter>=1.3.0",
   "pyyaml>=6.0.3",
+  "google-re2>=1.1.20261208",
 ]
 description = "Build AI agents in Django. Batteries included."
 name = "django-ai-sdk"
@@ -59,12 +60,12 @@ Changelog = "https://github.com/django-ai-sdk/django-ai-sdk/releases"
 
 [project.optional-dependencies]
 # Leaves out typesafe: it is a paid hosted service, so a host opts in on purpose.
-all = ["django-ai-sdk[haystack,rag,mcp,files,providers,transformers,local,dbos,durable-streams,slack,telegram]"]
+all = ["django-ai-sdk[haystack,rag,mcp,files,images,providers,transformers,local,dbos,durable-streams,slack,telegram]"]
 providers = ["django-ai-sdk[anthropic,huggingface,mistral,ollama,openrouter]"]
 rag = ["django-ai-sdk[chroma,qdrant]"]
 # Kept so the documented `django-ai-sdk[haystack]` keeps working; it is a core
 # dependency now.
-haystack = ["haystack-ai>=3.5.0"]
+haystack = ["haystack-ai>=3.6.0"]
 mcp = ["mcp-haystack>=2.1.2", "mcp>=2.3.0,<3", "authlib>=1.9.10"]
 slack = ["slack-sdk>=3.50.0", "aiohttp>=3.14.5"]
 telegram = ["telegramify-markdown>=1.4.4"]
@@ -81,10 +82,11 @@ files = [
   "python-docx>=1.2.0",
   "python-pptx>=1.0.2",
 ]
+images = ["pillow>=10.3.0,<14"]
 
 # Vector stores
 embeddings = ["fastembed-haystack>=3.0.1", "django-ai-sdk[haystack]"]
-chroma = ["chroma-haystack>=5.1.1", "django-ai-sdk[embeddings]"]
+chroma = ["chroma-haystack>=5.1.1", "django-ai-sdk[embeddings]", "meteorjson[orjson]>=3.13,<4"]
 qdrant = ["qdrant-haystack>=13.2.0", "django-ai-sdk[embeddings]"]
 # Model providers, one integration package each.
 anthropic = ["anthropic-haystack>=8.1.0"]
@@ -206,3 +208,6 @@ import-not-found = "ignore"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
+
+[tool.uv]
+exclude-dependencies = ["orjson"]

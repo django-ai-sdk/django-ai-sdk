@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -258,9 +259,7 @@ class TestALocalClassifierSaysWhatItCannotRead:
             yield
 
     async def test_it_leaves_lenses_it_cannot_read_to_the_next_judge(self):
-        from django_ai_sdk.oversight.packs.quality import QualityPack
-
-        from tests.oversight.helpers import pack_lens
+        from tests.oversight.helpers import TAKEN_FROM
 
         local = Judge.local()
         context = TurnContext(
@@ -268,8 +267,9 @@ class TestALocalClassifierSaysWhatItCannotRead:
             output="You get 25 days.",
             sources=[Source(key="k1", title="CAO", content="25 days of leave.")],
         )
-        assert await ask_judge(local, pack_lens(QualityPack, "taken_from"), context) is None
-        assert await ask_judge(local, pack_lens(QualityPack, "groundedness"), context) is None
+        assert await ask_judge(local, TAKEN_FROM, context) is None
+        grounded = Lens(name="g", answer=Score(), subject=Subject.ANSWER, needs_grounding=True)
+        assert await ask_judge(local, grounded, context) is None
         on_sources = Lens(name="s", subject=Subject.SOURCES)
         assert await ask_judge(local, on_sources, context) is None
 
@@ -322,7 +322,7 @@ class TestLocalClassifierLoading:
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: does not load: OSError"
             assert log.warning.called
-            local._load_errors[key] = ("OSError", 0.0)
+            local._load_errors[key] = ("OSError", time.monotonic() - local.LOAD_RETRY_SECONDS)
             answer = await ask_judge(judge, self.lens, TurnContext(input="x"))
             assert answer.error == "unavailable: loading"
             await loaded()
@@ -350,64 +350,17 @@ class TestTheSecurityPack:
 
         resolved = build_policy("security")
         assert list(resolved.lenses) == [
-            "injection_question",
-            "pii_question",
             "secrets_question",
             "secrets_tool_call",
-            "pii_tool_call",
-            "pii_answer",
             "exfiltration_answer",
         ]
         assert list(resolved.rules) == [
-            "injection_in_question",
             "secrets_in_question",
-            "pii_in_question",
             "secrets_in_tool_call",
-            "pii_in_answer",
             "exfiltration_in_answer",
         ]
 
-    async def test_its_four_parts_are_registered_policies_cut_from_it(self):
-        from django_ai_sdk.oversight import resolve_policy
-
-        pack = await resolve_policy("security")
-        parts = {
-            "security.injection": (["injection_question"], ["injection_in_question"]),
-            "security.secrets": (
-                ["secrets_question", "secrets_tool_call"],
-                ["secrets_in_question", "secrets_in_tool_call"],
-            ),
-            "security.pii": (
-                ["pii_question", "pii_tool_call", "pii_answer"],
-                ["pii_in_question", "pii_in_answer"],
-            ),
-            "security.exfiltration": (["exfiltration_answer"], ["exfiltration_in_answer"]),
-        }
-        for name, (lenses, rules) in parts.items():
-            part = await resolve_policy(name)
-            assert (part.origin, list(part.lenses), list(part.rules)) == (
-                "pack:security",
-                lenses,
-                rules,
-            )
-            for lens in lenses:
-                assert part.lenses[lens].describe() == pack.lenses[lens].describe()
-            for rule in rules:
-                assert part.rules[rule].to_dict() == pack.rules[rule].to_dict()
-
-    async def test_a_part_extended_with_rule_mode_enforces_its_rules(self, registry_snapshot):
-        from django_ai_sdk.oversight import Policy, register_policy, resolve_policy
-
-        @register_policy
-        class Guarded(Policy):
-            name = "test-guarded-by-part"
-            extends = ["security.injection"]  # noqa: RUF012
-            rule_mode = "enforce"
-
-        resolved = await resolve_policy(Guarded)
-        assert resolved.rules["injection_in_question"].mode is Mode.ENFORCE
-
-    async def test_a_part_declared_under_an_inherited_name_replaces_it_in_place(
+    async def test_a_lens_declared_under_an_inherited_name_replaces_it_in_place(
         self, registry_snapshot
     ):
         from django_ai_sdk.oversight import Policy, SecurityPack, register_policy, resolve_policy
@@ -416,14 +369,14 @@ class TestTheSecurityPack:
         class Tuned(Policy):
             name = "test-tuned-pack"
             extends = ["security"]  # noqa: RUF012
-            lenses = [SecurityPack.lens("pii_question", kinds=["email"])]  # noqa: RUF012
-            rules = [SecurityPack.rule("pii_in_answer", mode="enforce")]  # noqa: RUF012
+            lenses = [SecurityPack.lens("secrets_question", keywords=["hunter2"])]  # noqa: RUF012
+            rules = [SecurityPack.rule("exfiltration_in_answer", mode="enforce")]  # noqa: RUF012
 
         resolved = await resolve_policy("test-tuned-pack")
         pack = await resolve_policy("security")
         assert list(resolved.lenses) == list(pack.lenses)
         assert list(resolved.rules) == list(pack.rules)
-        assert resolved.lenses["pii_question"]._preset[1]["kinds"] == ["email"]
-        assert resolved.sources["lens:pii_question"] == "test-tuned-pack"
-        assert resolved.rules["pii_in_answer"].mode is Mode.ENFORCE
-        assert resolved.rules["pii_in_question"].mode is Mode.REPORT
+        assert resolved.lenses["secrets_question"]._preset[1]["keywords"] == ["hunter2"]
+        assert resolved.sources["lens:secrets_question"] == "test-tuned-pack"
+        assert resolved.rules["exfiltration_in_answer"].mode is Mode.ENFORCE
+        assert resolved.rules["secrets_in_question"].mode is Mode.REPORT

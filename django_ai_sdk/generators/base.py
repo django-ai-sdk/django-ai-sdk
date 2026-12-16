@@ -16,7 +16,12 @@ def resolve_secret(setting_name: str) -> Secret | None:
 
 
 def build_kwargs(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in {**defaults, **overrides}.items() if value is not None}
+    return {
+        key: value
+        for given in (defaults, overrides)
+        for key, value in given.items()
+        if value is not None
+    }
 
 
 def merge_generation_kwargs(

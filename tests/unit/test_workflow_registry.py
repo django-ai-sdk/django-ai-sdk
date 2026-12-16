@@ -15,6 +15,7 @@ from django_ai_sdk.workflows.schemas import (
 )
 from django_ai_sdk.workflows.registry import (
     aget_workflow,
+    get_declared_workflows,
     get_invalid_workflows,
     is_registered,
     register_workflow,
@@ -119,10 +120,18 @@ class TestValidation:
             validate_definition(WorkflowDefinition(name="empty", steps=[]))
 
     def test_a_step_needs_an_agent_id(self):
-        from pydantic import ValidationError
+        with pytest.raises(ImproperlyConfigured, match="agent_id"):
+            validate_definition(
+                WorkflowDefinition(name="wf", steps=[StepDefinition(name="result", agent_id="")])
+            )
 
-        with pytest.raises(ValidationError, match="agent_id"):
-            StepDefinition(name="result", agent_id="")
+    def test_a_declared_workflow_without_an_agent_is_not_registered(self):
+        register_workflow(
+            WorkflowDefinition(name="half-done", steps=[StepDefinition(name="result")])
+        )
+
+        assert "half-done" not in get_declared_workflows()
+        assert "agent_id" in get_invalid_workflows()["half-done"]
 
     def test_a_registered_step_takes_no_output_fields(self):
         from pydantic import ValidationError
