@@ -224,8 +224,8 @@ class TestAgentRunToolsDefault:
 
 
 @pytest.mark.django_db(transaction=True)
-class TestStructuredCallsDoNotResolveTools:
-    async def test_a_response_format_call_neither_resolves_nor_warns(self):
+class TestToolsWithResponseFormat:
+    async def test_a_response_format_with_tools_raises_before_resolving_tools(self):
         from uuid import uuid4
 
         from django_ai_sdk.agents.models import AgentSettings
@@ -243,14 +243,76 @@ class TestStructuredCallsDoNotResolveTools:
         with (
             patch.object(RuntimeAgent, "get_tools", AsyncMock(return_value=[MagicMock()])) as tools,
             patch.object(RuntimeAgent, "get_llm", return_value=generator),
-            patch("django_ai_sdk.adapters.run.logger") as log,
+            pytest.raises(ValueError, match="can't combine tools=True with a response_format"),
         ):
-            result = await agent.run([user_message()], response_format=Out, tools=True)
+            await agent.run([user_message()], response_format=Out, tools=True)
+
+        tools.assert_not_awaited()
+        assert generator.calls == 0
+
+    async def test_the_agents_own_response_format_with_tools_raises(self):
+        from django_ai_sdk import Agent
+
+        class Out(BaseModel):
+            value: str
+
+        class ShapedAgent(Agent):
+            abstract = True
+            name = "Shaped"
+            model = "gpt-4o-mini"
+            response_format = Out
+
+        with pytest.raises(ValueError, match=r"ShapedAgent\.run\(\) can't combine"):
+            await ShapedAgent().run([user_message()], tools=True)
+
+    async def test_response_format_none_lets_tools_run_on_a_shaped_agent(self):
+        from django_ai_sdk import Agent
+
+        class Out(BaseModel):
+            value: str
+
+        generator = Scripted("plain")
+
+        class ShapedAgent(Agent):
+            abstract = True
+            name = "Shaped"
+            model = "gpt-4o-mini"
+            response_format = Out
+
+            async def get_run_adapter(self, thread_id=None, user=None):
+                return Run(generator=generator)
+
+        with patch.object(ShapedAgent, "get_tools", AsyncMock(return_value=[])) as tools:
+            result = await ShapedAgent().run([user_message()], response_format=None, tools=True)
+
+        assert result == "plain"
+        tools.assert_awaited_once()
+
+    async def test_a_response_format_without_tools_skips_tool_resolution(self):
+        from uuid import uuid4
+
+        from django_ai_sdk.agents.models import AgentSettings
+        from django_ai_sdk.agents.runtime import RuntimeAgent
+
+        class Out(BaseModel):
+            value: str
+
+        config = AgentSettings(name="Structured", slug=str(uuid4()), agent="test")
+        await config.asave()
+        agent = RuntimeAgent(config)
+
+        with (
+            patch.object(RuntimeAgent, "get_tools", AsyncMock(return_value=[MagicMock()])) as tools,
+            patch.object(RuntimeAgent, "get_llm", return_value=Scripted('{"value": "x"}')),
+        ):
+            result = await agent.run([user_message()], response_format=Out)
 
         assert result == Out(value="x")
         tools.assert_not_awaited()
-        log.warning.assert_not_called()
 
+
+@pytest.mark.django_db(transaction=True)
+class TestAgentRunAdapterType:
     async def test_an_adapter_that_is_no_run_is_refused(self):
         from uuid import uuid4
 
