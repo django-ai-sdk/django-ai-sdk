@@ -10,6 +10,7 @@ from haystack.dataclasses import ChatMessage as HaystackChatMessage
 from haystack.dataclasses import ChatRole, ImageContent
 from haystack.hooks.structured_output import StructuredOutputHook
 
+from django_ai_sdk.errors import EmptyStructuredReplyError
 from django_ai_sdk.generators import schema_kwargs
 from django_ai_sdk.logger import get_logger
 
@@ -26,6 +27,7 @@ logger = get_logger(__name__)
 
 ATTACHMENT_CONTEXT_META_KEY = "django_ai_sdk.attachment_context_at"
 STRUCTURED_OUTPUT_KEY = "structured_output"
+DEFAULT_STRUCTURED_OUTPUT_RETRIES = 2
 
 _native_schema_withheld: ContextVar[bool] = ContextVar(
     "django_ai_sdk.native_schema_withheld", default=False
@@ -77,13 +79,15 @@ def final_reply_text(produced: list[HaystackChatMessage]) -> str:
 
 
 def with_structured_output(
-    hooks: dict[str, list[Any]] | None, schema: type[BaseModel]
+    hooks: dict[str, list[Any]] | None, schema: type[BaseModel], *, max_retries: int
 ) -> dict[str, list[Any]]:
     """Last on exit, so another on_exit hook that keeps the run going is heard first."""
     hooks = hooks or {}
     on_exit = [
         *hooks.get("on_exit", []),
-        StructuredOutputHook(schema=schema, state_key=STRUCTURED_OUTPUT_KEY),
+        StructuredOutputHook(
+            schema=schema, state_key=STRUCTURED_OUTPUT_KEY, max_retries=max_retries
+        ),
     ]
     return {**hooks, "on_exit": on_exit}
 
@@ -124,6 +128,7 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> str | None: ...
     @overload
     async def run(
@@ -136,7 +141,8 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
-    ) -> T | None: ...
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
+    ) -> T: ...
 
     async def run(
         self,
@@ -148,11 +154,14 @@ class Run:
         max_agent_steps: int | None = None,
         hooks: dict[str, list[Any]] | None = None,
         request: TurnRequest | None = None,
+        structured_output_retries: int = DEFAULT_STRUCTURED_OUTPUT_RETRIES,
     ) -> T | str | None:
-        """With `response_format`, a reply that does not fit gets two correction turns.
+        """With `response_format`, a reply that does not fit gets `structured_output_retries`
+        correction turns.
 
         Raises `Blocked` when the gate blocked the question or finish withheld the answer,
-        and pydantic's `ValidationError` when the last reply still does not fit.
+        `EmptyStructuredReplyError` when the reply has no text, and pydantic's `ValidationError`
+        when the last reply still does not fit.
         """
         from django_ai_sdk.oversight.guard.request import TurnRequest
         from django_ai_sdk.oversight.plugin import run_with_oversight
@@ -163,7 +172,9 @@ class Run:
         if max_agent_steps is not None:
             options["max_agent_steps"] = max_agent_steps
         if response_format:
-            options["hooks"] = with_structured_output(hooks, response_format)
+            options["hooks"] = with_structured_output(
+                hooks, response_format, max_retries=structured_output_retries
+            )
             options["state_schema"] = {STRUCTURED_OUTPUT_KEY: {"type": dict}}
             request = replace(request, read_answer=request.read_answer or final_reply_text)
         agent = Agent(chat_generator=self.generator, tools=tools, **options)
@@ -180,23 +191,20 @@ class Run:
         result = await run_with_oversight(agent, converted, turn=request, **schema)
         request.raise_if_blocked()
         replies = result.get("messages") or []
+        last_reply = replies[-1] if replies else HaystackChatMessage.from_assistant(None)
         if not response_format:
-            return replies[-1].text if replies else None
+            return last_reply.text
         finished = request.finish_result
         if finished is not None and finished.changed:
             return response_format.model_validate_json(finished.text)
         structured = result.get(STRUCTURED_OUTPUT_KEY)
         if structured is not None:
             return response_format.model_validate(structured)
-        text = replies[-1].text if replies else None
-        if not text:
-            logger.warning(
-                "No %s in the reply (finish_reason=%s)",
-                response_format.__name__,
-                replies[-1].meta.get("finish_reason") if replies else None,
+        if not last_reply.text:
+            raise EmptyStructuredReplyError(
+                response_format, finish_reason=last_reply.meta.get("finish_reason")
             )
-            return None
-        return response_format.model_validate_json(text)
+        return response_format.model_validate_json(last_reply.text)
 
 
-__all__ = ["Run", "get_user_message", "get_user_text", "user_content"]
+__all__ = ["Run", "get_user_message", "get_user_text", "user_content", "withhold_native_schema"]

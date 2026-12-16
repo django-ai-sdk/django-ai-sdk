@@ -97,6 +97,7 @@ These class attributes configure an agent's behavior:
 | `compaction` | `None` | Compact long conversations before they reach the model: `True`, a dict, `False`, or `None` for `AI_SDK_COMPACTION` (see [Long conversations](#long-conversations)) |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
+| `structured_output_retries` | `2` | Correction turns for a structured reply that does not fit; `0` turns them off |
 | `file_upload` | `False` | Enable file upload for threads |
 | `file_pipelines` | `[]` | Per-file-type processing pipelines |
 | `citation_formatter_class` | `DefaultCitationFormatter` | How RAG sources are rendered to the model |
@@ -623,18 +624,18 @@ class MyAgent(Agent):
 
 Pass `response_format=None` explicitly to `run()` to disable structured output for a single call.
 
+A reply without text raises `EmptyStructuredReplyError`, see
+[Structured output](../manual/generators.md#structured-output).
+
 `run()` also takes `tools` (default `False`). Pass `tools=True` and the agent resolves
 its own `get_tools()` and runs them to completion headless: no streaming, one call in,
 one final answer out. Resolving tools reaches every configured integration, so leave
 it off for one-shot calls (title generation, structured extraction, a workflow step)
 that need no tools.
 
-:::caution
-Setting a
-`response_format` skips tools whatever the flag says. The SDK doesn't support
-structured output and a tool loop together. See
+With a `response_format` as well, the tools run first and `run()` returns the model
+instead of text. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
-:::
 
 `get_run_adapter()` must return a `Run`; anything else raises `TypeError`. See
 [Headless tool runs](../manual/stream-and-run.md#headless-tool-runs) for the details
