@@ -9,6 +9,8 @@ from ninja import Router
 
 from django_ai_sdk.contrib.ninja.routing import ApiRouter
 from django_ai_sdk.contrib.ninja.schemas import (
+    CompleteIn,
+    ConnectIn,
     ConnectOut,
     DetailOut,
     StatusOut,
@@ -27,17 +29,34 @@ async def list_integrations(request: HttpRequest) -> Any:
 
 
 @routes.post("/{name}/connect", response=ConnectOut)
-async def connect_integration(request: HttpRequest, name: str) -> Any:
+async def connect_integration(
+    request: HttpRequest, name: str, payload: ConnectIn | None = None
+) -> Any:
     """Begin connecting (OAuth); returns the URL the client should navigate to."""
     redirect_uri = request.build_absolute_uri(
         reverse("integrations_mcp:oauth-callback", kwargs={"server_name": name})
     )
     result = await IntegrationService.connect(
-        name, request.user, request=request, redirect_uri=redirect_uri
+        name,
+        request.user,
+        request=request,
+        redirect_uri=redirect_uri,
+        return_url=payload.return_url if payload else "",
     )
     if result is None:
         raise NotFound("Unknown integration")
     return ConnectOut(redirect_url=result["redirect_url"])
+
+
+@routes.post("/{name}/complete", response=StatusOut)
+async def complete_integration(request: HttpRequest, name: str, payload: CompleteIn) -> Any:
+    """Finish a connect begun in this session with the code the provider sent to return_url."""
+    status = await IntegrationService.complete(
+        name, request.user, request=request, code=payload.code, state=payload.state
+    )
+    if status is None:
+        raise NotFound("Unknown integration")
+    return StatusOut(status=status)
 
 
 @routes.post("/{name}/disconnect", response=DetailOut)

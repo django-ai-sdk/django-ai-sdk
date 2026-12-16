@@ -896,7 +896,7 @@ class WorkflowViewSet(ApiViewSet):
 
 
 class IntegrationViewSet(ApiViewSet):
-    """Integrations the caller may use, with live status; connect/disconnect/reconnect.
+    """Integrations the caller may use, with live status; connect/complete/disconnect/reconnect.
 
     The OAuth callback is a plain Django view at a fixed URL:
     ``include("django_ai_sdk.integrations.mcp.urls")``.
@@ -904,6 +904,10 @@ class IntegrationViewSet(ApiViewSet):
 
     lookup_field = "name"
     lookup_value_regex = ID
+    serializer_classes = {
+        "connect": s.IntegrationConnectSerializer,
+        "complete": s.IntegrationCompleteSerializer,
+    }
 
     def list(self, request: Request) -> Response:
         integrations = integration_services.list_integrations_for_user(request.user)
@@ -911,15 +915,32 @@ class IntegrationViewSet(ApiViewSet):
 
     @action(detail=True, methods=["post"])
     def connect(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
         redirect_uri = request.build_absolute_uri(
             reverse("integrations_mcp:oauth-callback", kwargs={"server_name": name})
         )
         result = integration_services.connect_integration(
-            name, request.user, request=request._request, redirect_uri=redirect_uri
+            name,
+            request.user,
+            request=request._request,
+            redirect_uri=redirect_uri,
+            return_url=serializer.validated_data["return_url"],
         )
         if result is None:
             raise NotFound("Unknown integration")
         return Response({"redirect_url": result["redirect_url"]})
+
+    @action(detail=True, methods=["post"])
+    def complete(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        status = integration_services.complete_integration(
+            name, request.user, request=request._request, **serializer.validated_data
+        )
+        if status is None:
+            raise NotFound("Unknown integration")
+        return Response({"status": status})
 
     @action(detail=True, methods=["post"])
     def disconnect(self, request: Request, name: str) -> Response:

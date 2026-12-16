@@ -4,8 +4,10 @@ import asyncio
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from django.core import signing
 from pydantic import SecretStr, ValidationError
 
+from django_ai_sdk.errors import UserError
 from django_ai_sdk.http_errors import HTTP_ERRORS
 from django_ai_sdk.integrations.base import (
     Integration,
@@ -37,6 +39,23 @@ AUTH_KINDS = frozenset({"static", "token", "oauth"})
 _MCP_APP = "django_ai_sdk.integrations.mcp"
 
 _K_FLOW = "mcp_oauth_{}_{}"
+
+_STATE_SALT = "django_ai_sdk.integrations.mcp.state"
+
+_STATE_MAX_AGE = 600
+
+
+def is_allowed_return_url(return_url: str) -> bool:
+    prefixes = resolve_setting("AI_SDK_MCP_OAUTH_RETURN_URLS", [])
+    return any(return_url.startswith(prefix) for prefix in prefixes)
+
+
+def get_return_url(state: str) -> str | None:
+    try:
+        return_url = signing.loads(state, salt=_STATE_SALT, max_age=_STATE_MAX_AGE)["return_url"]
+    except signing.BadSignature:
+        return None
+    return return_url if is_allowed_return_url(return_url) else None
 
 
 class DynamicMCPIntegration(Integration):
@@ -163,6 +182,7 @@ class DynamicMCPIntegration(Integration):
         *,
         request: HttpRequest | None = None,
         redirect_uri: str = "",
+        return_url: str = "",
     ) -> dict[str, Any]:
         """Begin the OAuth 2.1 + PKCE flow; returns {"redirect_url": ...}."""
         if not isinstance(self.config, OAuthMCPIntegrationConfig):
@@ -171,6 +191,8 @@ class DynamicMCPIntegration(Integration):
             raise IntegrationNotConnectable(f"{self.name!r} is not configured: {self.detail}")
         if request is None:
             raise ValueError("connect() for an OAuth integration requires the request")
+        if return_url and not is_allowed_return_url(return_url):
+            raise UserError(f"return_url {return_url!r} is not allowed")
 
         from asgiref.sync import sync_to_async
 
@@ -181,11 +203,14 @@ class DynamicMCPIntegration(Integration):
             self.name, redirect_uri, discovery
         )
         verifier, state = mcp_service.build_pkce_params()
+        if return_url:
+            state = signing.dumps({"nonce": state, "return_url": return_url}, salt=_STATE_SALT)
 
         request.session[_K_FLOW.format(self.name, state)] = {
             "verifier": verifier,
             "token_endpoint": discovery.token_endpoint,
             "resource": discovery.resource,
+            "redirect_uri": redirect_uri,
         }
         await sync_to_async(request.session.save)()
 
@@ -198,6 +223,42 @@ class DynamicMCPIntegration(Integration):
             scope=self.config.scope,
         )
         return {"redirect_url": auth_url}
+
+    async def complete(
+        self,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+        *,
+        request: HttpRequest,
+        code: str,
+        state: str,
+    ) -> None:
+        """Exchange the code of a flow begun in this session and store the token for user."""
+        if not isinstance(self.config, OAuthMCPIntegrationConfig):
+            raise IntegrationNotConnectable(f"{self.name!r} is not an OAuth integration")
+
+        from asgiref.sync import sync_to_async
+
+        from django_ai_sdk.integrations.mcp import services as mcp_service
+
+        flow = request.session.pop(_K_FLOW.format(self.name, state), None)
+        if flow is None:
+            raise UserError("State mismatch")
+        await sync_to_async(request.session.save)()
+
+        client_id, client_secret = await resolve_client_credentials(self.name, self.config)
+        token_response = await mcp_service.exchange_token(
+            token_endpoint=flow["token_endpoint"],
+            code=code,
+            redirect_uri=flow["redirect_uri"],
+            verifier=flow["verifier"],
+            client_id=client_id,
+            client_secret=client_secret,
+            resource=flow.get("resource"),
+        )
+        await mcp_service.store_token(
+            user=user, server_name=self.name, token_response=token_response
+        )
+        await self.reconnect(user)
 
     async def _fetch(self, user: AbstractBaseUser | AnonymousUser | None) -> list[Any]:
         if isinstance(self.config, StaticMCPIntegrationConfig):
