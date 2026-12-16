@@ -187,6 +187,16 @@ class Blocked(AiSdkError):
         self.turn_id = turn_id
 
 
+class NoStructuredReply(AiSdkError):
+    """A response_format run got a reply without text; `finish_reason` says why."""
+
+    def __init__(self, schema: type, *, finish_reason: str | None = None) -> None:
+        super().__init__(f"No {schema.__name__} in the reply (finish_reason={finish_reason})")
+        self.finish_reason = finish_reason
+        if finish_reason == "content_filter":
+            self.code = ErrorCode.CONTENT_FILTERED
+
+
 # Providers report context overflow as a 400 with prose, and OpenAI-compatible
 # servers (vLLM, llama.cpp, ...) often without `code=context_length_exceeded`.
 _CONTEXT_OVERFLOW_TEXT = (
