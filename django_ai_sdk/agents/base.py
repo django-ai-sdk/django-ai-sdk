@@ -13,6 +13,7 @@ from django_ai_sdk.adapters.citations import (
     SourceRegistry,
     SourcesFormatter,
 )
+from django_ai_sdk.adapters.run import STRUCTURED_OUTPUT_RETRIES
 from django_ai_sdk.agents.attachments import InlineFileCapability
 from django_ai_sdk.agents.mixins import AgentInfoMixin
 from django_ai_sdk.agents.registry import registry
@@ -164,7 +165,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     response_format: type[BaseModel] | None = None
 
-    structured_output_retries: int = 2
+    structured_output_retries: int = STRUCTURED_OUTPUT_RETRIES
 
     hidden: bool = False
 
