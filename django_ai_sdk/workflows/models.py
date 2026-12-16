@@ -24,7 +24,7 @@ class Workflow(models.Model):
     definition = models.JSONField(default=dict)
     active = models.BooleanField(default=True, db_index=True)
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -129,14 +129,14 @@ class WorkflowRun(models.Model):
     error = models.TextField(blank=True, default="")
     task_id = models.CharField(max_length=128, null=True, blank=True)
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
         related_name="workflow_runs",
     )
     started_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        str(settings.AUTH_USER_MODEL),
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

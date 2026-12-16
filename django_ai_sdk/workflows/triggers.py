@@ -67,11 +67,22 @@ def declared_workflows() -> list[tuple[str, WorkflowDefinition, Workflow | None]
 async def run_user(
     trigger: CronTrigger | EventTrigger, record: Workflow | None
 ) -> AbstractBaseUser | None:
+    from django_ai_sdk.permissions import Operation
     from django_ai_sdk.tasks import aget_principal
     from django_ai_sdk.utils import aget_active_user
+    from django_ai_sdk.workflows.services import WorkflowService
 
     if record is not None:
-        return await aget_principal(record.created_by_id, source=f"Workflow {record.slug}")
+        user = await aget_principal(record.created_by_id, source=f"Workflow {record.slug}")
+        allowed = user is not None and await WorkflowService.has_perms(
+            user, Operation.RUN_WORKFLOW, record, raise_on_deny=False
+        )
+        if not allowed:
+            raise UserError(
+                f"Workflow {record.slug!r} runs as the person who saved it, "
+                "who is no longer active or allowed to run it."
+            )
+        return user
     if trigger.run_as:
         user = await aget_active_user(trigger.run_as)
         if user is None:
@@ -161,10 +172,15 @@ async def start_cron(
             "last_run_at": last.isoformat() if last else "the beginning",
         },
     )
+    try:
+        user = await run_user(trigger, record)
+    except UserError as exc:
+        logger.warning("Schedule %s/%s did not start a run: %s", key, trigger.name, exc)
+        return None
     run = await queue_run(
         definition,
         inputs=inputs,
-        user=await run_user(trigger, record),
+        user=user,
         record=record,
         run_id=uuid.uuid5(NAMESPACE, f"cron:{key}:{trigger.name}:{scheduled_at}"),
         trigger=f"cron:{trigger.name}",

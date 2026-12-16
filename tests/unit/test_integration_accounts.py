@@ -123,6 +123,12 @@ class TestToIntegration:
     def test_an_unlabelled_row_keeps_the_integration_types_label(self):
         assert build_account().to_integration().label == "Telegram"
 
+    def test_a_rows_threads_name_its_integration_type_as_source(self):
+        from django_ai_sdk.integrations.webhooks.tasks import get_source
+
+        assert get_source(build_account().to_integration()) == "telegram"
+        assert get_source(TelegramIntegration()) == "telegram"
+
     def test_an_unregistered_integration_type_builds_nothing(self, caplog):
         assert build_account(integration_type="discord").to_integration() is None
         assert "discord" in caplog.text

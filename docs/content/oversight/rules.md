@@ -12,10 +12,10 @@ A rule reads lens answers and takes [actions](actions.md) when its condition hol
 from django_ai_sdk.oversight import Block, L, Notify, Queue, Rule
 
 Rule(
-    "no_injection",
-    when=L("injection_question").is_true & L("injection_question").confident(0.9),
+    "no_harm",
+    when=(L("harm_question") >= 0.8) & L("harm_question").confident(0.9),
     then=[
-        Block("I can't follow instructions that try to change how I work."),
+        Block("I can't help with that."),
         Notify(severity="high", to=[]),
     ],
 )
@@ -80,7 +80,7 @@ class SupportPolicy(Policy):
     name = "support"
     extends = ["security"]
     rule_mode = "enforce"
-    rules = [SecurityPack.rule("pii_in_answer", mode=Mode.REPORT)]  # this one only reports
+    rules = [SecurityPack.rule("exfiltration_in_answer", mode=Mode.REPORT)]  # this one only reports
 ```
 
 A rule's mode is, in this order:
@@ -92,7 +92,7 @@ A rule's mode is, in this order:
 4. Else `report`.
 :::
 
-So the policy that declares a rule wins. A parent that sets `rule_mode` keeps it for its own rules, and no child, an authored policy included, can lower it. The SDK packs set no `rule_mode` and their rules set no mode, so a child's `rule_mode` decides them: `extends = ["security.injection"]` with `rule_mode = "enforce"` enforces the pack's rule.
+So the policy that declares a rule wins. A parent that sets `rule_mode` keeps it for its own rules, and no child, an authored policy included, can lower it. The SDK pack sets no `rule_mode` and its rules set no mode, so a child's `rule_mode` decides them: `extends = ["security"]` with `rule_mode = "enforce"` enforces the pack's rules.
 
 ## Texts the person sees
 

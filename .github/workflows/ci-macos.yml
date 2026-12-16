@@ -1,0 +1,61 @@
+# Optional: macOS runners are often slow to start. A run whose test job has not
+# started after two minutes is cancelled; that is not a failure.
+name: CI (macOS)
+
+on:
+  push:
+    branches: [dev, main]
+    paths: &sdk
+      - "django_ai_sdk/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "justfile"
+      - ".github/workflows/ci-macos.yml"
+  pull_request:
+    paths: *sdk
+
+jobs:
+  test:
+    name: Test (macos-latest, Python 3.13, Django 6.1)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "latest"
+
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Run tests
+        run: >-
+          just
+          UV_RUN_ARGS='--with pytest-xdist --with "django==6.1.*" --with "djangorestframework~=3.18.3"'
+          PYTEST_ARGS='-n auto'
+          test
+
+  cancel-if-not-started:
+    name: Cancel if macOS has not started
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Wait two minutes, then cancel a queued test job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 120
+          status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '.jobs[] | select(.name | startswith("Test (macos")) | .status')
+          if [ "$status" = "queued" ]; then
+            gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+          fi

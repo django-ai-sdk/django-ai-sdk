@@ -5,7 +5,7 @@ from .agents.models import (
     AgentSettings,
     AgentUser,
 )
-from .artifacts.models import Artifact
+from .artifacts.models import Artifact, ArtifactFile
 from .conversation.models import (
     Message,
     Thread,
@@ -22,6 +22,7 @@ from .memories.models import (
 
 __all__ = [
     "Artifact",
+    "ArtifactFile",
     "Thread",
     "Message",
     "Entry",

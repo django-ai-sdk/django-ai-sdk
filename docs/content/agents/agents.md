@@ -81,17 +81,23 @@ These class attributes configure an agent's behavior:
 | `protocol` | `VercelProtocolHandler` | Protocol handler for message conversion |
 | `storage_adapter` | `MemoryStorageAdapter` | Storage used when a thread isn't found elsewhere |
 | `tools` | `[]` | Class-level tool providers |
-| `agents` | `[]` | Delegate-able subagent agent classes (see [Multi-Agent Swarms](#multi-agent-swarms)) |
+| `agents` | `[]` | Subagents: `Agent` classes or instances, id or name strings, or `SubAgent` specs (see [Multi-Agent Swarms](#multi-agent-swarms)) |
 | `max_agent_steps` | `6` | Loop limit when this agent runs as a subagent (`build_subagent`) |
 | `max_tool_calls` | `6` | Tool-call cap as a subagent; `None` disables it |
+| `tool_budgets` | `{}` | Calls allowed per tool per run, by tool name or `"*"` (see [Budgets](#budgets)) |
+| `max_total_tokens` | `None` | Token budget per run; `None` uses `AI_SDK_MAX_TOTAL_TOKENS` (off when unset) |
+| `remind_within_steps` | `None` | Tell the model how many steps are left over its last N steps; `None` is off |
+| `backup_answer` | `False` | Write a short final answer when a run stops on its step or token budget |
 | `integrations` | `[]` | Integration names whose tools reach this agent |
 | `artifacts` | `[]` | `ArtifactSchema` subclasses exposed as submission tools |
 | `rag_provider` | `None` | `RAGProvider` instance to enable RAG |
 | `memories` | `[]` | Default connected memories |
 | `permissions` | `None` | Permission classes gating agent operations; `None` or `[]` uses the `agent` domain default |
 | `max_history` | `None` | Cap on messages sent to the model |
+| `compaction` | `None` | Compact long conversations before they reach the model: `True`, a dict, `False`, or `None` for `AI_SDK_COMPACTION` (see [Long conversations](#long-conversations)) |
 | `title_generation` | `True` | Auto-generate thread titles |
 | `response_format` | `None` | Pydantic model for structured `run()` output |
+| `structured_output_retries` | `2` | Correction turns for a structured reply that does not fit; `0` turns them off |
 | `file_upload` | `False` | Enable file upload for threads |
 | `file_pipelines` | `[]` | Per-file-type processing pipelines |
 | `citation_formatter_class` | `DefaultCitationFormatter` | How RAG sources are rendered to the model |
@@ -120,6 +126,32 @@ You are the team's workspace assistant.
 Answer from the internal docs and cite the page you used.
 - If the docs don't cover it, say so and suggest who to ask.
 :::
+
+### Long conversations
+
+`compaction` keeps a long chat or tool run inside the model's context window. It is off by default. Turn it on for one agent, or for every agent with `AI_SDK_COMPACTION`:
+
+```python
+class SupportAgent(Agent):
+    compaction = True
+
+class ResearchAgent(Agent):
+    compaction = {"context_window": 200_000, "model": "gpt-4.1-nano"}
+```
+
+Before each model call, Haystack's `CompactionHook` estimates the conversation's size. Once it passes `compact_at` of `context_window`, two steps bring it down to `compact_to`:
+
+1. Old, bulky tool results are replaced with a short placeholder. The latest step's results stay.
+2. If that is not enough, the oldest turns are summarised with `model`, or with the agent's own model when `model` is unset.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `context_window` | `128_000` | The model's context window, in tokens |
+| `compact_at` | `0.7` | The fraction of the window that triggers compaction |
+| `compact_to` | `0.4` | The fraction of the window to compact down to |
+| `model` | `None` | A cheaper model for the summaries, built with the agent's `llm` factory |
+
+Compaction changes only what the model is sent. The thread's stored history keeps every message, so the chat UI still shows them all. It applies to streamed chat turns, durable runs, `Agent.run()` and subagents. Unlike `max_history`, which drops old messages, compaction keeps their substance in a summary.
 
 ---
 
@@ -222,7 +254,7 @@ The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no
 ```json
 {
   "name": "ticket_lookup",
-  "description": "Delegate this task to TicketLookupAgent.",
+  "description": "Delegate this task to Ticket Lookup.",
   "parameters": {
     "type": "object",
     "properties": {
@@ -239,9 +271,40 @@ The tool `WorkspaceCoordinatorAgent` gets for `TicketLookupAgent`, which sets no
 
 A subagent with a `description` gets that as the tool's description instead.
 
+### Subagent settings
+
+Wrap an entry in `SubAgent` to set how the coordinator uses it:
+
+```python
+from django_ai_sdk import Agent, SubAgent
+
+
+class WorkspaceCoordinatorAgent(Agent):
+    name = "Workspace Coordinator"
+    model = settings.AI_SDK_DEFAULT_MODEL
+    agents = [
+        SubAgent(
+            agent=CalendarAgent,
+            description="Use this when the user asks about free time or meetings.",
+            max_tool_calls=10,
+        ),
+        TicketLookupAgent,
+    ]
+```
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `agent` | required | An `Agent` class or instance, or a string: a registered agent's id or `name`, or a runtime agent's id |
+| `description` | `""` | The delegation tool's description and the subagent's line in the `Available subagents:` roster. Empty keeps the subagent's own `description` |
+| `max_tool_calls` | `None` | The most tool calls the subagent makes per delegated task. `None` keeps the subagent's own `max_tool_calls` |
+
+A plain entry, such as `TicketLookupAgent` or `"ticket-lookup-id"`, works as `SubAgent(agent=...)` with these defaults. The SDK skips a string that names no agent and logs a warning. A subagent named by a string is not in the roster: its tool description introduces it.
+
 ### Subagents from the database
 
-A `RuntimeAgent` is built from its `AgentSettings` row, so it joins a crew as an instance. Override `get_agents(user)` to load the rows for the turn:
+A runtime agent's own subagents are stored on its row, in `subagents` (see [Runtime-configured agents](../serving/views-and-routing.md#runtime-configured-agents)). The string form also works in code: `SubAgent(agent=str(row.id))`.
+
+A `RuntimeAgent` is built from its `AgentSettings` row, so it also joins a crew as an instance. Override `get_agents(user)` to load the rows for the turn:
 
 ```python
 from django_ai_sdk.agents.config import get_runtime_agent_class
@@ -254,7 +317,7 @@ class CoordinatorAgent(RuntimeAgent):
         return [get_runtime_agent_class(row.agent)(row) async for row in rows]
 ```
 
-Each row is its own subagent: the SDK tells instances apart by their `agent_id`. The permission check, the cycle guards and tool naming work as for classes. The `Available subagents:` roster lists `self.agents` only; a subagent from `get_agents` introduces itself through its tool description.
+Each row is its own subagent: the SDK tells instances apart by their `agent_id`, and skips a row that is not `active`. The permission check, the cycle guards and tool naming work as for classes. The `Available subagents:` roster lists `self.agents` only; a subagent from `get_agents` introduces itself through its tool description.
 
 Subagents are ordinary `Agent` subclasses with `hidden = True`. They keep the `name`/`description`/`model`/`tools`/`instructions` attributes, so they only need a `tools` list and an instructions prompt:
 
@@ -268,7 +331,32 @@ class MySubagent(Agent):
     instructions = prompt("You are a subagent. Complete delegated tasks concisely.")
 ```
 
-Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+Each `Agent` sets its own guardrails. A subagent caps its own loop with `max_agent_steps` and `max_tool_calls` (through `ToolCallBudgetHook`), both defaulting to `6`. `max_tool_calls = None` disables the cap. `SubAgent(max_tool_calls=...)` replaces the subagent's cap for one coordinator. The coordinator's `ToolAgentConfig` (`max_agent_steps`, `max_tool_calls`) caps its own turn the same way. See the demo [`app/studio/agents/workspace_coordinator.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/workspace_coordinator.py) (coordinator with two subagents) and [`app/studio/agents/deep_research.py`](https://github.com/django-ai-sdk/studio/tree/main/app/studio/agents/deep_research.py) (web-research worker using `duckduckgo-api-haystack` and `trafilatura`).
+
+### Budgets
+
+Every run gets the agent's budgets from `default_hooks(agent)`, which adds Haystack's budget hooks (Haystack 3.6, experimental) next to the SDK's own:
+
+| Attribute | Hook | What happens at the limit |
+| --- | --- | --- |
+| `max_agent_steps` | Haystack's `max_agent_steps` | The run stops with `exit_reason="max_agent_steps"` |
+| `max_tool_calls` | `ToolCallBudgetHook` (SDK) | Total tool calls across all tools. Further calls are skipped and the tools are taken from the next step, so the model answers |
+| `tool_budgets` | `ToolBudgetHook` | Per tool: `{"web_search": 3, "*": 10}`. A call over budget gets an error result saying the budget is used up |
+| `max_total_tokens` | `TokenBudgetHook` | The run stops before the next model call with `exit_reason="token_budget_exceeded"` |
+| `remind_within_steps` | `StepBudgetReminderHook` | Over the last N steps the model gets a `<system-reminder>` with the steps left |
+| `backup_answer` | `BackupAnswerHook` | A run that stopped on `max_agent_steps` or the token budget gets one extra call, without tools, that writes the answer from what was gathered |
+
+All but `max_agent_steps` and `max_tool_calls` are off by default, so existing agents behave as before. The token budget counts the usage the model reports for the run, the same `token_usage` the tracer records, and only the agent's own model calls (not subagents or tools). `AI_SDK_MAX_TOTAL_TOKENS` sets a default for agents that leave `max_total_tokens` at `None`; `0` or unset turns it off. `backup_answer` builds the backup call's generator with `get_llm()`.
+
+```python
+class Researcher(Agent):
+    max_agent_steps = 8
+    max_tool_calls = 12
+    tool_budgets = {"web_search": 4}
+    max_total_tokens = 200_000
+    remind_within_steps = 2
+    backup_answer = True
+```
 
 ### Observability
 
@@ -406,6 +494,8 @@ class MyAgent(Agent):
 
 When the stream sees the tool's result, the builder gets the tool's arguments and its result (a returned list or dict comes back as one). The SDK then stores the artifact and streams it right after the result as its own `artifact_*` tool part. The frontend renders it with the component it already has, and the SDK saves it with the message. The model only gets the tool's own result. The SDK logs and skips data the artifact rejects. Only streamed chats show it, and only from the agent that streams the chat: on a subagent it never fires, while the agent that streams fires it for its subagents' tools too. The artifact is stored on the thread, so a chat without a stored thread shows none. In `Agent.run()` the tool runs as usual. It works for any tool of the run: your own, package, MCP or RAG tools, including ones your `get_pipeline_adapter` adds after `get_tools()`.
 
+A builder can also return a `BuiltArtifact` with files to store with the artifact, as the [image generation](images.md) tool does.
+
 ### Tool receipts
 
 When [oversight](../oversight/oversight.md) withholds an answer, the SDK drops every tool call's arguments and result with it, because they could reveal what was withheld. A tool that starts something durable, such as a workflow run or a payout claim, can declare the keys of its result that identify it, its receipt. Those keys are kept, so the chat can still show the run and the person does not start a second one:
@@ -534,18 +624,18 @@ class MyAgent(Agent):
 
 Pass `response_format=None` explicitly to `run()` to disable structured output for a single call.
 
+A reply without text raises `EmptyStructuredReplyError`, see
+[Structured output](../manual/generators.md#structured-output).
+
 `run()` also takes `tools` (default `False`). Pass `tools=True` and the agent resolves
 its own `get_tools()` and runs them to completion headless: no streaming, one call in,
 one final answer out. Resolving tools reaches every configured integration, so leave
 it off for one-shot calls (title generation, structured extraction, a workflow step)
 that need no tools.
 
-:::caution
-Setting a
-`response_format` skips tools whatever the flag says. The SDK doesn't support
-structured output and a tool loop together. See
+With a `response_format` as well, the tools run first and `run()` returns the model
+instead of text. See
 [Structured output from a tool loop](../manual/generators.md#structured-output-from-a-tool-loop).
-:::
 
 `get_run_adapter()` must return a `Run`; anything else raises `TypeError`. See
 [Headless tool runs](../manual/stream-and-run.md#headless-tool-runs) for the details

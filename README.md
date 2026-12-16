@@ -1,7 +1,7 @@
 # Django AI SDK
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/django-ai-sdk/django-ai-sdk/refs/heads/dev/public/logo.png" alt="Django AI SDK" width="150">
+  <img src="https://raw.githubusercontent.com/django-ai-sdk/django-ai-sdk/refs/heads/dev/public/sprout.svg" alt="Django AI SDK" width="56" height="84">
   <br />
   <i>Build AI agents in Django. Batteries included.</i>
 </div>
@@ -75,7 +75,7 @@ async def chat(request, payload: ChatRequest):
 
 ## Oversight
 
-Block prompt injection, mask personal data and send risky turns to a person, from one
+Mask secrets, block answers that leak data and send risky turns to a person, from one
 Python class. Add `"django_ai_sdk.oversight"` to `INSTALLED_APPS` and run `migrate`.
 
 ```python
@@ -87,10 +87,10 @@ from django_ai_sdk.oversight import L, Policy, Queue, Rule, register_policy
 @register_policy
 class Guard(Policy):
     name = "guard"
-    extends = ["security.injection"]  # the pack's injection lens and its blocking rule
+    extends = ["security"]  # masks secrets, withholds answers whose links leak data
     rule_mode = "enforce"  # rules start in report mode; this makes them act
     rules = [
-        Rule("injection_to_people", when=L("injection_question").is_true, then=Queue("security")),
+        Rule("secrets_to_people", when=L("secrets_question").is_true, then=Queue("security")),
     ]
 
 

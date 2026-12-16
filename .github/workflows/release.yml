@@ -1,8 +1,9 @@
 # Release: push a tag v<version>; the version comes from the tag (setuptools-scm),
-# nothing to bump. Builds the wheel and sdist and runs the repo's own CI. The
-# publish job then waits for a required reviewer to approve the `pypi` environment
-# (Settings > Environments); once approved it publishes to PyPI and creates the
-# GitHub release with the files attached (or publishes the drafted one).
+# nothing to bump. Builds the wheel and sdist; the tests already ran on the PRs, so
+# the release does not wait for them. The publish job then waits for a required
+# reviewer to approve the `pypi` environment (Settings > Environments); once
+# approved it publishes to PyPI and creates the GitHub release with the files
+# attached (or publishes the drafted one).
 name: release
 
 on:
@@ -39,12 +40,8 @@ jobs:
           name: dist
           path: dist
 
-  # the same tests and lint as every PR
-  ci:
-    uses: ./.github/workflows/ci.yml
-
   publish:
-    needs: [build, ci]
+    needs: build
     runs-on: ubuntu-latest
     environment: pypi # required reviewers on this environment = the approval gate
     permissions:

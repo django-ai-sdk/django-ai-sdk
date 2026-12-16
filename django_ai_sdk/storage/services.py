@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import async_to_sync
+from django.core.exceptions import ValidationError
 
 from django_ai_sdk.agents.services import AgentService
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
@@ -18,6 +19,7 @@ from django_ai_sdk.utils import get_user_id
 
 if TYPE_CHECKING:
     from django_ai_sdk.agents.base import Agent
+    from django_ai_sdk.artifacts.models import ArtifactFile
     from django_ai_sdk.storage.schemas import ThreadDetail, ThreadInfo
     from django_ai_sdk.types import UserType
 
@@ -315,6 +317,24 @@ async def aget_thread_sources(thread_id: str, *, user: UserType) -> list[dict[st
             known["cited"] = known["cited"] or source.cited
             known["content"] = known["content"] or source.content
     return list(sources.values())
+
+
+async def aget_artifact_file(
+    thread_id: str, artifact_id: str, file_id: str, *, user: UserType
+) -> ArtifactFile:
+    thread = await _get_thread(thread_id)
+    if thread is None:
+        raise NotFound("Thread not found")
+    await ThreadService.has_perms(user, Operation.VIEW_THREAD, thread)
+
+    from django_ai_sdk.artifacts.models import ArtifactFile  # noqa: PLC0415
+
+    try:
+        return await ArtifactFile.objects.aget(
+            id=file_id, artifact_id=artifact_id, artifact__thread_id=thread.id
+        )
+    except (ArtifactFile.DoesNotExist, ValidationError):
+        raise NotFound("File not found") from None
 
 
 create_thread = async_to_sync(ThreadService.create_thread)

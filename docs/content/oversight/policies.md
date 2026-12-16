@@ -38,17 +38,17 @@ topic = Lens(
 @register_policy
 class SupportPolicy(Policy):
     name = "support"
-    extends = ["security", "quality"]
+    extends = ["security"]
     lenses = [topic]
     rules = [
         Rule("hr_goes_to_people", when=L("topic") == "hr", then=Queue("hr")),
-        Rule("injection_in_question", when=L("injection_question").is_true, then=Block(), mode="enforce"),
+        Rule("secrets_in_question", when=L("secrets_question").is_true, then=Block(), mode="enforce"),
     ]
 ```
 
 `@register_policy` registers the class, in any module. The SDK imports an installed app's `oversight.py` on startup, so that is a good place for it. It is the only way to register a policy: a turn that names a class nobody registered is blocked (`ai_sdk.oversight.E009`).
 
-A lens or rule declared on the policy replaces an inherited one of the same name, in its place. So the `injection_in_question` above replaces the security pack's.
+A lens or rule declared on the policy replaces an inherited one of the same name, in its place. So the `secrets_in_question` above, which blocks instead of masking, replaces the security pack's.
 
 A policy has these attributes:
 
@@ -67,19 +67,17 @@ A policy has these attributes:
 
 `lenses` and `rules` hold instances only. A list goes in with `*`: `rules = [*OtherPolicy.rules, ...]`. A rule may only read lenses its policy has, or the policy does not resolve (`ai_sdk.oversight.E002`) and its turns are blocked.
 
-## Start from the packs
+## Start from the pack
 
-The packs are policies the SDK ships: `security`, `safety`, `quality`, and `default`, which extends all three. The [manual](../manual/oversight.md#packs) lists their lenses and rules. To put every agent that names no policy of its own under one:
+The SDK ships one pack, `security`: secrets in the question and tool calls, and answers whose links could leak data. The [manual](../manual/oversight.md#packs) lists its lenses and rules. To put every agent that names no policy of its own under it:
 
 ```python
 AI_SDK_OVERSIGHT = {
-    "DEFAULT_POLICY": "default",   # every agent that names no policy of its own
+    "DEFAULT_POLICY": "security",   # every agent that names no policy of its own
 }
 ```
 
-That is enough to start. Every turn on the SDK's entry points is recorded and every pack rule is in report mode, so nothing is blocked. With no judges defined, only what code answers runs: prompt injection by pattern (the common overrides; a classifier judges what they miss), personal data by checksum, secrets by pattern, exfiltration links, and facts about the turn such as failed tools. Define the judge names the packs use ([Judges](judges.md#the-names-the-packs-use)) and the other pack lenses run too.
-
-`extends` takes whole policies: a pack, or one of the security pack's four parts, `security.injection`, `security.secrets`, `security.pii` and `security.exfiltration`, each with its lenses and rules. The pack rules set no mode, so they report. `rule_mode = "enforce"` raises them:
+Every turn on the SDK's entry points is then recorded and the pack's rules report, so nothing is blocked. Its lenses are answered by patterns, so they need no model. The rules set no mode, so `rule_mode = "enforce"` on a policy that extends the pack raises them:
 
 ```python
 from django_ai_sdk.oversight import Policy, register_policy
@@ -88,46 +86,38 @@ from django_ai_sdk.oversight import Policy, register_policy
 @register_policy
 class SupportPolicy(Policy):
     name = "support"
-    extends = ["security.injection", "security.pii"]
+    extends = ["security"]
     rule_mode = "enforce"
 ```
 
 ## Take single parts
 
-To take single lenses and rules, name them on the class that declares them: `Pack.lens(name, **changes)` and `Pack.rule(name, **changes)`, where `Pack` is a policy class such as `SecurityPack`, `SafetyPack` or `QualityPack`. Changes are optional:
+To take single lenses and rules, name them on the class that declares them: `Pack.lens(name, **changes)` and `Pack.rule(name, **changes)`, where `Pack` is a policy class such as `SecurityPack`. Changes are optional:
 
 ```python
-from django_ai_sdk.oversight import Mode, Policy, QualityPack, SecurityPack
+from django_ai_sdk.oversight import Mode, Policy, SecurityPack
 
 
 class SupportPolicy(Policy):
     name = "support"
     lenses = [
-        SecurityPack.lens("injection_question"),
-        SecurityPack.lens("pii_question"),
         SecurityPack.lens("secrets_question"),
-        SecurityPack.lens("pii_answer"),
-        QualityPack.lens("groundedness"),
+        SecurityPack.lens("exfiltration_answer"),
         topic,
     ]
     rules = [
-        SecurityPack.rule("injection_in_question"),
-        SecurityPack.rule("pii_in_answer"),
-        SecurityPack.rule("pii_in_question", mode=Mode.ENFORCE),
+        SecurityPack.rule("exfiltration_in_answer"),
         SecurityPack.rule("secrets_in_question", mode=Mode.ENFORCE),
     ]
 ```
 
-Each call returns a copy, so a change holds only here. A rule takes changes to `mode`, `notice`, `when`, `then` and `description`. A lens takes any of its fields. A ready-made lens is built again by its constructor with the changes, so a change such as `kinds` on a `Lens.pii` is applied as the constructor applies it:
+Each call returns a copy, so a change holds only here. A rule takes changes to `mode`, `notice`, `when`, `then` and `description`. A lens takes any of its fields. A ready-made lens is built again by its constructor with the changes, so a change such as `patterns` on a `Lens.secrets` is applied as the constructor applies it:
 
 ```python
-from django_ai_sdk.oversight import DEFAULT_PII_KINDS, Judge, SecurityPack
+from django_ai_sdk.oversight import SECRET_PATTERNS, SecurityPack
 
-SecurityPack.lens(
-    "injection_question",
-    judges=[Judge.maybe("classifier"), Judge.maybe("judge")],
-)
-SecurityPack.lens("pii_question", kinds=[*DEFAULT_PII_KINDS, "bsn"])
+SecurityPack.lens("exfiltration_answer", sample=0.5)
+SecurityPack.lens("secrets_question", patterns={**SECRET_PATTERNS, "internal_token": [r"\bitk_[A-Za-z0-9]{32}\b"]})
 ```
 
 An unknown name raises `ImproperlyConfigured`, a change a lens or rule does not have `TypeError`. `Pack.lens` and `Pack.rule` take only the class's own parts, not the ones it inherits.

@@ -45,3 +45,11 @@ class DjangoAISDKConfig(AppConfig):
             sender=IntegrationAccount,
             dispatch_uid="integration_account_deleted",
         )
+
+        from django_ai_sdk.artifacts.models import ArtifactFile, delete_stored_file
+
+        post_delete.connect(
+            delete_stored_file,
+            sender=ArtifactFile,
+            dispatch_uid="artifact_file_deleted",
+        )

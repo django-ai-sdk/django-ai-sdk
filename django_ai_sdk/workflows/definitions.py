@@ -102,6 +102,7 @@ def _compile_step(
 def _agent_step(declared: StepDefinition) -> AgentStep:
     step = AgentStep()
     step.agent_id = declared.agent_id
+    step.instruction = declared.instruction
     step.history = tuple(declared.history)
     step.schema = (
         model_from_fields(f"Output_{declared.name}", declared.output_fields)

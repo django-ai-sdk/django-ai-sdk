@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Required, TypedDict
+from typing import TYPE_CHECKING, Any, Required, TypedDict
 
 from asgiref.sync import async_to_sync
 from django.core.exceptions import ValidationError
+from pydantic import ValidationError as PydanticValidationError
 
 from django_ai_sdk.agents.registry import registry
+from django_ai_sdk.agents.schemas import SubAgent, dump_subagents
 from django_ai_sdk.errors import Blocked, NotFound, UserError
 from django_ai_sdk.logger import get_logger
+from django_ai_sdk.oversight.conf import is_installed as is_oversight_installed
 from django_ai_sdk.permissions import (
     Operation,
     PermissionDenied,
     PermissionDomain,
     PermissionsMixin,
     get_agent_permissions,
+    get_domain_permissions,
     has_perms,
 )
 from django_ai_sdk.utils import resolve_setting
@@ -23,12 +27,12 @@ _logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from typing import Any
 
     from django_ai_sdk.agents.base import Agent
     from django_ai_sdk.agents.mixins import AgentInfo
     from django_ai_sdk.agents.models import (
         AgentGroup,
+        AgentSettings,
         AgentUser,
     )
     from django_ai_sdk.common import ChatMessage
@@ -36,9 +40,15 @@ if TYPE_CHECKING:
     from django_ai_sdk.types import UserType
 
 
+def get_short_description(agent: Any) -> str:
+    lines = (getattr(agent, "description", None) or "").strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
 class AgentSummary(TypedDict):
     id: str
     name: str | None
+    description: str
     model: str | None
     file_upload: bool
     vision: bool
@@ -57,9 +67,16 @@ class AgentCreateData(TypedDict, total=False):
     suggestion_enabled: bool
     title_generation: bool
     max_history: int | None
+    compaction: bool | None
+    max_total_tokens: int | None
+    remind_within_steps: int | None
+    backup_answer: bool
     file_upload: bool
     vision: bool
     required_tools: list[str]
+    subagents: list[SubAgent | dict[str, Any] | str]
+    hidden: bool
+    oversight_policy: str
 
 
 class AgentUpdateData(TypedDict, total=False):
@@ -73,9 +90,16 @@ class AgentUpdateData(TypedDict, total=False):
     suggestion_enabled: bool
     title_generation: bool
     max_history: int | None
+    compaction: bool | None
+    max_total_tokens: int | None
+    remind_within_steps: int | None
+    backup_answer: bool
     file_upload: bool
     vision: bool
     required_tools: list[str]
+    subagents: list[SubAgent | dict[str, Any] | str]
+    hidden: bool
+    oversight_policy: str
     active: bool
 
 
@@ -202,6 +226,7 @@ class AgentService(PermissionsMixin):
                     AgentSummary(
                         id=aid,
                         name=agent.name,
+                        description=get_short_description(agent),
                         model=agent.model,
                         file_upload=getattr(agent, "file_upload", False),
                         vision=getattr(agent, "vision", False),
@@ -214,7 +239,7 @@ class AgentService(PermissionsMixin):
         from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.models import AgentSettings
 
-        async for config in AgentSettings.objects.filter(active=True):
+        async for config in AgentSettings.objects.filter(active=True, hidden=False):
             try:
                 agent = get_runtime_agent_class(config.agent)(config)
             except Exception:
@@ -232,6 +257,7 @@ class AgentService(PermissionsMixin):
                 AgentSummary(
                     id=str(config.id),
                     name=config.name,
+                    description=get_short_description(agent),
                     model=config.model,
                     file_upload=getattr(agent, "file_upload", False),
                     vision=getattr(agent, "vision", False),
@@ -283,15 +309,25 @@ class AgentService(PermissionsMixin):
         )
 
     @classmethod
-    async def list_agent_users(cls, agent_id: str, *, user: UserType) -> Sequence[AgentUser]:
-        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+    async def get_runtime_config(
+        cls, agent_id: str, user: UserType, operation: Operation
+    ) -> AgentSettings:
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+        from django_ai_sdk.agents.models import AgentSettings
 
-        agent = await cls.get(agent_id)
         try:
             config = await AgentSettings.objects.aget(id=agent_id)
         except AgentSettings.DoesNotExist:
             raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        agent = get_runtime_agent_class(config.agent)(config)
+        await cls.has_perms(user, operation, obj=config, agent=agent)
+        return config
+
+    @classmethod
+    async def list_agent_users(cls, agent_id: str, *, user: UserType) -> Sequence[AgentUser]:
+        from django_ai_sdk.agents.models import AgentUser
+
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         return [u async for u in AgentUser.objects.filter(agent_id=agent_id).select_related("user")]
 
@@ -306,14 +342,9 @@ class AgentService(PermissionsMixin):
     ) -> AgentUser:
         from django.contrib.auth import get_user_model
 
-        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+        from django_ai_sdk.agents.models import AgentUser
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         User = get_user_model()
         try:
@@ -337,14 +368,9 @@ class AgentService(PermissionsMixin):
         *,
         user: UserType,
     ) -> AgentUser:
-        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+        from django_ai_sdk.agents.models import AgentUser
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         try:
             entry = await AgentUser.objects.select_related("user").aget(
@@ -365,14 +391,9 @@ class AgentService(PermissionsMixin):
         *,
         user: UserType,
     ) -> None:
-        from django_ai_sdk.agents.models import AgentSettings, AgentUser
+        from django_ai_sdk.agents.models import AgentUser
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         deleted, _ = await AgentUser.objects.filter(
             agent_id=agent_id, user_id=target_user_id
@@ -382,14 +403,9 @@ class AgentService(PermissionsMixin):
 
     @classmethod
     async def list_agent_groups(cls, agent_id: str, *, user: UserType) -> Sequence[AgentGroup]:
-        from django_ai_sdk.agents.models import AgentGroup, AgentSettings
+        from django_ai_sdk.agents.models import AgentGroup
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         return [
             g async for g in AgentGroup.objects.filter(agent_id=agent_id).select_related("group")
@@ -406,14 +422,9 @@ class AgentService(PermissionsMixin):
     ) -> AgentGroup:
         from django.contrib.auth.models import Group
 
-        from django_ai_sdk.agents.models import AgentGroup, AgentSettings
+        from django_ai_sdk.agents.models import AgentGroup
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         try:
             target_group = await Group.objects.aget(id=group_id)
@@ -435,14 +446,9 @@ class AgentService(PermissionsMixin):
         *,
         user: UserType,
     ) -> None:
-        from django_ai_sdk.agents.models import AgentGroup, AgentSettings
+        from django_ai_sdk.agents.models import AgentGroup
 
-        agent = await cls.get(agent_id)
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         deleted, _ = await AgentGroup.objects.filter(agent_id=agent_id, group_id=group_id).adelete()
         if not deleted:
@@ -479,15 +485,7 @@ class AgentService(PermissionsMixin):
 
     @classmethod
     async def get_runtime_agent(cls, agent_id: str, user: UserType) -> Any:
-        from django_ai_sdk.agents.config import get_runtime_agent_class
-        from django_ai_sdk.agents.models import AgentSettings
-
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        agent = get_runtime_agent_class(config.agent)(config)
-        await cls.has_perms(user, Operation.VIEW_AGENT, obj=config, agent=agent)
+        config = await cls.get_runtime_config(agent_id, user, Operation.VIEW_AGENT)
         return config
 
     @classmethod
@@ -500,6 +498,8 @@ class AgentService(PermissionsMixin):
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
+        await check_oversight_policy_change(data.get("oversight_policy"), current="", user=user)
+        _check_step_reminder(data.get("agent", ""), data.get("remind_within_steps"))
 
         config = AgentSettings(
             name=data["name"],
@@ -513,9 +513,16 @@ class AgentService(PermissionsMixin):
             suggestion_enabled=data.get("suggestion_enabled", False),
             title_generation=data.get("title_generation", True),
             max_history=data.get("max_history"),
+            compaction=data.get("compaction"),
+            max_total_tokens=data.get("max_total_tokens"),
+            remind_within_steps=data.get("remind_within_steps"),
+            backup_answer=data.get("backup_answer", False),
             file_upload=data.get("file_upload", False),
             vision=data.get("vision", False),
             required_tools=data.get("required_tools", []),
+            subagents=clean_subagents(data.get("subagents")),
+            hidden=data.get("hidden", False),
+            oversight_policy=data.get("oversight_policy", ""),
         )
         await config.asave()
         if user is not None and bool(user.is_authenticated):
@@ -533,15 +540,9 @@ class AgentService(PermissionsMixin):
         data: AgentUpdateData,
         user: UserType,
     ) -> Any:
-        from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.models import AgentSettings
 
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        agent = get_runtime_agent_class(config.agent)(config)
-        await cls.has_perms(user, Operation.UPDATE_AGENT, obj=config, agent=agent)
+        config = await cls.get_runtime_config(agent_id, user, Operation.UPDATE_AGENT)
 
         # A TypedDict is not checked at runtime: never let a raw dict set slug, is_public, ...
         if unknown := set(data) - set(AgentUpdateData.__annotations__):
@@ -549,10 +550,19 @@ class AgentService(PermissionsMixin):
         if data.get("model") is not None:
             _check_model_allowed(data["model"])
 
+        await check_oversight_policy_change(
+            data.get("oversight_policy"), current=config.oversight_policy, user=user
+        )
+        _check_step_reminder(
+            data.get("agent", config.agent),
+            data.get("remind_within_steps", config.remind_within_steps),
+        )
         update_fields: list[str] = []
         for field, value in data.items():
             if value is None and not AgentSettings._meta.get_field(field).null:
                 raise UserError(f"{field} cannot be empty")
+            if field == "subagents":
+                value = clean_subagents(value)
             setattr(config, field, value)
             update_fields.append(field)
 
@@ -564,18 +574,46 @@ class AgentService(PermissionsMixin):
 
     @classmethod
     async def delete_runtime_agent(cls, agent_id: str, user: UserType) -> Any:
-        from django_ai_sdk.agents.config import get_runtime_agent_class
-        from django_ai_sdk.agents.models import AgentSettings
-
-        try:
-            config = await AgentSettings.objects.aget(id=agent_id)
-        except AgentSettings.DoesNotExist:
-            raise NotFound(f"Agent '{agent_id}' not found")
-        agent = get_runtime_agent_class(config.agent)(config)
-        await cls.has_perms(user, Operation.DELETE_AGENT, obj=config, agent=agent)
+        config = await cls.get_runtime_config(agent_id, user, Operation.DELETE_AGENT)
 
         await config.adelete()
         return config
+
+
+async def check_oversight_policy_change(name: str | None, *, current: str, user: UserType) -> None:
+    if name is None or name == current:
+        return
+    if not is_oversight_installed():
+        raise UserError("An oversight policy needs 'django_ai_sdk.oversight' in INSTALLED_APPS.")
+    from django_ai_sdk.oversight.registry import ancestors, find_policy_class, run_policy_loaders
+
+    oversight = get_domain_permissions(PermissionDomain.OVERSIGHT)
+    await has_perms(user, Operation.AUTHOR_OVERSIGHT, permissions=oversight)
+    if not name:
+        return
+    await run_policy_loaders()
+    if find_policy_class(name) is None:
+        raise UserError(f"Unknown oversight policy: {name}.")
+    must_extend = resolve_setting("AI_SDK_OVERSIGHT_AUTHORING", {}).get("MUST_EXTEND", [])
+    if missing := [p for p in must_extend if p not in {name, *ancestors(name)}]:
+        raise UserError(f"An agent's oversight policy must extend {missing}.")
+
+
+def clean_subagents(entries: Any) -> list[dict[str, Any]]:
+    try:
+        return dump_subagents(entries)
+    except PydanticValidationError as exc:
+        raise UserError(f"Invalid subagents: {exc.errors(include_url=False)}") from None
+
+
+def _check_step_reminder(agent: str | None, remind_within_steps: int | None) -> None:
+    from django_ai_sdk.agents.config import get_runtime_agent_class
+
+    if remind_within_steps is None:
+        return
+    max_agent_steps = get_runtime_agent_class(agent).max_agent_steps
+    if remind_within_steps > max_agent_steps:
+        raise UserError(f"Warn at most {max_agent_steps} steps before the end.")
 
 
 def _check_model_allowed(model: str) -> None:

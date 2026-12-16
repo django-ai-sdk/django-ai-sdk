@@ -310,6 +310,9 @@ config = await AgentService.create_runtime_agent(
         "tools": ["get_today", "get_memory_files"],
         "integrations": ["linear"],
         "title_generation": True,
+        "subagents": [
+            {"agent": str(research.id), "description": "Use this for web research.", "max_tool_calls": 10},
+        ],
     },
     user=request.user,
 )
@@ -343,6 +346,32 @@ AI_SDK_RUNTIME_AGENT_TOOLS = {
 
 `AgentService.get()` resolves runtime agents by their settings row ID, so the chat and thread endpoints work for them unchanged.
 
+`subagents` lists the agents this one may delegate to. Each item has the fields of [`SubAgent`](../agents/agents.md#subagent-settings):
+
+```json
+"subagents": [
+  {"agent": "8f1c2d3e-...", "description": "Use this for web research.", "max_tool_calls": 10}
+]
+```
+
+`agent` is a runtime agent's id, or a registered agent's id or name. `description` (default `""`) and `max_tool_calls` (default `null`) are optional. A plain id string, such as `["8f1c2d3e-..."]`, is accepted and stored as `{"agent": "8f1c2d3e-...", "description": "", "max_tool_calls": null}`. The runtime-agent endpoints return the object form. An empty `agent`, an unknown key or a `max_tool_calls` below 1 is refused: `422` from the Ninja API, `400` from DRF. A user gets only the subagents they may view.
+
+Set `"hidden": true` on a runtime agent to leave it out of the agents list (`GET /agents/`). It still runs as a subagent and through the chat endpoints by its id.
+
+A runtime agent carries the same limits as a code agent, stored on its row and set on the agent when it is built:
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `max_history` | `null` | Cap on messages sent to the model |
+| `compaction` | `null` | `true` or `false` turns [compaction](../agents/agents.md#long-conversations) on or off; `null` follows `AI_SDK_COMPACTION` |
+| `max_total_tokens` | `null` | [Token budget](../agents/agents.md#budgets) per run; `null` uses `AI_SDK_MAX_TOTAL_TOKENS` |
+| `remind_within_steps` | `null` | Remind the model how many steps are left over its last N steps |
+| `backup_answer` | `false` | Write a short final answer when a run stops on its step or token budget |
+
+`max_total_tokens` and `remind_within_steps` below 1 are refused: `422` from the Ninja API, `400` from DRF. `remind_within_steps` may not exceed the base class's `max_agent_steps`; `AgentService` refuses it with a `UserError` (`400`).
+
+Responses also carry two read-only values for forms: `compaction_default`, the current `AI_SDK_COMPACTION`, which applies when `compaction` is `null`, and `max_agent_steps`, the base class's step limit.
+
 ---
 
 ## Permissions
@@ -359,7 +388,7 @@ perms = agent_permissions(request.user, agent_id)  # sync views (DRF)
 
 Threads and memories work the same way: `athread_permissions` / `thread_permissions` and `amemory_permissions` / `memory_permissions`.
 
-Return `ObjectPermissions` in your responses so the frontend can show or hide controls; both contrib layers already do. Domain-wide overrides live in settings:
+Return `ObjectPermissions` in your responses so the frontend can show or hide controls; both contrib layers already do. An agent's instructions (`system_prompt`, and `instructions` on the agent info) come back empty for a user without `can_manage`, since they can hold internal details; a code agent has no editors, so its instructions never leave the server. Domain-wide overrides live in settings:
 
 ```python
 AI_SDK_PERMISSIONS = {

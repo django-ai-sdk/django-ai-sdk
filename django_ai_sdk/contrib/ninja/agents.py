@@ -89,6 +89,8 @@ def list_runtime_agent_tools(request: HttpRequest) -> Any:
 async def _runtime_out(request: HttpRequest, config: Any) -> AgentSettingsOut:
     out = AgentSettingsOut.model_validate(config)
     out.permissions = await AgentService.get_object_permissions(request.user, config)
+    if not out.permissions.can_manage:
+        out.system_prompt = ""
     return out
 
 
@@ -202,17 +204,18 @@ async def list_agents(
 async def get_agent_info(request: HttpRequest, agent_id: str) -> Any:
     agent = await AgentService.get(agent_id)
     info = await AgentService.get_agent_info(agent_id, user=request.user)
+    permissions = await aagent_permissions(request.user, agent_id)
     return AgentInfoResponse(
         id=info.id,
         name=info.name,
         model=info.model,
         class_name=info.class_name,
         description=info.description,
-        instructions=agent.get_system_prompt(),
+        instructions=agent.get_system_prompt() if permissions.can_manage else "",
         file_upload=info.file_upload,
         rag=info.rag,
         vision=info.vision,
-        permissions=await aagent_permissions(request.user, agent_id),
+        permissions=permissions,
     )
 
 

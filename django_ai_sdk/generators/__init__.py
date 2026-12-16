@@ -16,6 +16,7 @@ _LAZY = {
     "ollama_chat": "django_ai_sdk.generators.ollama",
     "openrouter_chat": "django_ai_sdk.generators.openrouter",
     "transformers_chat": "django_ai_sdk.generators.transformers",
+    "groq_chat": "django_ai_sdk.generators.groq",
 }
 
 
@@ -30,6 +31,7 @@ __all__ = [
     "azure_openai_chat",
     "azure_openai_responses_chat",
     "build_kwargs",
+    "groq_chat",
     "huggingface_api_chat",
     "merge_generation_kwargs",
     "mistral_chat",

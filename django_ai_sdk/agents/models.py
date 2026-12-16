@@ -31,9 +31,23 @@ class AgentSettings(models.Model):
     suggestion_enabled = models.BooleanField(default=False)
     title_generation = models.BooleanField(default=True)
     max_history = models.PositiveIntegerField(null=True, blank=True)
+    compaction = models.BooleanField(
+        null=True, blank=True, help_text="Compact long chats; empty follows AI_SDK_COMPACTION."
+    )
+    max_total_tokens = models.PositiveIntegerField(null=True, blank=True)
+    remind_within_steps = models.PositiveSmallIntegerField(null=True, blank=True)
+    backup_answer = models.BooleanField(default=False)
     file_upload = models.BooleanField(default=False)
     vision = models.BooleanField(default=False)
     required_tools = models.JSONField(default=list, blank=True)
+    subagents = models.JSONField(default=list, blank=True)
+    hidden = models.BooleanField(default=False)
+    oversight_policy = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        help_text="The oversight policy this agent runs; empty uses DEFAULT_POLICY.",
+    )
     active = models.BooleanField(default=True, db_index=True)
     is_public = models.BooleanField(default=False)
     position = models.PositiveSmallIntegerField(
@@ -57,6 +71,18 @@ class AgentSettings(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+    @property
+    def compaction_default(self) -> bool:
+        from django_ai_sdk.utils import resolve_setting
+
+        return bool(resolve_setting("AI_SDK_COMPACTION", False))
+
+    @property
+    def max_agent_steps(self) -> int:
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+
+        return get_runtime_agent_class(self.agent).max_agent_steps
 
     def save(
         self,

@@ -34,7 +34,7 @@ FINISHED_STATUSES = frozenset(
 NOT_ALLOWED = "You may not run workflows."
 NOT_ALLOWED_TO_DECIDE = "You may not decide this step."
 NO_RUN = "No run with that id."
-INPUTS_NOT_AN_OBJECT = "inputs must be an object of name: value."
+INPUTS_NOT_PAIRS = "inputs must be a list of {name, value} pairs."
 IN_A_RUN = "Not available inside a workflow run."
 NOTHING_WAITING = "That run is not waiting for a decision."
 
@@ -80,12 +80,21 @@ async def summarize_run(run: WorkflowRun) -> str:
     return format_output(list(outputs.values())[-1])[:RUN_SUMMARY_LIMIT]
 
 
+def parse_workflow_inputs(inputs: Any) -> dict[str, Any] | None:
+    if inputs is None or isinstance(inputs, dict):
+        return inputs or {}
+    if isinstance(inputs, list) and all(
+        isinstance(pair, dict) and isinstance(pair.get("name"), str) for pair in inputs
+    ):
+        return {pair["name"]: pair.get("value") for pair in inputs}
+    return None
+
+
 async def check_workflow_start(workflow: str, inputs: Any, *, user: User) -> str | None:
     """Why `start_workflow` would refuse this start (unknown, not allowed, bad inputs), or None."""
+    inputs = parse_workflow_inputs(inputs)
     if inputs is None:
-        inputs = {}
-    if not isinstance(inputs, dict):
-        return INPUTS_NOT_AN_OBJECT
+        return INPUTS_NOT_PAIRS
     try:
         runnable = await WorkflowService.list_runnable(user=user)
     except PermissionDenied:
@@ -133,7 +142,7 @@ async def start_workflow(
     if refusal := await check_workflow_start(workflow, inputs, user=user):
         return refusal
     try:
-        run = await WorkflowService.start(workflow, inputs=inputs or {}, user=user)
+        run = await WorkflowService.start(workflow, inputs=parse_workflow_inputs(inputs), user=user)
     except Workflow.DoesNotExist:
         return no_such_workflow(workflow)
     except PermissionDenied:
@@ -142,8 +151,15 @@ async def start_workflow(
         return f"Not started: {exc}"
     if on_started is not None:
         await on_started(run, thread_id)
-    return (
-        f"Started {workflow} (run {run.id}). Call check_workflow_run with that id for its status."
+    name = (run.workflow_definition or {}).get("title") or workflow
+    return json.dumps(
+        {
+            "run_id": str(run.id),
+            "workflow_id": str(run.workflow_id) if run.workflow_id else None,
+            "workflow": workflow,
+            "name": name,
+            "message": f"Started {workflow}. Call check_workflow_run with run_id for its status.",
+        }
     )
 
 
@@ -258,11 +274,21 @@ def start_workflow_tool(
                         "description": "The workflow key, as find_workflows lists it.",
                     },
                     "inputs": {
-                        "type": "object",
-                        "description": "Input values by name.",
+                        "type": "array",
+                        "description": "One entry per input find_workflows lists.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "value": {"type": "string"},
+                            },
+                            "required": ["name", "value"],
+                            "additionalProperties": False,
+                        },
                     },
                 },
-                "required": ["workflow"],
+                "required": ["workflow", "inputs"],
+                "additionalProperties": False,
             },
             async_function=partial(
                 start_workflow, user=user, thread_id=thread_id, on_started=on_started

@@ -1742,6 +1742,31 @@ class TestIntegrationService:
 
         assert [r.name for r in rows] == ["visible"]
 
+    async def test_an_owned_account_is_usable_by_its_owner_only(self):
+        from django_ai_sdk.integrations.models import IntegrationAccount
+        from django_ai_sdk.integrations.weather.integration import WeatherIntegration
+        from django_ai_sdk.permissions import PermissionDenied
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        admin = await UserFactory.acreate(is_superuser=True)
+        owned = IntegrationAccount(integration_type="weather", name="weather-own", owner=owner)
+        shared = IntegrationAccount(integration_type="weather", name="weather-shared")
+
+        assert owned.is_usable_by(owner)
+        assert not owned.is_usable_by(other)
+        assert owned.is_usable_by(admin)
+        assert not owned.is_usable_by(None)
+        assert shared.is_usable_by(other)
+
+        integration = WeatherIntegration()
+        integration.account = owned
+        assert await integration.has_perms(owner)
+        assert not await integration.has_perms(other)
+        with pytest.raises(PermissionDenied):
+            await integration.has_perms(other, raise_on_deny=True)
+
     async def test_list_for_user_isolates_a_broken_integration(self):
         from django_ai_sdk.integrations.base import IntegrationStatus
         from django_ai_sdk.integrations.services import IntegrationService

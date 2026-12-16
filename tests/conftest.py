@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import pytest
 import pytest_asyncio
 from unittest.mock import MagicMock, patch
@@ -133,3 +134,17 @@ def inline_workflow_runs(request, monkeypatch):
         from django_ai_sdk.durable.testing import run_inline
 
         run_inline(monkeypatch)
+
+
+@pytest_asyncio.fixture
+async def await_trace_writes():
+    yield
+    from django_ai_sdk.tracing import aflush
+
+    await aflush()
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        if inspect.iscoroutinefunction(getattr(item, "obj", None)):
+            item.fixturenames.append("await_trace_writes")

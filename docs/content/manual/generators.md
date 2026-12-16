@@ -15,7 +15,9 @@ generator = openai_responses_chat(model="gpt-5-mini")
 ```
 
 Each factory name is the Haystack class name without `Generator`, in snake case. For example,
-`OpenAIResponsesChatGenerator` becomes `openai_responses_chat`.
+`OpenAIResponsesChatGenerator` becomes `openai_responses_chat`. `groq_chat` is the
+exception: Groq ships no Haystack integration of its own, so the factory returns an
+`OpenAIChatGenerator` pointed at Groq's OpenAI-compatible endpoint.
 
 ## Available factories
 
@@ -23,6 +25,7 @@ Each factory name is the Haystack class name without `Generator`, in snake case.
 | --- | --- | --- |
 | `openai_chat` | `OpenAIChatGenerator` | included |
 | `openai_responses_chat` | `OpenAIResponsesChatGenerator` | included |
+| `groq_chat` | `OpenAIChatGenerator` | included |
 | `azure_openai_chat` | `AzureOpenAIChatGenerator` | included |
 | `azure_openai_responses_chat` | `AzureOpenAIResponsesChatGenerator` | included |
 | `anthropic_chat` | `AnthropicChatGenerator` | `django-ai-sdk[anthropic]` |
@@ -121,9 +124,13 @@ by generator class name. A subclass uses its parent's row.
 
 Every generator also gets Haystack's `StructuredOutputHook`. It reads the final reply as
 JSON (a markdown code fence around it is fine), validates it against the schema, and,
-when it does not fit, asks the model to correct it up to two times. When the last reply
-still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
+when it does not fit, asks the model to correct it up to `structured_output_retries`
+times, two by default. When the last reply still does not fit, `run()` raises pydantic's `ValidationError`. The corrections are extra model calls, so they cost tokens and
 count toward `max_agent_steps`. Oversight's finish step checks only the last reply.
+
+A final reply without text (empty, refused or cut off) raises
+`django_ai_sdk.errors.EmptyStructuredReplyError` instead. Its `finish_reason` holds the
+provider's reason, and a `content_filter` finish carries the `content_filtered` error code.
 
 A generator in the last two rows gets no schema keyword, because its client would reject
 one, so the hook alone does the work. Say in the prompt that you want JSON. Ollama can
@@ -141,20 +148,26 @@ providers reject it, and rely on the hook alone.
 
 ### Structured output from a tool loop
 
-The SDK does not support `agent.run(tools=True, response_format=Schema)`. Passing both
-does not raise. `response_format` wins and the run skips tools entirely, see
-[Tools](../serving/protocols.md#tools).
-
-The supported approach uses two calls. Run the tool loop free-form, then make one more
-call without tools to put the finished text into the schema:
+Pass `tools=True` with a `response_format`, or `tools=True` on an agent that sets one,
+and `run()` returns the validated model after the tool loop:
 
 ```python
-text = await agent.run(messages, tools=True)
-report = await Run(generator=agent.get_llm()).run(
-    [ChatMessage(role="assistant", content=text)],
-    response_format=ResearchSummary,
-)
+report = await agent.run(messages, response_format=ResearchSummary, tools=True)
 ```
+
+The model calls its tools as usual. When it stops, `StructuredOutputHook` checks the final
+reply against the schema and asks for up to `structured_output_retries` corrections, as
+described above. Each correction is one more agent step, so tool calls and corrections
+share `max_agent_steps`: a loop that spends its steps on tools has fewer left to correct
+the reply, and `run()` raises `ValidationError` before the retries run out. A loop that
+runs out of steps while the model still calls tools ends on a tool result instead of a
+reply, and `run()` raises `EmptyStructuredReplyError` with `finish_reason` set to `None`.
+Raise `max_agent_steps` on the agent when its tool loops are long. A
+generator in the table that takes a schema keyword also gets the schema on every step of
+the loop. A provider that rejects a schema next to tools can run inside
+`withhold_native_schema()` from `django_ai_sdk.adapters.run`, and the hook alone does the
+work. Pass `response_format=None` to get plain text back on an agent that sets one, see
+[Tools](../serving/protocols.md#tools).
 
 ## Adding a vendor
 

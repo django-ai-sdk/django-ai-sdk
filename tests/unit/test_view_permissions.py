@@ -221,3 +221,31 @@ class TestObjectPermissionsCalculators:
         perms = await aagent_permissions(user, str(config.id))
         assert perms.can_read is True
         assert perms.can_manage is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("url", "field"),
+    [
+        ("/api/agents/runtimes/{id}/", "system_prompt"),
+        ("/drf/runtime-agents/{id}/", "system_prompt"),
+        ("/api/agents/{id}/", "instructions"),
+        ("/drf/agents/{id}/", "instructions"),
+    ],
+)
+def test_only_an_editor_reads_an_agents_instructions(client, django_user_model, url, field):
+    from django_ai_sdk.agents import services as agent_services
+    from django_ai_sdk.agents.models import AgentUser
+
+    editor = django_user_model.objects.create_user(email="instructions-editor@example.com")
+    member = django_user_model.objects.create_user(email="instructions-member@example.com")
+    config = agent_services.create_runtime_agent(
+        {"name": "Desk", "system_prompt": "The internal ids are 1, 2 and 3."}, user=editor
+    )
+    AgentUser.objects.create(agent=config, user=member)
+    path = url.format(id=config.id)
+
+    client.force_login(member)
+    assert client.get(path).json()[field] == ""
+    client.force_login(editor)
+    assert client.get(path).json()[field] == "The internal ids are 1, 2 and 3."
