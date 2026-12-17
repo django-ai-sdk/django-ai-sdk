@@ -80,7 +80,7 @@ class OpenAPIIntegration(Integration):
         for param in op.parameters:
             if param.name in arguments:
                 value = arguments[param.name]
-            elif "default" in (param.schema or {}):
+            elif "default" in param.schema:
                 value = param.schema["default"]
             else:
                 continue

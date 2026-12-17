@@ -13,6 +13,7 @@ from django_ai_sdk.errors import UserError
 
 METHODS = ("get", "post", "put", "patch", "delete")
 MAX_REF_DEPTH = 6
+MAX_SCHEMA_NODES = 10_000
 MAX_DESCRIPTION = 600
 FORMATS = frozenset("date date-time duration email hostname ipv4 ipv6 time uri uuid".split())
 
@@ -45,7 +46,7 @@ class Operation:
         properties: dict[str, Any] = {}
         required: list[str] = []
         for param in self.parameters:
-            schema = dict(param.schema or {"type": "string"})
+            schema = dict(param.schema)
             if param.description and "description" not in schema:
                 schema["description"] = _short(param.description)
             properties[param.name] = schema
@@ -140,7 +141,7 @@ def operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[O
             if (wanted and name not in wanted) or name in seen:
                 continue
             seen.add(name)
-            result.append(_operation(spec, op_id, method, path, op, shared))
+            result.append(_operation(_RefResolver(spec, op_id), op_id, method, path, op, shared))
     return result
 
 
@@ -152,7 +153,7 @@ def tool_name(operation_id: str) -> str:
 
 
 def _operation(
-    spec: dict[str, Any],
+    refs: _RefResolver,
     op_id: str,
     method: str,
     path: str,
@@ -161,7 +162,7 @@ def _operation(
 ) -> Operation:
     params: dict[tuple[str, str], Parameter] = {}
     for raw in [*shared, *(op.get("parameters") or [])]:
-        param = get_resolved_refs(spec, raw, 0)
+        param = refs.resolve(raw)
         if not isinstance(param, dict):
             continue
         location = param.get("in")
@@ -174,13 +175,13 @@ def _operation(
             name=name,
             location=location,
             required=bool(param.get("required")) or location == "path",
-            schema=get_resolved_refs(spec, param.get("schema") or {"type": "string"}, 0),
+            schema=_get_schema(param.get("schema"), "string"),
             description=str(param.get("description") or ""),
         )
 
     body_schema = None
     body_required = False
-    body = get_resolved_refs(spec, op.get("requestBody") or {}, 0)
+    body = refs.resolve(op.get("requestBody") or {})
     content = body.get("content") if isinstance(body, dict) else None
     if isinstance(content, dict):
         json_body = next(
@@ -188,7 +189,7 @@ def _operation(
             None,
         )
         if json_body is not None:
-            body_schema = get_resolved_refs(spec, json_body.get("schema") or {"type": "object"}, 0)
+            body_schema = _get_schema(json_body.get("schema"), "object")
             body_required = bool(body.get("required"))
 
     description = (
@@ -206,30 +207,46 @@ def _operation(
     )
 
 
-def get_resolved_refs(spec: dict[str, Any], node: Any, depth: int) -> Any:
-    """A copy of node with local `$ref`s replaced by what they point at."""
-    if isinstance(node, list):
-        return [get_resolved_refs(spec, item, depth) for item in node]
-    if not isinstance(node, dict):
-        return node
-    ref = node.get("$ref")
-    if isinstance(ref, str):
-        if depth >= MAX_REF_DEPTH or not ref.startswith("#/"):
-            return {"type": "object"}
-        target: Any = spec
-        for part in ref[2:].split("/"):
-            part = part.replace("~1", "/").replace("~0", "~")
-            target = target.get(part) if isinstance(target, dict) else None
-        if not isinstance(target, dict):
-            return {"type": "object"}
-        return get_resolved_refs(spec, target, depth + 1)
-    return {
-        key: get_resolved_refs(spec, value, depth)
-        for key, value in node.items()
-        if key not in ("example", "examples")
-        and not key.startswith("x-")
-        and not (key == "format" and isinstance(value, str) and value not in FORMATS)
-    }
+def _get_schema(schema: Any, default_type: str) -> dict[str, Any]:
+    return schema if isinstance(schema, dict) and schema else {"type": default_type}
+
+
+class _RefResolver:
+    """Copies an operation's nodes with local `$ref`s replaced, up to MAX_SCHEMA_NODES."""
+
+    def __init__(self, spec: dict[str, Any], op_id: str) -> None:
+        self.spec = spec
+        self.op_id = op_id
+        self.nodes_left = MAX_SCHEMA_NODES
+
+    def resolve(self, node: Any, depth: int = 0) -> Any:
+        self.nodes_left -= 1
+        if self.nodes_left < 0:
+            raise UserError(
+                f"The schemas of {self.op_id!r} expand too far; simplify the spec's `$ref`s."
+            )
+        if isinstance(node, list):
+            return [self.resolve(item, depth) for item in node]
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            if depth >= MAX_REF_DEPTH or not ref.startswith("#/"):
+                return {"type": "object"}
+            target: Any = self.spec
+            for part in ref[2:].split("/"):
+                part = part.replace("~1", "/").replace("~0", "~")
+                target = target.get(part) if isinstance(target, dict) else None
+            if not isinstance(target, dict):
+                return {"type": "object"}
+            return self.resolve(target, depth + 1)
+        return {
+            key: self.resolve(value, depth)
+            for key, value in node.items()
+            if key not in ("example", "examples")
+            and not key.startswith("x-")
+            and not (key == "format" and isinstance(value, str) and value not in FORMATS)
+        }
 
 
 def _short(text: str) -> str:

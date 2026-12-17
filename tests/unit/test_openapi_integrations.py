@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import socket
+import time
 
 import httpx2
 import pytest
@@ -206,6 +207,54 @@ class TestSpec:
             "size": {"type": "integer"},
             "meta": {"type": "string"},
             "format": {"type": "string"},
+        }
+
+    def test_schemas_that_expand_too_far_are_refused(self):
+        levels = {
+            f"L{level}": {
+                "type": "object",
+                "properties": {f"p{i}": {"$ref": f"#/components/schemas/L{level + 1}"} for i in range(10)},
+            }
+            for level in range(8)
+        }
+        spec = {
+            **SPEC,
+            "paths": {
+                "/big": {
+                    "post": {
+                        "operationId": "big",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {"schema": {"$ref": "#/components/schemas/L0"}}
+                            }
+                        },
+                    }
+                }
+            },
+            "components": {"schemas": levels},
+        }
+        start = time.monotonic()
+        with pytest.raises(UserError, match="'big' expand too far"):
+            OpenAPIIntegrationConfig(name="big", spec=json.dumps(spec)).save()
+        assert time.monotonic() - start < 2
+
+    def test_a_schema_that_is_not_an_object_still_gives_a_tool(self):
+        spec = {
+            **SPEC,
+            "paths": {
+                "/pages/{pageId}": {
+                    "put": {
+                        "operationId": "putPage",
+                        "parameters": [{"name": "pageId", "in": "path", "schema": "string"}],
+                        "requestBody": {"content": {"application/json": {"schema": ["no"]}}},
+                    }
+                }
+            },
+        }
+        (op,) = operations(spec)
+        assert op.input_schema()["properties"] == {
+            "pageId": {"type": "string"},
+            "body": {"type": "object"},
         }
 
     def test_allowed_operations(self):

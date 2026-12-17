@@ -250,6 +250,28 @@ class TestPreview:
             {"id": "createPage", "tool_name": "create_page", "description": "Create a page."},
         ]
 
+    def test_a_spec_whose_schemas_expand_too_far_is_a_400(
+        self, client, owner, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+        levels = {
+            f"L{level}": {
+                "type": "object",
+                "properties": {f"p{i}": {"$ref": f"#/components/schemas/L{level + 1}"} for i in range(10)},
+            }
+            for level in range(8)
+        }
+        spec = {
+            **json.loads(SPEC),
+            "paths": {"/big": {"get": {"operationId": "big", "parameters": [{"$ref": "#/components/schemas/L0"}]}}},
+            "components": {"schemas": levels},
+        }
+
+        response = send(client, "post", f"{apis_url}preview/", {"spec": json.dumps(spec)})
+
+        assert response.status_code == 400, response.content
+        assert "expand too far" in str(response.json())
+
     def test_a_spec_that_is_not_one_is_a_400(self, client, owner, apis_url, integrations_url):
         client.force_login(owner)
 
