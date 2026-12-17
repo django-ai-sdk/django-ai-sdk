@@ -58,6 +58,8 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    last_parsed_spec: tuple[str, dict[str, Any]] | None = None
+
     class Meta:
         app_label = "django_ai_sdk_openapi"
         verbose_name = "OpenAPI integration"
@@ -71,39 +73,47 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
                 {"name": f"{self.name!r} is already the name of another integration."}
             )
         try:
-            self.read_spec()
+            self.validate_spec()
         except UserError as exc:
             raise ValidationError(str(exc)) from exc
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        self.read_spec()
+        self.validate_spec()
         super().save(*args, **kwargs)
 
-    def resolve(self) -> tuple[str, list[Operation], KeyPlacement]:
-        """Where calls go (base_url, else the spec's first server), the operations and the key."""
+    def get_base_url(self) -> str:
+        """Where calls go: base_url, else the spec's first server."""
+        return self.base_url or get_default_base_url(self.get_parsed_spec())
+
+    def get_operations(self) -> list[Operation]:
+        """The chosen operations of the spec; all of them when none are chosen."""
         if not isinstance(self.operations, list) or not all(
             isinstance(name, str) for name in self.operations
         ):
             raise UserError('List the operations by id, e.g. ["getPage"].')
-        spec = parse_spec(self.spec)
-        return (
-            self.base_url or get_default_base_url(spec),
-            get_operations(spec, self.operations),
-            read_key_placement(spec),
-        )
+        return get_operations(self.get_parsed_spec(), self.operations)
 
-    def read_spec(self) -> None:
+    def get_key_placement(self) -> KeyPlacement:
+        return read_key_placement(self.get_parsed_spec())
+
+    def validate_spec(self) -> None:
         """Raises UserError unless the spec can work: an https address and operations.
 
         The address must be public when the row is new or its spec or base_url changed.
         """
-        server, ops, _ = self.resolve()
+        ops = self.get_operations()
+        server = self.get_base_url()
         if urlparse(server).scheme != "https":
             raise UserError("Set the API's https address, or a spec with a server.")
         if self.has_changed("spec", "base_url"):
             validate_public_url(server)
         if not ops:
             raise UserError("The spec has none of the chosen operations.")
+
+    def get_parsed_spec(self) -> dict[str, Any]:
+        if self.last_parsed_spec is None or self.last_parsed_spec[0] is not self.spec:
+            self.last_parsed_spec = (self.spec, parse_spec(self.spec))
+        return self.last_parsed_spec[1]
 
     def set_key(self, key: str) -> None:
         self.key = encrypt(key)

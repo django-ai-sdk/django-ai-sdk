@@ -52,7 +52,9 @@ class OpenAPIIntegration(Integration):
                 raise UserError(
                     f"The stored key of {self.name!r} can't be decrypted; set it again."
                 )
-            server, self.operations, self.placement = row.resolve()
+            self.operations = row.get_operations()
+            server = row.get_base_url()
+            self.placement = row.get_key_placement()
             if self.key and self.placement.is_basic_auth:
                 self.key = base64.b64encode(self.key.encode()).decode()
         except UserError as exc:

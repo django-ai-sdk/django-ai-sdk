@@ -57,18 +57,18 @@ class UserOwnedRowService[R: UserOwnedModel]:
     secrets: ClassVar[Mapping[str, str]] = {}
 
     @classmethod
-    def rows(cls, user: UserType) -> UserOwnedQuerySet[R]:
+    def get_usable_rows(cls, user: UserType) -> UserOwnedQuerySet[R]:
         return cls.model.objects.usable_by(user)
 
     @classmethod
     async def list_for_user(cls, user: UserType) -> list[R]:
         """The rows user may use: their own and the shared ones."""
-        return [row async for row in cls.rows(user).order_by("name")]
+        return [row async for row in cls.get_usable_rows(user).order_by("name")]
 
     @classmethod
     async def get(cls, name: str, user: UserType) -> R:
         """The named row; NotFound if it doesn't exist or user may not use it."""
-        row = await cls.rows(user).filter(name=name).afirst()
+        row = await cls.get_usable_rows(user).filter(name=name).afirst()
         if row is None:
             raise NotFound(f"{cls.model._meta.verbose_name} {name!r} not found")
         return row
