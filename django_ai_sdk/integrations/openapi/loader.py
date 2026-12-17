@@ -93,14 +93,14 @@ class OpenAPIIntegration(Integration):
                 continue
             if param.location == "path":
                 if str(value).strip(".") == "":
-                    return _format_error(f"{param.name} can't be {value!r}.")
+                    return get_error_answer(f"{param.name} can't be {value!r}.")
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
             elif param.location == "query":
                 query[param.name] = value
             elif param.location == "header" and param.name.lower() != self.placement.name.lower():
                 headers[param.name] = str(value)
         if "{" in path:
-            return _format_error(f"Missing a path parameter for {op.path}.")
+            return get_error_answer(f"Missing a path parameter for {op.path}.")
         if self.key:
             target = query if self.placement.location == "query" else headers
             target[self.placement.name] = f"{self.placement.prefix}{self.key}"
@@ -110,7 +110,7 @@ class OpenAPIIntegration(Integration):
             address = await asyncio.to_thread(resolve_public_address, str(url))
         except UserError as exc:
             logger.warning("[%s] %s refused: %s", self.name, op.tool_name, exc)
-            return _format_error(f"{self.label} could not be reached.")
+            return get_error_answer(f"{self.label} could not be reached.")
         headers["Host"] = url.netloc.decode("ascii")
         try:
             async with httpx2.AsyncClient(timeout=30, follow_redirects=False) as client:
@@ -125,10 +125,10 @@ class OpenAPIIntegration(Integration):
                     text = await get_capped_text(response)
         except httpx2.HTTPError as exc:
             logger.warning("[%s] %s failed: %s", self.name, op.tool_name, exc)
-            return _format_error(f"{self.label} could not be reached.")
+            return get_error_answer(f"{self.label} could not be reached.")
 
         if response.status_code >= 400:
-            return _format_error(
+            return get_error_answer(
                 f"{self.label} refused the request ({response.status_code}).",
                 detail=text[:2000],
             )
@@ -147,5 +147,5 @@ async def get_capped_text(response: httpx2.Response) -> str:
     return "".join(parts)
 
 
-def _format_error(message: str, detail: str = "") -> str:
+def get_error_answer(message: str, detail: str = "") -> str:
     return json.dumps({"error": message, "detail": detail} if detail else {"error": message})

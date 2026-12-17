@@ -51,7 +51,7 @@ class Operation:
         for param in self.parameters:
             schema = dict(param.schema)
             if param.description and "description" not in schema:
-                schema["description"] = _shorten(param.description)
+                schema["description"] = get_short_text(param.description)
             properties[param.name] = schema
             if param.required:
                 required.append(param.name)
@@ -144,9 +144,7 @@ def get_operations(spec: dict[str, Any], allowed: list[str] | None = None) -> li
             if (wanted and name not in wanted) or name in seen:
                 continue
             seen.add(name)
-            result.append(
-                _build_operation(RefResolver(spec, op_id), op_id, method, path, op, shared)
-            )
+            result.append(get_operation(RefResolver(spec, op_id), op_id, method, path, op, shared))
     return result
 
 
@@ -157,7 +155,7 @@ def to_tool_name(operation_id: str) -> str:
     return (name or "operation")[:60]
 
 
-def _build_operation(
+def get_operation(
     refs: RefResolver,
     op_id: str,
     method: Method,
@@ -205,7 +203,7 @@ def _build_operation(
         id=op_id,
         method=method,
         path=path,
-        description=_shorten(description),
+        description=get_short_text(description),
         parameters=list(params.values()),
         body_schema=body_schema,
         body_required=body_required,
@@ -254,6 +252,6 @@ class RefResolver:
         }
 
 
-def _shorten(text: str) -> str:
+def get_short_text(text: str) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= MAX_DESCRIPTION else text[: MAX_DESCRIPTION - 1] + "…"
