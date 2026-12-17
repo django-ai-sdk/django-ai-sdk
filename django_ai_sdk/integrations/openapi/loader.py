@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+MAX_RESPONSE_CHARS = 100_000
+TRUNCATED = f"\n[truncated after {MAX_RESPONSE_CHARS:,} characters]"
+
 
 class OpenAPIIntegration(Integration):
     """A REST API by its OpenAPI spec: each operation of the row a tool."""
@@ -40,6 +43,10 @@ class OpenAPIIntegration(Integration):
         self.owner_id = row.owner_id
         self.key = row.get_key()
         try:
+            if row.key and not self.key:
+                raise UserError(
+                    f"The stored key of {self.name!r} can't be decrypted; set it again."
+                )
             server, self.operations, self.placement = row.resolve()
             if self.key and self.placement.is_basic_auth:
                 self.key = base64.b64encode(self.key.encode()).decode()
@@ -107,25 +114,37 @@ class OpenAPIIntegration(Integration):
         headers["Host"] = url.netloc.decode("ascii")
         try:
             async with httpx2.AsyncClient(timeout=30, follow_redirects=False) as client:
-                response = await client.request(
+                async with client.stream(
                     op.method.upper(),
                     url.copy_with(host=address),
                     params=query or None,
                     json=arguments.get("body") if op.body_schema is not None else None,
                     headers=headers,
                     extensions={"sni_hostname": url.host},
-                )
+                ) as response:
+                    text = await _read_text(response)
         except httpx2.HTTPError as exc:
             logger.warning("[%s] %s failed: %s", self.name, op.tool_name, exc)
             return _error(f"{self.label} could not be reached.")
 
-        text = response.text
         if response.status_code >= 400:
             return _error(
                 f"{self.label} refused the request ({response.status_code}).",
                 detail=text[:2000],
             )
         return text or json.dumps({"status": "ok"})
+
+
+async def _read_text(response: httpx2.Response) -> str:
+    """The body as text, cut after MAX_RESPONSE_CHARS with a marker."""
+    parts: list[str] = []
+    size = 0
+    async for chunk in response.aiter_text():
+        parts.append(chunk)
+        size += len(chunk)
+        if size > MAX_RESPONSE_CHARS:
+            return "".join(parts)[:MAX_RESPONSE_CHARS] + TRUNCATED
+    return "".join(parts)
 
 
 def _error(message: str, detail: str = "") -> str:

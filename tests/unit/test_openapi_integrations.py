@@ -13,7 +13,11 @@ from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi import loader as loader_module
-from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
+from django_ai_sdk.integrations.openapi.loader import (
+    MAX_RESPONSE_CHARS,
+    TRUNCATED,
+    OpenAPIIntegration,
+)
 from django_ai_sdk.integrations.openapi.models import (
     OpenAPIIntegrationConfig,
 )
@@ -391,9 +395,12 @@ class TestSave:
         bad_spec.spec = "nope"
         bad_operations = config()
         bad_operations.operations = [{"id": "getPage"}]
+        bad_key = config()
+        bad_key.key = "sealed-with-another-secret-key"
         for row, message in [
             (bad_spec, "has no `paths`"),
             (bad_operations, "by id"),
+            (bad_key, "can't be decrypted"),
         ]:
             integration = row.to_integration()
             assert message in integration.detail
@@ -464,6 +471,14 @@ class TestCalls:
 
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
+
+    async def test_a_long_answer_is_cut(self, requests):
+        requests.respond(lambda request: httpx2.Response(200, text="x" * (MAX_RESPONSE_CHARS + 50)))
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = await tool.async_function(pageId="1")
+
+        assert result == "x" * MAX_RESPONSE_CHARS + TRUNCATED
 
     async def test_a_host_that_stops_resolving_is_not_called(self, requests, monkeypatch):
         tool = (await config().to_integration().get_tools())[0]
