@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 from cashews import Cache, CircuitBreakerOpen
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.icons import get_icon_url
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied, PermissionDomain
 
@@ -64,6 +65,11 @@ class Integration(UserOwned, ABC):
 
     #: Prepended to every tool's description.
     hint: str = ""
+
+    category: str = ""
+    description: str = ""
+    homepage: str = ""
+    simple_icon: str = ""
 
     permissions: list[type[BasePermission] | BasePermission] = []
     domain: PermissionDomain = PermissionDomain.INTEGRATIONS
@@ -122,6 +128,10 @@ class Integration(UserOwned, ABC):
     @property
     def kind(self) -> str:
         return "api"
+
+    @property
+    def icon_url(self) -> str:
+        return get_icon_url(self.simple_icon)
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None

@@ -39,6 +39,26 @@ get_integrations(["linear", "weather"])   ← integrations registry
 | `github` | MCP-backed | Issues, PRs, repos: connect to a GitHub MCP server |
 | `linear` | MCP-backed | Issues and projects: connect to a Linear MCP server |
 | `notion` | MCP-backed | Wiki and documents: connect to a Notion MCP server |
+| `aws_knowledge` | MCP-backed | Software development: connect to the AWS Knowledge MCP server |
+| `atlassian` | MCP-backed | Software development: connect to the Atlassian MCP server |
+| `box` | MCP-backed | Document management: connect to the Box MCP server |
+| `calendly` | MCP-backed | Scheduling: connect to the Calendly MCP server |
+| `canva` | MCP-backed | Design: connect to the Canva MCP server |
+| `cloudflare_docs` | MCP-backed | Documentation: connect to the Cloudflare Docs MCP server |
+| `cloudinary` | MCP-backed | Asset management: connect to the Cloudinary MCP server |
+| `figma` | MCP-backed | Design: connect to the Figma MCP server |
+| `google_bigquery` | MCP-backed | Data analysis: connect to the Google BigQuery MCP server |
+| `hubspot` | MCP-backed | CRM: connect to the HubSpot MCP server |
+| `hugging_face` | MCP-backed | Software development: connect to the Hugging Face MCP server |
+| `intercom` | MCP-backed | Customer support: connect to the Intercom MCP server |
+| `mercado_libre` | MCP-backed | E-commerce: connect to the Mercado Libre MCP server |
+| `paypal` | MCP-backed | Payments: connect to the PayPal MCP server |
+| `sentry` | MCP-backed | Software development: connect to the Sentry MCP server |
+| `square` | MCP-backed | Payments: connect to the Square MCP server |
+| `stack_overflow` | MCP-backed | Software development: connect to the Stack Overflow MCP server |
+| `stripe` | MCP-backed | Payments: connect to the Stripe MCP server |
+| `wix` | MCP-backed | CMS: connect to the Wix MCP server |
+| `zoom` | MCP-backed | Communication: connect to the Zoom MCP server |
 
 `weather` needs no setup and works as soon as it is installed. The MCP-backed ones connect to an MCP server you configure (see below).
 
@@ -320,5 +340,32 @@ An API-backed integration is the simplest kind. Create an app with two pieces:
 Add `"myapp.integrations.zendesk"` to `INSTALLED_APPS`, configure it under `AI_SDK_INTEGRATIONS["zendesk"]`, and list `"zendesk"` in any agent's `integrations`. For an MCP-backed integration instead, subclass `MCPIntegration` and point `config` at an `MCPIntegrationConfig`.
 
 See `django_ai_sdk/integrations/weather/` for a complete minimal example.
+
+### Catalogue fields
+
+To show an integration in a settings page or catalogue, set these class attributes. All are optional and default to `""`.
+
+```python
+class ZendeskIntegration(APIIntegration):
+    name = "zendesk"
+    label = "Zendesk"
+    category = "sales"
+    description = "Search and update support tickets."
+    homepage = "https://zendesk.com"
+    simple_icon = "zendesk"    # a Simple Icons slug: https://simpleicons.org
+```
+
+`GET /integrations/` returns them for every integration as `category`, `description`, `homepage` and `icon_url`. `description` is for people only; to give the model extra context for an integration's tools, set `hint`.
+
+Icons are not shipped in the package. Download them into `STATIC_ROOT` once per deploy:
+
+```bash
+python manage.py collectstatic --noinput
+python manage.py fetch_integration_icons
+```
+
+It fetches the SVG of every installed integration's `simple_icon` from [Simple Icons](https://simpleicons.org) and skips icons already stored; pass `--force` to fetch them again. Run it after `collectstatic`, since `collectstatic --clear` removes them. An icon that can't be fetched is reported and left out. `icon_url` is the stored icon's static URL, or `""` when there is none, so show no logo then. A running server looks up each icon once, so restart it after fetching.
+
+Every built-in MCP-backed integration has these fields set. AWS Knowledge, Canva and Mercado Libre have no `simple_icon`: their logos are not on Simple Icons. Their categories are `development`, `productivity`, `design`, `commerce`, `sales` and `data`; use these for your own integrations so a catalogue can group them.
 
 Integrations can also point the other way: `telegram`, `slack` and `github_events` receive events a platform pushes in, and an agent answers them in the same channel. See [Webhooks](../manual/webhooks.md).
