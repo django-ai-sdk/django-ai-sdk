@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import socket
 
 import pytest
 from django_ai_sdk.integrations.base import IntegrationStatus
@@ -10,7 +9,7 @@ from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
 from django_ai_sdk.integrations.registry import reset_registry
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
 both_apis = pytest.mark.parametrize(
     ("apis_url", "integrations_url"),
@@ -49,15 +48,6 @@ def _clean_registry():
     reset_registry()
     yield
     reset_registry()
-
-
-@pytest.fixture(autouse=True)
-def public_dns(monkeypatch):
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
-    )
 
 
 @pytest.fixture(autouse=True)

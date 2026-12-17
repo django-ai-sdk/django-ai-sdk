@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 
 import httpx2
 import pytest
@@ -17,7 +18,7 @@ from django_ai_sdk.integrations.openapi.models import (
 from django_ai_sdk.integrations.openapi.spec import operations, parse, tool_name
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
 SPEC = {
     "openapi": "3.0.3",
@@ -67,6 +68,24 @@ SPEC = {
         }
     },
 }
+
+
+def answer_dns(monkeypatch, *addresses):
+    """Each lookup answers with the next address; the last one stays."""
+    answers = list(addresses)
+
+    def getaddrinfo(*args, **kwargs):
+        address = answers.pop(0) if len(answers) > 1 else answers[0]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+def no_dns(monkeypatch):
+    def getaddrinfo(*args, **kwargs):
+        raise socket.gaierror("no answer")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
 
 
 @pytest.fixture(autouse=True)
@@ -212,6 +231,22 @@ class TestSave:
             row.save()
         assert not OpenAPIIntegrationConfig.objects.exists()
 
+    def test_a_host_that_does_not_resolve_is_refused(self, monkeypatch):
+        no_dns(monkeypatch)
+        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
+        with pytest.raises(ValidationError, match="can't be resolved"):
+            row.clean()
+        with pytest.raises(UserError, match="can't be resolved"):
+            row.save()
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
+    def test_a_host_that_resolves_to_a_private_address_is_refused(self, monkeypatch):
+        answer_dns(monkeypatch, "10.0.0.5")
+        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
+        with pytest.raises(UserError, match="non-public"):
+            row.save()
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
     def test_the_spec_gives_the_tools_and_the_address(self):
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
@@ -268,7 +303,9 @@ class TestCalls:
         assert json.loads(result) == {"ok": True}
         request = requests[0]
         assert request.method == "GET"
-        assert str(request.url) == "https://api.wiki.example/pages/a%2Fb?format=md"
+        assert str(request.url) == "https://93.184.216.34/pages/a%2Fb?format=md"
+        assert request.headers["Host"] == "api.wiki.example"
+        assert request.extensions["sni_hostname"] == "api.wiki.example"
         # The key wins over a header the model tried to set.
         assert request.headers["Authorization"] == "Bearer s3cret"
 
@@ -299,6 +336,35 @@ class TestCalls:
 
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
+
+    async def test_a_host_that_stops_resolving_is_not_called(self, requests, monkeypatch):
+        tool = (await config().to_integration().get_tools())[0]
+        no_dns(monkeypatch)
+
+        result = json.loads(await tool.async_function(pageId="1"))
+
+        assert "could not be reached" in result["error"]
+        assert "can't be resolved" in result["detail"]
+        assert requests == []
+
+    async def test_a_host_that_turns_private_is_not_called(self, requests, monkeypatch):
+        tool = (await config().to_integration().get_tools())[0]
+        answer_dns(monkeypatch, "10.0.0.5")
+
+        result = json.loads(await tool.async_function(pageId="1"))
+
+        assert "non-public" in result["detail"]
+        assert requests == []
+
+    async def test_the_call_goes_to_the_checked_address(self, requests, monkeypatch):
+        tool = (await config().to_integration().get_tools())[0]
+        answer_dns(monkeypatch, "93.184.216.34", "10.0.0.5")
+
+        await tool.async_function(pageId="1")
+
+        assert requests[0].url.host == "93.184.216.34"
+        assert requests[0].headers["Host"] == "api.wiki.example"
+        assert requests[0].extensions["sni_hostname"] == "api.wiki.example"
 
     @pytest.mark.parametrize("value", ["..", ".", ""])
     async def test_a_path_value_cannot_leave_its_path(self, requests, value):

@@ -11,13 +11,22 @@ _BLOCKED_HOSTNAME_SUFFIXES = (".local", ".internal", ".localhost")
 
 
 def validate_public_url(url: str) -> None:
-    """Raise UserError when url points at a local, internal or non-public host."""
+    """Raise UserError when url points at a local, internal, non-public or unresolvable host."""
+    resolve_public_address(url)
+
+
+def resolve_public_address(url: str) -> str:
+    """The address to connect to for url; UserError unless every address of its host is public."""
     host = (urlparse(url).hostname or "").lower()
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_HOSTNAME_SUFFIXES):
         raise UserError(f"{url!r} points at a local/internal hostname ({host!r})")
-    for ip in _resolve(host):
+    addresses = _resolve(host)
+    if not addresses:
+        raise UserError(f"{url!r} can't be resolved ({host!r})")
+    for ip in addresses:
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
             raise UserError(f"{url!r} resolves to a non-public address ({ip})")
+    return str(addresses[0])
 
 
 def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:

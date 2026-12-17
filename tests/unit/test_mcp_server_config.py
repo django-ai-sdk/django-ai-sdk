@@ -18,7 +18,7 @@ from django_ai_sdk.integrations.registry import (
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
 
 @pytest.fixture(autouse=True)
@@ -235,6 +235,16 @@ class TestUrlValidation:
         with pytest.raises(ValueError):
             await MCPServerConfig.objects.acreate(
                 name="ssrf-6", url="https://rebind.example.com/mcp", auth="static"
+            )
+
+    async def test_rejects_a_hostname_that_does_not_resolve(self, monkeypatch):
+        def no_answer(*args, **kwargs):
+            raise socket.gaierror("no answer")
+
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+        with pytest.raises(ValueError, match="can't be resolved"):
+            await MCPServerConfig.objects.acreate(
+                name="ssrf-7", url="https://gone.example.com/mcp", auth="static"
             )
 
     async def test_allows_a_public_hostname(self):

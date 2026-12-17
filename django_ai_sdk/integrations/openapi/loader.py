@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -10,6 +11,7 @@ import httpx2
 
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.integrations.base import Integration, IntegrationStatus
+from django_ai_sdk.integrations.security import resolve_public_address
 from django_ai_sdk.logger import get_logger
 
 if TYPE_CHECKING:
@@ -114,14 +116,22 @@ class OpenAPIIntegration(Integration):
         elif self.key and self.key_location == "query":
             query[self.key_name] = self.key
 
+        url = httpx2.URL(f"{self.base_url}{path}")
+        try:
+            address = await asyncio.to_thread(resolve_public_address, str(url))
+        except UserError as exc:
+            logger.warning("[%s] %s refused: %s", self.name, op.tool_name, exc)
+            return _error(f"{self.label} could not be reached.", detail=str(exc))
+        headers["Host"] = url.netloc.decode("ascii")
         try:
             async with httpx2.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
                 response = await client.request(
                     op.method.upper(),
-                    f"{self.base_url}{path}",
+                    url.copy_with(host=address),
                     params=query or None,
                     json=arguments.get("body") if op.body_schema is not None else None,
                     headers=headers,
+                    extensions={"sni_hostname": url.host},
                 )
         except httpx2.HTTPError as exc:
             logger.warning("[%s] %s failed: %s", self.name, op.tool_name, exc)

@@ -23,7 +23,7 @@ from django_ai_sdk.integrations.webhooks.views import receive
 
 from tests.factories.db import UserFactory
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
 SECRETS = {
     "BOT_TOKEN": "777:support",
