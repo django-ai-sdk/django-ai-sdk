@@ -93,6 +93,7 @@ class BulkConnectSerializer(serializers.Serializer):
 
 class IntegrationConnectSerializer(serializers.Serializer):
     return_url = serializers.CharField(required=False, default="")
+    key = serializers.CharField(required=False, trim_whitespace=False)
 
 
 class IntegrationCompleteSerializer(serializers.Serializer):

@@ -15,7 +15,7 @@ class IntegrationOut(BaseModel):
     status: IntegrationStatus
     supports_connect: bool = False
     supports_test: bool = True
-    #: "oauth" or None.
+    #: "oauth", "api_key" (the client asks for a key and sends it to connect) or None.
     connect_kind: str | None = None
     detail: str | None = None
     connected: bool | None = None
