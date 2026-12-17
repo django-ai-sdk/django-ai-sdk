@@ -16,7 +16,7 @@ def validate_public_url(url: str) -> None:
 
 
 def resolve_public_address(url: str) -> str:
-    """The address to connect to for url; UserError unless every address of its host is public."""
+    """The address to connect to for url, IPv4 if any; UserError unless every address is public."""
     host = (urlparse(url).hostname or "").lower()
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_HOSTNAME_SUFFIXES):
         raise UserError(f"{url!r} points at a local/internal hostname ({host!r})")
@@ -26,7 +26,8 @@ def resolve_public_address(url: str) -> str:
     for ip in addresses:
         if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
             raise UserError(f"{url!r} resolves to a non-public address ({ip})")
-    return str(addresses[0])
+    ipv4 = [ip for ip in addresses if ip.version == 4]
+    return str((ipv4 or addresses)[0])
 
 
 def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
