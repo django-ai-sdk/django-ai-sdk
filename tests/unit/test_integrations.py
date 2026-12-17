@@ -1994,6 +1994,51 @@ class TestIntegrationService:
         assert await IntegrationService.reconnect("nope", user) is None
 
 
+class TestKeyConnect:
+    class KeyedIntegration(APIIntegration):
+        permissions = [AllowAll]
+        name = "keyed"
+        tools = []
+        supports_connect = True
+        connect_kind = "api_key"
+
+        async def connect(
+            self, user, *, request=None, redirect_uri="", return_url="", credential=None
+        ):
+            self.keys[user.pk] = credential
+            return {"connected": True}
+
+    @pytest.fixture
+    def integration(self, client, db):
+        from tests.factories.db import UserFactory
+
+        integration = self.KeyedIntegration()
+        integration.keys = {}
+        register(integration)
+        client.force_login(UserFactory.create())
+        return integration
+
+    def post_key(self, client):
+        return client.post(
+            "/api/integrations/keyed/connect", {"key": "my-key"}, content_type="application/json"
+        )
+
+    def test_a_key_connects_an_api_key_integration(self, client, integration):
+        response = self.post_key(client)
+
+        assert response.status_code == 200, response.content
+        assert response.json() == {"redirect_url": None, "connected": True}
+        assert list(integration.keys.values()) == ["my-key"]
+
+    def test_a_key_is_refused_by_another_kind(self, client, integration):
+        integration.connect_kind = "oauth"
+
+        response = self.post_key(client)
+
+        assert response.status_code == 400
+        assert integration.keys == {}
+
+
 class TestIntegrationPermissions:
     async def test_no_user_gets_no_integration_tools_by_default(self):
         from django_ai_sdk.agents.base import Agent

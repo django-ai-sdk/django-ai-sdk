@@ -4,6 +4,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import async_to_sync
+from django.urls import NoReverseMatch, reverse
 
 from django_ai_sdk.integrations.base import IntegrationNotConnectable, IntegrationStatus
 from django_ai_sdk.integrations.registry import get_all_integrations, get_integrations
@@ -79,6 +80,7 @@ class IntegrationService:
         request: HttpRequest,
         redirect_uri: str,
         return_url: str = "",
+        credential: str | None = None,
     ) -> dict[str, Any] | None:
         """None if unknown; raises PermissionDenied or IntegrationNotConnectable."""
         integration = await cls.get(name)
@@ -86,8 +88,14 @@ class IntegrationService:
             return None
         if not await integration.has_perms(user, Operation.MANAGE_INTEGRATION):
             raise PermissionDenied(f"Not permitted to manage {name!r}")
+        if credential is not None and integration.connect_kind != "api_key":
+            raise IntegrationNotConnectable(f"{name!r} does not take a key")
         return await integration.connect(
-            user, request=request, redirect_uri=redirect_uri, return_url=return_url
+            user,
+            request=request,
+            redirect_uri=redirect_uri,
+            return_url=return_url,
+            credential=credential,
         )
 
     @classmethod
@@ -132,6 +140,15 @@ class IntegrationService:
         if not await integration.has_perms(user, Operation.USE_INTEGRATION):
             raise PermissionDenied(f"Not permitted to use {name!r}")
         return await integration.test(user)
+
+
+def get_oauth_callback_url(request: HttpRequest, name: str) -> str:
+    """The OAuth callback URL for name; empty without the MCP app's urls."""
+    try:
+        path = reverse("integrations_mcp:oauth-callback", kwargs={"server_name": name})
+    except NoReverseMatch:
+        return ""
+    return request.build_absolute_uri(path)
 
 
 list_integrations_for_user = async_to_sync(IntegrationService.list_for_user)

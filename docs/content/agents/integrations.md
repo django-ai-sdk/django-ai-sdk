@@ -284,6 +284,7 @@ An API-backed integration is the simplest kind. Create an app with two pieces:
    - `tools`: entries are either a `haystack.Tool` instance or a function decorated with `@tool` (schema inferred from its signature).
    - `health_check`: optional async, no-arg callable that raises on failure. It drives `get_status()`.
    - Credentials come from `self.secret("TOKEN")`, reading `AI_SDK_INTEGRATIONS["zendesk"]["TOKEN"]`. Check the result and set `self.detail` rather than raising, so a missing credential degrades the integration instead of crashing it.
+   - Each person's own key: set `supports_connect = True` and `connect_kind = "api_key"`. The client asks for the key and posts it as `{"key": "…"}` to `/integrations/<name>/connect/`; your `connect(user, credential=…)` stores it and returns `{"connected": True}`.
 
 2. **The app config (`apps.py`)**
 

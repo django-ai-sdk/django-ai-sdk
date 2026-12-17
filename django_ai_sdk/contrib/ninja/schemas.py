@@ -343,6 +343,8 @@ class DetailOut(Schema):
 
 class ConnectIn(Schema):
     return_url: str = ""
+    #: The person's own key, for an integration with connect_kind="api_key".
+    key: str | None = None
 
 
 class CompleteIn(Schema):
@@ -351,9 +353,10 @@ class CompleteIn(Schema):
 
 
 class ConnectOut(Schema):
-    """Where the client should go to complete a connection (e.g. an OAuth redirect)."""
+    """The OAuth redirect to follow, or connected=True when a key was stored."""
 
-    redirect_url: str
+    redirect_url: str | None = None
+    connected: bool = False
 
 
 class StatusOut(Schema):
