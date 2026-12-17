@@ -5,13 +5,16 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
 from django_ai_sdk.errors import UserError
 
-METHODS = ("get", "post", "put", "patch", "delete")
+type Method = Literal["get", "post", "put", "patch", "delete"]
+type ParameterLocation = Literal["path", "query", "header"]
+
+METHODS: tuple[Method, ...] = ("get", "post", "put", "patch", "delete")
 MAX_REF_DEPTH = 6
 MAX_SCHEMA_NODES = 10_000
 MAX_DESCRIPTION = 600
@@ -21,7 +24,7 @@ FORMATS = frozenset("date date-time duration email hostname ipv4 ipv6 time uri u
 @dataclass
 class Parameter:
     name: str
-    location: str
+    location: ParameterLocation
     required: bool
     schema: dict[str, Any]
     description: str = ""
@@ -30,7 +33,7 @@ class Parameter:
 @dataclass
 class Operation:
     id: str
-    method: str
+    method: Method
     path: str
     description: str
     parameters: list[Parameter] = field(default_factory=list)
@@ -62,11 +65,11 @@ class Operation:
         return schema
 
 
-@dataclass
+@dataclass(frozen=True)
 class KeyPlacement:
     """Where a request carries the key: a header or query parameter, after a prefix."""
 
-    location: str
+    location: Literal["header", "query"]
     name: str
     prefix: str = ""
     is_basic_auth: bool = False
@@ -157,7 +160,7 @@ def to_tool_name(operation_id: str) -> str:
 def _build_operation(
     refs: RefResolver,
     op_id: str,
-    method: str,
+    method: Method,
     path: str,
     op: dict[str, Any],
     shared: list[Any],
