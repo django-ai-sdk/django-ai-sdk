@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.integrations.openapi.spec import (
+    MAX_SPEC_LENGTH,
     Operation,
     OperationSummary,
     get_operation_summaries,
@@ -82,7 +83,7 @@ class OpenAPIIntegrationOut(BaseModel):
 class OpenAPIIntegrationUpdateIn(BaseModel):
     label: str = Field(default="", max_length=200)
     hint: str = ""
-    spec: str = ""
+    spec: str = Field(default="", max_length=MAX_SPEC_LENGTH)
     base_url: str = Field(default="", max_length=200)
     operations: list[str] = []
     key: str = ""
@@ -92,8 +93,8 @@ class OpenAPIIntegrationUpdateIn(BaseModel):
 
 class OpenAPIIntegrationCreateIn(OpenAPIIntegrationUpdateIn):
     name: str = Field(pattern=r"^[-a-zA-Z0-9_]+$", max_length=50)
-    spec: str = Field(min_length=1)
+    spec: str = Field(min_length=1, max_length=MAX_SPEC_LENGTH)
 
 
 class OpenAPISpecIn(BaseModel):
-    spec: str = Field(min_length=1)
+    spec: str = Field(min_length=1, max_length=MAX_SPEC_LENGTH)

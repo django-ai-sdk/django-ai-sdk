@@ -21,6 +21,7 @@ METHODS: tuple[Method, ...] = ("get", "post", "put", "patch", "delete")
 MAX_REF_DEPTH = 6
 MAX_SCHEMA_NODES = 10_000
 MAX_DESCRIPTION = 600
+MAX_SPEC_LENGTH = 16 * 1024 * 1024
 FORMATS = frozenset("date date-time duration email hostname ipv4 ipv6 time uri uuid".split())
 
 
@@ -115,6 +116,8 @@ def read_key_placement(spec: dict[str, Any]) -> KeyPlacement:
 
 def parse_spec(text: str) -> dict[str, Any]:
     """A spec from JSON or YAML text; raises UserError when it isn't one."""
+    if len(text or "") > MAX_SPEC_LENGTH:
+        raise UserError(f"The OpenAPI spec is longer than {MAX_SPEC_LENGTH:,} characters.")
     text = (text or "").strip()
     if not text:
         raise UserError("The OpenAPI spec is empty.")

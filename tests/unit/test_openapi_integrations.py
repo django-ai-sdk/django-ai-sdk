@@ -24,6 +24,7 @@ from django_ai_sdk.integrations.openapi.models import (
 )
 from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
+    MAX_SPEC_LENGTH,
     KeyPlacement,
     read_key_placement,
     get_operation_summaries,
@@ -319,6 +320,7 @@ class TestSave:
         [
             ({"spec": "nope"}, "has no `paths`"),
             ({"spec": "a: [unclosed"}, "neither valid JSON nor YAML"),
+            ({"spec": json.dumps(SPEC) + " " * MAX_SPEC_LENGTH}, "longer than"),
             ({"operations": ["unknown"]}, "none of the chosen operations"),
             ({"operations": [1]}, "by id"),
             ({"operations": "getPage"}, "by id"),
