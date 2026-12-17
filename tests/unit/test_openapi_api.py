@@ -194,7 +194,7 @@ class TestCreate:
 @both_apis
 class TestSpecSize:
     @pytest.fixture(autouse=True)
-    def _large_bodies(self, settings):
+    def allow_large_bodies(self, settings):
         settings.DATA_UPLOAD_MAX_MEMORY_SIZE = None
 
     def test_a_spec_over_the_limit_is_refused(
