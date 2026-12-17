@@ -6,7 +6,7 @@ import socket
 import pytest
 from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
-from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken, MCPServerConfig
 from django_ai_sdk.integrations.models import IntegrationAccount
 from django_ai_sdk.integrations.registry import reset_registry
 
@@ -360,3 +360,16 @@ def test_deleting_the_owner_deletes_their_servers(owner, private_server, shared_
     owner.delete()
 
     assert list(MCPServerConfig.objects.values_list("name", flat=True)) == ["shared-docs"]
+
+
+def test_deleting_a_server_deletes_its_stored_tokens(owner, private_server, shared_server):
+    MCPOAuthToken.objects.create(user=owner, server_name="private-wiki", access_token="a")
+    MCPOAuthToken.objects.create(user=owner, server_name="shared-docs", access_token="b")
+    MCPOAuthClient.objects.create(
+        server_name="private-wiki", client_id="c", redirect_uri="https://studio.example.com/cb"
+    )
+
+    private_server.delete()
+
+    assert list(MCPOAuthToken.objects.values_list("server_name", flat=True)) == ["shared-docs"]
+    assert not MCPOAuthClient.objects.exists()

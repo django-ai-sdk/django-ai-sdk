@@ -162,7 +162,7 @@ An `MCPServerConfig` row has an optional `owner`:
 
 - Without one, the server is shared: everyone allowed to use integrations gets it.
 - With one, only that owner sees it, in `GET /integrations/` too, gets its tools and connects it. Superusers don't see other users' servers.
-- Deleting the owner deletes their servers.
+- Deleting the owner deletes their servers. Deleting a server deletes the OAuth tokens users stored for it.
 
 ### Managing MCP servers through the API
 
