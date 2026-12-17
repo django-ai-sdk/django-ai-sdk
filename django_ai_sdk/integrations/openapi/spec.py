@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 
 from django_ai_sdk.errors import UserError
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 type Method = Literal["get", "post", "put", "patch", "delete"]
 type ParameterLocation = Literal["path", "query", "header"]
@@ -63,6 +66,16 @@ class Operation:
         if required:
             schema["required"] = required
         return schema
+
+
+@dataclass(frozen=True)
+class OperationSummary:
+    id: str
+    description: str
+
+    @property
+    def tool_name(self) -> str:
+        return to_tool_name(self.id)
 
 
 @dataclass(frozen=True)
@@ -128,8 +141,24 @@ def get_default_base_url(spec: dict[str, Any]) -> str:
 
 def get_operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[Operation]:
     """Every operation in the spec, or only those in `allowed` (ids or tool names)."""
+    return [
+        get_operation(RefResolver(spec, op_id), op_id, method, path, op, shared)
+        for op_id, method, path, op, shared in _iter_operations(spec, allowed)
+    ]
+
+
+def get_operation_summaries(spec: dict[str, Any]) -> list[OperationSummary]:
+    """Every operation in the spec by id and description, without reading its schemas."""
+    return [
+        OperationSummary(id=op_id, description=_get_description(method, path, op))
+        for op_id, method, path, op, _ in _iter_operations(spec)
+    ]
+
+
+def _iter_operations(
+    spec: dict[str, Any], allowed: list[str] | None = None
+) -> Iterator[tuple[str, Method, str, dict[str, Any], list[Any]]]:
     wanted = {to_tool_name(name) for name in allowed or []}
-    result: list[Operation] = []
     seen: set[str] = set()
     for path, item in spec["paths"].items():
         if not isinstance(item, dict):
@@ -144,8 +173,7 @@ def get_operations(spec: dict[str, Any], allowed: list[str] | None = None) -> li
             if (wanted and name not in wanted) or name in seen:
                 continue
             seen.add(name)
-            result.append(get_operation(RefResolver(spec, op_id), op_id, method, path, op, shared))
-    return result
+            yield op_id, method, path, op, shared
 
 
 def to_tool_name(operation_id: str) -> str:
@@ -195,19 +223,20 @@ def get_operation(
             body_schema = get_schema_or_default(json_body.get("schema"), "object")
             body_required = bool(body.get("required"))
 
-    description = (
-        " ".join(part for part in (op.get("summary"), op.get("description")) if part)
-        or f"{method.upper()} {path}"
-    )
     return Operation(
         id=op_id,
         method=method,
         path=path,
-        description=get_short_text(description),
+        description=_get_description(method, path, op),
         parameters=list(params.values()),
         body_schema=body_schema,
         body_required=body_required,
     )
+
+
+def _get_description(method: Method, path: str, op: dict[str, Any]) -> str:
+    description = " ".join(part for part in (op.get("summary"), op.get("description")) if part)
+    return get_short_text(description or f"{method.upper()} {path}")
 
 
 def get_schema_or_default(schema: Any, default_type: str) -> dict[str, Any]:

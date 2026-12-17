@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
@@ -25,6 +26,7 @@ from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
     KeyPlacement,
     read_key_placement,
+    get_operation_summaries,
     get_operations,
     parse_spec,
     to_tool_name,
@@ -114,6 +116,7 @@ class Sent(list):
     def __init__(self):
         super().__init__()
         self.answer = lambda request: httpx2.Response(200, json={"ok": True})
+        self.clients: list[httpx2.AsyncClient] = []
 
     def respond(self, answer):
         self.answer = answer
@@ -130,7 +133,8 @@ def requests(monkeypatch):
     real = httpx2.AsyncClient
 
     def client(*args, **kwargs):
-        return real(*args, transport=httpx2.MockTransport(handler), **kwargs)
+        sent.clients.append(real(*args, transport=httpx2.MockTransport(handler), **kwargs))
+        return sent.clients[-1]
 
     monkeypatch.setattr(loader_module.httpx2, "AsyncClient", client)
     return sent
@@ -260,6 +264,15 @@ class TestSpec:
             "pageId": {"type": "string"},
             "body": {"type": "object"},
         }
+
+    def test_summaries_match_the_operations(self):
+        spec = parse_spec(json.dumps(SPEC))
+
+        summaries = get_operation_summaries(spec)
+
+        assert [(s.id, s.tool_name, s.description) for s in summaries] == [
+            (op.id, op.tool_name, op.description) for op in get_operations(spec)
+        ]
 
     def test_allowed_operations(self):
         assert [operation.tool_name for operation in get_operations(SPEC, ["createPage"])] == ["create_page"]
@@ -482,6 +495,44 @@ class TestCalls:
         result = json.loads(await tool.async_function(pageId="1"))
 
         assert result == {"error": "Wiki could not be reached."}
+
+    @pytest.mark.parametrize(("status", "level"), [(404, logging.INFO), (503, logging.WARNING)])
+    async def test_a_refused_request_is_logged_without_body_or_key(
+        self, requests, caplog, status, level
+    ):
+        requests.respond(lambda request: httpx2.Response(status, text="secret body"))
+        tool = (await config().to_integration().get_tools())[0]
+
+        with caplog.at_level(logging.INFO, logger=loader_module.__name__):
+            await tool.async_function(pageId="1")
+
+        assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+            (level, f"[wiki] get_page answered {status}")
+        ]
+
+    async def test_calls_share_one_client_until_reconnect(self, requests):
+        integration = config().to_integration()
+        tool = (await integration.get_tools())[0]
+
+        await tool.async_function(pageId="1")
+        await tool.async_function(pageId="2")
+        assert len(requests) == 2
+        assert len(requests.clients) == 1
+
+        await integration.reconnect()
+        assert requests.clients[0].is_closed
+        await tool.async_function(pageId="3")
+        assert len(requests.clients) == 2
+
+    def test_each_event_loop_gets_its_own_client(self, requests):
+        integration = config().to_integration()
+        tool = asyncio.run(integration.get_tools())[0]
+
+        first = asyncio.run(tool.async_function(pageId="1"))
+        second = asyncio.run(tool.async_function(pageId="2"))
+
+        assert json.loads(first) == json.loads(second) == {"ok": True}
+        assert len(requests.clients) == 2
 
     async def test_an_empty_answer_reads_as_ok(self, requests):
         requests.respond(lambda request: httpx2.Response(204))
