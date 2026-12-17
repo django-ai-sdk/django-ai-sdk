@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -11,6 +12,7 @@ import httpx2
 
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.integrations.base import Integration, IntegrationStatus
+from django_ai_sdk.integrations.openapi.spec import BEARER
 from django_ai_sdk.integrations.security import resolve_public_address
 from django_ai_sdk.logger import get_logger
 
@@ -35,15 +37,14 @@ class OpenAPIIntegration(Integration):
         self.name = row.name
         self.label = row.label or row.name.title()
         self.hint = row.hint
-        self.key_location = row.key_location
-        self.key_name = row.key_name
-        self.key_prefix = row.key_prefix
         self.key = row.get_key()
         # A row saved around save() (update(), a fixture) may hold a bad spec.
         try:
             server, self.ops = row.resolve()
+            self.placement = row.key_placement()
         except UserError as exc:
             server, self.ops, self.detail = "", [], str(exc)
+            self.placement = BEARER
         self.base_url = server.rstrip("/")
 
     async def get_tools(
@@ -107,14 +108,17 @@ class OpenAPIIntegration(Integration):
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
             elif param.location == "query":
                 query[param.name] = value
-            elif param.location == "header" and param.name.lower() != self.key_name.lower():
+            elif param.location == "header" and param.name.lower() != self.placement.name.lower():
                 headers[param.name] = str(value)
         if "{" in path:
             return _error(f"Missing a path parameter for {op.path}.")
-        if self.key and self.key_location == "header":
-            headers[self.key_name] = f"{self.key_prefix}{self.key}"
-        elif self.key and self.key_location == "query":
-            query[self.key_name] = self.key
+        if self.key:
+            placement = self.placement
+            key = base64.b64encode(self.key.encode()).decode() if placement.basic else self.key
+            if placement.location == "query":
+                query[placement.name] = key
+            else:
+                headers[placement.name] = f"{placement.prefix}{key}"
 
         url = httpx2.URL(f"{self.base_url}{path}")
         try:

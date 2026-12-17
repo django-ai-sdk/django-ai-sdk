@@ -10,8 +10,10 @@ from django.db import models
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi.spec import (
+    KeyPlacement,
     Operation,
     default_base_url,
+    key_placement,
     operations,
     parse,
 )
@@ -22,8 +24,6 @@ from django_ai_sdk.integrations.security import validate_public_url
 
 class OpenAPIIntegrationConfig(UserOwnedModel):
     """A REST API as an integration: each operation of its OpenAPI spec a tool."""
-
-    KEY_LOCATIONS = [("header", "Header"), ("query", "Query parameter")]
 
     name = models.SlugField(
         unique=True, help_text="Registry key, e.g. 'wiki'. Prefixes the tool names."
@@ -39,13 +39,6 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
     )
     operations = models.JSONField(
         default=list, blank=True, help_text="Operation ids to offer; empty = all."
-    )
-    key_location = models.CharField(max_length=20, choices=KEY_LOCATIONS, default="header")
-    key_name = models.CharField(
-        max_length=100, default="Authorization", help_text="The header or query parameter."
-    )
-    key_prefix = models.CharField(
-        max_length=50, blank=True, default="Bearer ", help_text="Put before the key."
     )
     key = models.TextField(blank=True, help_text="Encrypted. Empty for an open API.")
     enabled = models.BooleanField(
@@ -93,6 +86,10 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
             raise UserError('List the operations by id, e.g. ["getPage"].')
         spec = parse(self.spec)
         return self.base_url or default_base_url(spec), operations(spec, self.operations)
+
+    def key_placement(self) -> KeyPlacement:
+        """Where calls carry the key, by the spec's security schemes."""
+        return key_placement(parse(self.spec))
 
     def read_spec(self) -> None:
         """Raises UserError unless the spec can work: an https address and operations.

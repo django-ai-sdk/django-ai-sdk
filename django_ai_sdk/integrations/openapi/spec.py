@@ -76,6 +76,41 @@ class Operation:
         return schema
 
 
+@dataclass
+class KeyPlacement:
+    """Where a request carries the key: a header or query parameter, after a prefix."""
+
+    location: str
+    name: str
+    prefix: str = ""
+    basic: bool = False
+
+
+BEARER = KeyPlacement("header", "Authorization", "Bearer ")
+
+
+def key_placement(spec: dict[str, Any]) -> KeyPlacement:
+    """The spec's first usable security scheme; a bearer header when it names none."""
+    schemes = (spec.get("components") or {}).get("securitySchemes") or {}
+    if not isinstance(schemes, dict):
+        return BEARER
+    required = [
+        name for item in spec.get("security") or [] if isinstance(item, dict) for name in item
+    ]
+    for name in [*required, *schemes]:
+        scheme = schemes.get(name)
+        if not isinstance(scheme, dict):
+            continue
+        kind = scheme.get("type")
+        if kind == "apiKey" and scheme.get("in") in ("header", "query") and scheme.get("name"):
+            return KeyPlacement(scheme["in"], str(scheme["name"]))
+        if kind == "http" and str(scheme.get("scheme", "")).lower() == "basic":
+            return KeyPlacement("header", "Authorization", "Basic ", basic=True)
+        if kind in ("http", "oauth2", "openIdConnect"):
+            return BEARER
+    return BEARER
+
+
 def parse(text: str) -> dict[str, Any]:
     """A spec from JSON or YAML text; raises UserError when it isn't one."""
     text = (text or "").strip()

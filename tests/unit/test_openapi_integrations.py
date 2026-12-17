@@ -16,7 +16,14 @@ from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import (
     OpenAPIIntegrationConfig,
 )
-from django_ai_sdk.integrations.openapi.spec import operations, parse, tool_name
+from django_ai_sdk.integrations.openapi.spec import (
+    BEARER,
+    KeyPlacement,
+    key_placement,
+    operations,
+    parse,
+    tool_name,
+)
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
@@ -207,6 +214,48 @@ class TestSpec:
         assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
 
 
+class TestKeyPlacement:
+    @pytest.mark.parametrize(
+        ("schemes", "security", "expected"),
+        [
+            ({}, None, BEARER),
+            (
+                {"k": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+                None,
+                KeyPlacement("header", "X-Key"),
+            ),
+            (
+                {"b": {"type": "http", "scheme": "basic"}},
+                None,
+                KeyPlacement("header", "Authorization", "Basic ", basic=True),
+            ),
+            ({"o": {"type": "oauth2"}}, None, BEARER),
+            (
+                {
+                    "q": {"type": "apiKey", "in": "query", "name": "key"},
+                    "h": {"type": "apiKey", "in": "header", "name": "X-Key"},
+                },
+                [{"h": []}],
+                KeyPlacement("header", "X-Key"),
+            ),
+            ({"c": {"type": "apiKey", "in": "cookie", "name": "sid"}}, None, BEARER),
+        ],
+    )
+    def test_from_the_security_schemes(self, schemes, security, expected):
+        spec = {"components": {"securitySchemes": schemes}}
+        if security:
+            spec["security"] = security
+        assert key_placement(spec) == expected
+
+    async def test_basic_auth_sends_the_key_encoded(self, requests):
+        spec = {**SPEC, "components": {"securitySchemes": {"b": {"type": "http", "scheme": "basic"}}}}
+        row = config(spec=json.dumps(spec))
+        row.set_key("me:pw")
+        tool = (await row.to_integration().get_tools())[0]
+        await tool.async_function(pageId="1")
+        assert requests[0].headers["Authorization"] == "Basic bWU6cHc="
+
+
 class TestSave:
     @pytest.mark.parametrize(
         ("fields", "message"),
@@ -317,7 +366,7 @@ class TestSave:
 
 class TestCalls:
     async def test_builds_the_request(self, requests):
-        row = config(key_prefix="Bearer ")
+        row = config()
         tools = {tool.name: tool for tool in await row.to_integration().get_tools()}
 
         result = await tools["get_page"].async_function(
@@ -347,7 +396,14 @@ class TestCalls:
         assert requests[1].headers["X-Api-Version"] == "2026-01-01"
 
     async def test_key_in_the_query(self, requests):
-        row = config(key_location="query", key_name="api_key", key_prefix="")
+        spec = {
+            **SPEC,
+            "components": {
+                **SPEC["components"],
+                "securitySchemes": {"key": {"type": "apiKey", "in": "query", "name": "api_key"}},
+            },
+        }
+        row = config(spec=json.dumps(spec))
         tool = (await row.to_integration().get_tools())[0]
         await tool.async_function(pageId="1")
         assert requests[0].url.params["api_key"] == "s3cret"

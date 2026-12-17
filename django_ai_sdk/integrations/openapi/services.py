@@ -11,7 +11,6 @@ from django_ai_sdk.permissions import PermissionDenied
 from django_ai_sdk.utils import is_signed_in
 
 if TYPE_CHECKING:
-    from django_ai_sdk.integrations.openapi.schemas import KeyLocation
     from django_ai_sdk.types import UserType
 
 
@@ -21,9 +20,6 @@ class OpenAPIIntegrationUpdateData(TypedDict, total=False):
     spec: str
     base_url: str
     operations: list[str]
-    key_location: KeyLocation
-    key_name: str
-    key_prefix: str
     key: str
     enabled: bool
     shared: bool

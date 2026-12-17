@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
@@ -11,8 +11,6 @@ from django_ai_sdk.integrations.openapi.spec import operations, parse
 if TYPE_CHECKING:
     from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
     from django_ai_sdk.types import UserType
-
-KeyLocation = Literal["header", "query"]
 
 
 class OpenAPIOperationOut(BaseModel):
@@ -37,9 +35,6 @@ class OpenAPIIntegrationOut(BaseModel):
     hint: str
     base_url: str
     operations: list[str]
-    key_location: KeyLocation
-    key_name: str
-    key_prefix: str
     enabled: bool
     shared: bool
     can_manage: bool
@@ -61,9 +56,6 @@ class OpenAPIIntegrationOut(BaseModel):
             hint=config.hint,
             base_url=config.base_url,
             operations=list(config.operations or []),
-            key_location=cast("KeyLocation", config.key_location),
-            key_name=config.key_name,
-            key_prefix=config.key_prefix,
             enabled=config.enabled,
             shared=config.owner_id is None,
             can_manage=config.is_manageable_by(user),
@@ -80,9 +72,6 @@ class OpenAPIIntegrationUpdateIn(BaseModel):
     spec: str = ""
     base_url: str = Field(default="", max_length=200)
     operations: list[str] = []
-    key_location: KeyLocation = "header"
-    key_name: str = Field(default="Authorization", min_length=1, max_length=100)
-    key_prefix: str = Field(default="Bearer ", max_length=50)
     key: str = ""
     enabled: bool = True
     shared: bool = False
