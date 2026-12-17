@@ -199,7 +199,7 @@ For every registered integration it calls `refresh()` (a no-op without credentia
 
 ## REST APIs by their OpenAPI spec
 
-An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` and create `OpenAPIIntegrationConfig` rows, from the admin or your own staff screens. Enabled rows join the registry like database MCP servers, without a restart.
+An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` and create `OpenAPIIntegrationConfig` rows, from the admin or [the API](#managing-apis-through-the-api). Enabled rows join the registry like database MCP servers, without a restart.
 
 ```python
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
@@ -222,6 +222,23 @@ The spec is checked when the row is saved: a spec that can't work (it doesn't pa
 The API's address must be public https; local and internal hosts are refused, so a key can't be sent into your own network.
 
 Like an MCP server, a row takes an optional `owner` (see [Declaring MCP servers in the database](#declaring-mcp-servers-in-the-database)), and the admin refuses a name another integration already uses.
+
+### Managing APIs through the API
+
+With `django_ai_sdk.integrations.openapi` installed, the integrations router (Ninja) and `OpenAPIIntegrationViewSet` (DRF) let users add their own APIs, with the same rules as [MCP servers](#managing-mcp-servers-through-the-api):
+
+| Method and path | Does |
+|---|---|
+| `GET /integrations/apis/` | The caller's APIs and the shared ones. |
+| `POST /integrations/apis/` | Adds an API owned by the caller. 201. |
+| `POST /integrations/apis/preview/` | The operations of `{"spec": "…"}`, to choose `operations` from before saving. |
+| `GET /integrations/apis/{name}/` | One API. |
+| `PATCH /integrations/apis/{name}/` | Changes the fields sent. |
+| `DELETE /integrations/apis/{name}/` | Deletes it. 204. |
+
+An API reads as its fields without `spec` and `key`, plus `shared`, `can_manage`, `has_key` and `spec_operations`: every operation of the stored spec. A request body takes `name` and `spec` (both required on create) and the other fields; a blank or missing `key` keeps the stored one. A spec that can't work is a 400 with what is wrong.
+
+`OpenAPIIntegrationService` in `django_ai_sdk.integrations.openapi.services` does the same from your own views.
 
 ---
 

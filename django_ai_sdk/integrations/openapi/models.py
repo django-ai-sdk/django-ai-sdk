@@ -8,7 +8,6 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from django_ai_sdk.errors import UserError
-from django_ai_sdk.integrations.base import UserOwned
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi.spec import (
     Operation,
@@ -16,11 +15,12 @@ from django_ai_sdk.integrations.openapi.spec import (
     operations,
     parse,
 )
+from django_ai_sdk.integrations.rows import UserOwnedModel
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.integrations.security import validate_public_url
 
 
-class OpenAPIIntegrationConfig(UserOwned, models.Model):
+class OpenAPIIntegrationConfig(UserOwnedModel):
     """A REST API as an integration: each operation of its OpenAPI spec a tool."""
 
     KEY_LOCATIONS = [("header", "Header"), ("query", "Query parameter")]

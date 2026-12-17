@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import Any
 
 from django.conf import settings
 from django.db import models
-from django.db.models import Q
 from django.utils import timezone as tz
 
-from django_ai_sdk.integrations.base import UserOwned
+from django_ai_sdk.integrations.rows import UserOwnedModel
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.integrations.security import validate_public_url
 from django_ai_sdk.logger import get_logger
-
-if TYPE_CHECKING:
-    from django_ai_sdk.types import UserType
 
 logger = get_logger(__name__)
 
@@ -96,24 +92,7 @@ class MCPOAuthClient(models.Model):
         )
 
 
-class MCPServerQuerySet(models.QuerySet["MCPServerConfig"]):
-    def usable_by(self, user: UserType) -> Self:
-        if user is None or not user.is_authenticated:
-            return self.filter(owner=None)
-        return self.filter(Q(owner=None) | Q(owner=user))
-
-
-if TYPE_CHECKING:
-
-    class MCPServerManager(models.Manager["MCPServerConfig"]):
-        def get_queryset(self) -> MCPServerQuerySet: ...
-        def usable_by(self, user: UserType) -> MCPServerQuerySet: ...
-
-else:
-    MCPServerManager = models.Manager.from_queryset(MCPServerQuerySet)
-
-
-class MCPServerConfig(UserOwned, models.Model):
+class MCPServerConfig(UserOwnedModel):
     """One MCP server declared as data; never overrides an installed-app integration."""
 
     AUTH_CHOICES = [
@@ -161,8 +140,6 @@ class MCPServerConfig(UserOwned, models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     owner_id: int | None
-
-    objects: ClassVar[MCPServerManager] = MCPServerManager()
 
     class Meta:
         app_label = "django_ai_sdk_mcp"

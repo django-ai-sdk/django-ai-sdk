@@ -212,6 +212,31 @@ class MCPServerCreateSerializer(MCPServerUpdateSerializer):
     url = serializers.URLField(max_length=200)
 
 
+class OpenAPIIntegrationUpdateSerializer(serializers.Serializer):
+    label = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    hint = serializers.CharField(required=False, allow_blank=True)
+    spec = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    base_url = serializers.URLField(required=False, allow_blank=True, max_length=200)
+    operations = serializers.ListField(child=serializers.CharField(), required=False)
+    key_location = serializers.ChoiceField(choices=["header", "query"], required=False)
+    key_name = serializers.CharField(required=False, max_length=100)
+    key_prefix = serializers.CharField(
+        required=False, allow_blank=True, max_length=50, trim_whitespace=False
+    )
+    key = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    enabled = serializers.BooleanField(required=False)
+    shared = serializers.BooleanField(required=False)
+
+
+class OpenAPIIntegrationCreateSerializer(OpenAPIIntegrationUpdateSerializer):
+    name = serializers.SlugField(max_length=50)
+    spec = serializers.CharField(trim_whitespace=False)
+
+
+class OpenAPISpecSerializer(serializers.Serializer):
+    spec = serializers.CharField(trim_whitespace=False)
+
+
 class WorkflowDefinitionField(serializers.JSONField):
     def to_internal_value(self, data: Any) -> WorkflowDefinition:
         try:

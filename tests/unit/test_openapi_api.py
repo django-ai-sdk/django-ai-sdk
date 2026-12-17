@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import json
+import socket
+
+import pytest
+from django_ai_sdk.integrations.base import IntegrationStatus
+from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
+from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+from django_ai_sdk.integrations.registry import reset_registry
+
+pytestmark = pytest.mark.django_db(transaction=True)
+
+both_apis = pytest.mark.parametrize(
+    ("apis_url", "integrations_url"),
+    [
+        ("/api/integrations/apis/", "/api/integrations/"),
+        ("/drf/integrations/apis/", "/drf/integrations/"),
+    ],
+    ids=["ninja", "drf"],
+)
+
+SECRET = "s3cret-value"
+
+SPEC = json.dumps(
+    {
+        "openapi": "3.0.3",
+        "info": {"title": "Wiki", "version": "1"},
+        "servers": [{"url": "https://api.wiki.example"}],
+        "paths": {
+            "/pages/{pageId}": {
+                "get": {
+                    "operationId": "getPage",
+                    "summary": "Read a page.",
+                    "parameters": [
+                        {"name": "pageId", "in": "path", "required": True, "schema": {}}
+                    ],
+                }
+            },
+            "/pages": {"post": {"operationId": "createPage", "summary": "Create a page."}},
+        },
+    }
+)
+
+
+@pytest.fixture(autouse=True)
+def _clean_registry():
+    reset_registry()
+    yield
+    reset_registry()
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch):
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
+    )
+
+
+@pytest.fixture(autouse=True)
+def offline_status(monkeypatch):
+    async def get_status(self, user=None, agent=None):
+        return IntegrationStatus.ACTIVE
+
+    monkeypatch.setattr(OpenAPIIntegration, "get_status", get_status)
+
+
+@pytest.fixture
+def owner(django_user_model):
+    return django_user_model.objects.create(email="owner@example.com")
+
+
+@pytest.fixture
+def stranger(django_user_model):
+    return django_user_model.objects.create(email="stranger@example.com")
+
+
+@pytest.fixture
+def admin(django_user_model):
+    return django_user_model.objects.create(email="admin@example.com", is_superuser=True)
+
+
+@pytest.fixture
+def private_api(owner):
+    api = OpenAPIIntegrationConfig(name="private-wiki", spec=SPEC, owner=owner)
+    api.set_key(SECRET)
+    api.save()
+    return api
+
+
+@pytest.fixture
+def shared_api():
+    return OpenAPIIntegrationConfig.objects.create(name="shared-wiki", spec=SPEC)
+
+
+def send(client, method, url, payload=None):
+    return getattr(client, method)(url, json.dumps(payload or {}), content_type="application/json")
+
+
+def names(response):
+    assert response.status_code == 200, response.content
+    return {item["name"] for item in response.json()}
+
+
+@both_apis
+class TestVisibility:
+    def test_the_owner_sees_their_own_and_the_shared_apis(
+        self, client, owner, private_api, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        assert names(client.get(apis_url)) == {"private-wiki", "shared-wiki"}
+        assert {"private-wiki", "shared-wiki"} <= names(client.get(integrations_url))
+
+    def test_another_user_sees_only_the_shared_api(
+        self, client, stranger, private_api, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(stranger)
+
+        assert names(client.get(apis_url)) == {"shared-wiki"}
+        assert "private-wiki" not in names(client.get(integrations_url))
+        assert client.get(f"{apis_url}private-wiki/").status_code == 404
+
+    def test_a_superuser_sees_only_shared_and_their_own(
+        self, client, admin, private_api, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        assert names(client.get(apis_url)) == {"shared-wiki"}
+
+    def test_an_api_lists_the_operations_of_its_spec(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        body = client.get(f"{apis_url}private-wiki/").json()
+
+        assert [op["id"] for op in body["spec_operations"]] == ["getPage", "createPage"]
+        assert (body["shared"], body["can_manage"], body["has_key"]) == (False, True, True)
+        assert SECRET not in json.dumps(body)
+
+
+@both_apis
+class TestCreate:
+    def test_a_user_creates_a_private_api_without_leaking_its_key(
+        self, client, owner, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        response = send(
+            client,
+            "post",
+            apis_url,
+            {"name": "my-wiki", "spec": SPEC, "operations": ["getPage"], "key": SECRET},
+        )
+
+        assert response.status_code == 201, response.content
+        assert SECRET not in response.content.decode()
+        assert "key" not in response.json()
+        api = OpenAPIIntegrationConfig.objects.get(name="my-wiki")
+        assert api.owner_id == owner.pk
+        assert api.operations == ["getPage"]
+        assert api.get_key() == SECRET
+
+    def test_a_user_cannot_create_a_shared_api(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "team", "spec": SPEC, "shared": True})
+
+        assert response.status_code == 403, response.content
+        assert not OpenAPIIntegrationConfig.objects.filter(name="team").exists()
+
+    def test_a_superuser_creates_a_shared_api(self, client, admin, apis_url, integrations_url):
+        client.force_login(admin)
+
+        response = send(client, "post", apis_url, {"name": "team", "spec": SPEC, "shared": True})
+
+        assert response.status_code == 201, response.content
+        assert OpenAPIIntegrationConfig.objects.get(name="team").owner_id is None
+
+    def test_a_name_an_mcp_server_uses_is_refused(self, client, owner, apis_url, integrations_url):
+        MCPServerConfig.objects.create(name="wiki", url="https://wiki.example.com/mcp")
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
+
+        assert response.status_code == 400, response.content
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
+    def test_a_spec_without_operations_is_refused(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "wiki", "spec": "openapi: 3.0.0"})
+
+        assert response.status_code == 400, response.content
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
+    def test_an_anonymous_user_cannot_create_one(self, client, apis_url, integrations_url):
+        response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
+
+        assert response.status_code in (401, 403), response.content
+
+
+@both_apis
+class TestChange:
+    def test_the_owner_changes_their_api_and_a_blank_key_keeps_the_stored_one(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        response = send(client, "patch", f"{apis_url}private-wiki/", {"label": "Wiki", "key": ""})
+
+        assert response.status_code == 200, response.content
+        private_api.refresh_from_db()
+        assert private_api.label == "Wiki"
+        assert private_api.get_key() == SECRET
+
+    def test_another_user_cannot_change_or_delete_it(
+        self, client, stranger, private_api, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(stranger)
+
+        assert send(client, "patch", f"{apis_url}private-wiki/", {}).status_code == 404
+        assert send(client, "patch", f"{apis_url}shared-wiki/", {}).status_code == 403
+        assert client.delete(f"{apis_url}shared-wiki/").status_code == 403
+        assert OpenAPIIntegrationConfig.objects.count() == 2
+
+    def test_the_owner_deletes_their_api(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        assert client.delete(f"{apis_url}private-wiki/").status_code == 204
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
+
+@both_apis
+class TestPreview:
+    def test_it_lists_the_operations_of_a_spec(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+
+        response = send(client, "post", f"{apis_url}preview/", {"spec": SPEC})
+
+        assert response.status_code == 200, response.content
+        assert response.json() == [
+            {"id": "getPage", "tool_name": "get_page", "description": "Read a page."},
+            {"id": "createPage", "tool_name": "create_page", "description": "Create a page."},
+        ]
+
+    def test_a_spec_that_is_not_one_is_a_400(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+
+        response = send(client, "post", f"{apis_url}preview/", {"spec": "not a spec"})
+
+        assert response.status_code == 400, response.content
