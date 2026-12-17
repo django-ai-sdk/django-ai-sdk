@@ -125,7 +125,7 @@ async def update_mcp_server(request: HttpRequest, name: str, payload: MCPServerU
 
 @mcp_server_routes.delete("/mcp-servers/{name}/", response={204: None})
 async def delete_mcp_server(request: HttpRequest, name: str) -> Any:
-    """Delete an MCP server the caller owns, or any as a superuser."""
+    """Delete an MCP server the caller owns, or a shared one as a superuser."""
     await MCPServerService.delete(name, request.user)
     return 204, None
 

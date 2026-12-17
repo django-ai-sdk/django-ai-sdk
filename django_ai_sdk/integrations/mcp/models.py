@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.utils import timezone as tz
 
 from django_ai_sdk.errors import UserError
-from django_ai_sdk.integrations.base import UserOwned, is_superuser
+from django_ai_sdk.integrations.base import UserOwned
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.logger import get_logger
 
@@ -125,8 +125,6 @@ class MCPOAuthClient(models.Model):
 
 class MCPServerQuerySet(models.QuerySet["MCPServerConfig"]):
     def usable_by(self, user: UserType) -> Self:
-        if is_superuser(user):
-            return self
         if user is None or not user.is_authenticated:
             return self.filter(owner=None)
         return self.filter(Q(owner=None) | Q(owner=user))

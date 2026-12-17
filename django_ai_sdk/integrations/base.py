@@ -42,19 +42,20 @@ def is_superuser(user: AbstractBaseUser | AnonymousUser | None) -> bool:
 
 
 class UserOwned:
-    """No owner shares it with everyone; an owner keeps it to them and superusers."""
+    """No owner shares it with everyone and superusers manage it; an owner keeps it to themselves."""
 
     owner_id: int | None
 
     def is_usable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-        if self.owner_id is None:
-            return True
-        return self.is_manageable_by(user)
+        return self.owner_id is None or self.is_owned_by(user)
 
     def is_manageable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-        if is_superuser(user):
-            return True
-        return self.owner_id is not None and user is not None and self.owner_id == user.pk
+        if self.owner_id is None:
+            return is_superuser(user)
+        return self.is_owned_by(user)
+
+    def is_owned_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
+        return user is not None and user.is_authenticated and self.owner_id == user.pk
 
 
 class Integration(UserOwned, ABC):

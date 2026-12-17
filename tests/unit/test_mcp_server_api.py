@@ -6,7 +6,7 @@ import socket
 import pytest
 from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
-from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken, MCPServerConfig
 from django_ai_sdk.integrations.models import IntegrationAccount
 from django_ai_sdk.integrations.registry import reset_registry
 
@@ -110,12 +110,14 @@ class TestVisibility:
         assert "private-wiki" not in names(client.get(integrations_url))
         assert client.get(f"{servers_url}private-wiki/").status_code == 404
 
-    def test_a_superuser_sees_every_server(
+    def test_a_superuser_does_not_see_another_users_private_server(
         self, client, admin, private_server, shared_server, servers_url, integrations_url
     ):
         client.force_login(admin)
 
-        assert names(client.get(servers_url)) == {"private-wiki", "shared-docs"}
+        assert names(client.get(servers_url)) == {"shared-docs"}
+        assert "private-wiki" not in names(client.get(integrations_url))
+        assert client.get(f"{servers_url}private-wiki/").status_code == 404
 
     def test_an_unknown_name_is_not_found(self, client, owner, servers_url, integrations_url):
         client.force_login(owner)
@@ -273,17 +275,31 @@ class TestUpdate:
         private_server.refresh_from_db()
         assert private_server.owner_id == owner.pk
 
-    def test_a_superuser_shares_a_server(
+    def test_a_superuser_shares_their_own_server(
+        self, client, admin, servers_url, integrations_url
+    ):
+        server = MCPServerConfig.objects.create(
+            name="admin-wiki", url="https://admin.example.com/mcp", owner=admin
+        )
+        client.force_login(admin)
+
+        response = send(client, "patch", f"{servers_url}admin-wiki/", {"shared": True})
+
+        assert response.status_code == 200, response.content
+        assert response.json()["shared"] is True
+        server.refresh_from_db()
+        assert server.owner_id is None
+
+    def test_a_superuser_cannot_share_another_users_server(
         self, client, admin, private_server, servers_url, integrations_url
     ):
         client.force_login(admin)
 
         response = send(client, "patch", f"{servers_url}private-wiki/", {"shared": True})
 
-        assert response.status_code == 200, response.content
-        assert response.json()["shared"] is True
+        assert response.status_code == 404, response.content
         private_server.refresh_from_db()
-        assert private_server.owner_id is None
+        assert private_server.owner_id is not None
 
     def test_a_user_cannot_change_a_shared_server(
         self, client, owner, shared_server, servers_url, integrations_url
@@ -330,8 +346,30 @@ class TestDelete:
         assert client.delete(f"{servers_url}shared-docs/").status_code == 403
         assert MCPServerConfig.objects.count() == 2
 
+    def test_a_superuser_deletes_a_shared_server_but_not_a_private_one(
+        self, client, admin, private_server, shared_server, servers_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        assert client.delete(f"{servers_url}private-wiki/").status_code == 404
+        assert client.delete(f"{servers_url}shared-docs/").status_code == 204
+        assert list(MCPServerConfig.objects.values_list("name", flat=True)) == ["private-wiki"]
+
 
 def test_deleting_the_owner_deletes_their_servers(owner, private_server, shared_server):
     owner.delete()
 
     assert list(MCPServerConfig.objects.values_list("name", flat=True)) == ["shared-docs"]
+
+
+def test_deleting_a_server_deletes_its_stored_tokens(owner, private_server, shared_server):
+    MCPOAuthToken.objects.create(user=owner, server_name="private-wiki", access_token="a")
+    MCPOAuthToken.objects.create(user=owner, server_name="shared-docs", access_token="b")
+    MCPOAuthClient.objects.create(
+        server_name="private-wiki", client_id="c", redirect_uri="https://studio.example.com/cb"
+    )
+
+    private_server.delete()
+
+    assert list(MCPOAuthToken.objects.values_list("server_name", flat=True)) == ["shared-docs"]
+    assert not MCPOAuthClient.objects.exists()

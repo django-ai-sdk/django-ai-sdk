@@ -1905,7 +1905,7 @@ class TestIntegrationService:
 
         assert owned.is_usable_by(owner)
         assert not owned.is_usable_by(other)
-        assert owned.is_usable_by(admin)
+        assert not owned.is_usable_by(admin)
         assert not owned.is_usable_by(None)
         assert shared.is_usable_by(other)
 
