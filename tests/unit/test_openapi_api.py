@@ -242,6 +242,37 @@ class TestChange:
         assert client.delete(f"{apis_url}shared-wiki/").status_code == 403
         assert OpenAPIIntegrationConfig.objects.count() == 2
 
+    def test_only_a_superuser_may_share_an_api(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        response = send(client, "patch", f"{apis_url}private-wiki/", {"shared": True})
+
+        assert response.status_code == 403, response.content
+        private_api.refresh_from_db()
+        assert private_api.owner_id == owner.pk
+
+    def test_a_change_without_shared_keeps_a_shared_api_shared(
+        self, client, admin, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        response = send(client, "patch", f"{apis_url}shared-wiki/", {"label": "Docs"})
+
+        assert response.status_code == 200, response.content
+        assert response.json()["shared"] is True
+        shared_api.refresh_from_db()
+        assert (shared_api.label, shared_api.owner_id) == ("Docs", None)
+
+    def test_a_superuser_deletes_a_shared_api(
+        self, client, admin, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        assert client.delete(f"{apis_url}shared-wiki/").status_code == 204
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
     def test_the_owner_deletes_their_api(
         self, client, owner, private_api, apis_url, integrations_url
     ):
@@ -285,6 +316,11 @@ class TestPreview:
 
         assert response.status_code == 400, response.content
         assert "expand too far" in str(response.json())
+
+    def test_an_anonymous_user_cannot_preview_a_spec(self, client, apis_url, integrations_url):
+        response = send(client, "post", f"{apis_url}preview/", {"spec": SPEC})
+
+        assert response.status_code in (401, 403), response.content
 
     def test_a_spec_that_is_not_one_is_a_400(self, client, owner, apis_url, integrations_url):
         client.force_login(owner)

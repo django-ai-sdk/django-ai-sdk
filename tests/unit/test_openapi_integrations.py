@@ -472,6 +472,31 @@ class TestCalls:
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
 
+    async def test_an_api_that_cannot_be_reached_is_reported(self, requests):
+        def fail(request):
+            raise httpx2.ConnectError("refused", request=request)
+
+        requests.respond(fail)
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = json.loads(await tool.async_function(pageId="1"))
+
+        assert result == {"error": "Wiki could not be reached."}
+
+    async def test_an_empty_answer_reads_as_ok(self, requests):
+        requests.respond(lambda request: httpx2.Response(204))
+        tool = (await config().to_integration().get_tools())[0]
+
+        assert json.loads(await tool.async_function(pageId="1")) == {"status": "ok"}
+
+    async def test_an_open_api_is_called_without_a_key(self, requests):
+        row = config(key="")
+        tool = (await row.to_integration().get_tools())[0]
+
+        await tool.async_function(pageId="1")
+
+        assert "Authorization" not in requests[0].headers
+
     async def test_a_long_answer_is_cut(self, requests):
         requests.respond(lambda request: httpx2.Response(200, text="x" * (MAX_RESPONSE_CHARS + 50)))
         tool = (await config().to_integration().get_tools())[0]
