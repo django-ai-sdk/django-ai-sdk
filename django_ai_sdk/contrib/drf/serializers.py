@@ -341,6 +341,15 @@ class AgentToolsSerializer(serializers.Serializer):
     integrations = AgentIntegrationStatusSerializer(many=True)
 
 
+class SkillSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    description = serializers.CharField()
+
+
+class AgentSkillsSerializer(serializers.Serializer):
+    skills = SkillSerializer(many=True)
+
+
 class AgentSettingsSerializer(serializers.ModelSerializer):
     subagents = SubAgentsField(read_only=True)
 

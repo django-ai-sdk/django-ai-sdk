@@ -63,6 +63,10 @@ An agent with skills gets two tools next to its own: `load_skill` and `read_skil
 
 Skills only teach. The SDK ships no tool that runs commands or scripts: a bundled script comes back from `read_skill_file` as text. If you add a tool that runs commands, gate it with Haystack's `ConfirmationHook`.
 
+## Listing an agent's skills
+
+`GET /agents/{agent_id}/skills/` (django-ninja agents router and DRF `AgentViewSet`) lists every skill the agent has for the caller, name and description: `{"skills": [{"name": ..., "description": ...}]}`. It needs `VIEW_AGENT`, like `/agents/{agent_id}/tools/`, and is a 404 without the skills app.
+
 ## Per user or per thread
 
 `get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. Override it to choose skills per user:
