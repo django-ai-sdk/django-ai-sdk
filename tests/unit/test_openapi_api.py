@@ -9,6 +9,7 @@ from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
 from django_ai_sdk.integrations.registry import reset_registry
+from tests.unit.conftest import names, send
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
@@ -60,21 +61,6 @@ def offline_status(monkeypatch):
 
 
 @pytest.fixture
-def owner(django_user_model):
-    return django_user_model.objects.create(email="owner@example.com")
-
-
-@pytest.fixture
-def stranger(django_user_model):
-    return django_user_model.objects.create(email="stranger@example.com")
-
-
-@pytest.fixture
-def admin(django_user_model):
-    return django_user_model.objects.create(email="admin@example.com", is_superuser=True)
-
-
-@pytest.fixture
 def private_api(owner):
     api = OpenAPIIntegrationConfig(name="private-wiki", spec=SPEC, owner=owner)
     api.set_key(SECRET)
@@ -89,15 +75,6 @@ def shared_api():
 
 def no_answer(*args, **kwargs):
     raise socket.gaierror("no answer")
-
-
-def send(client, method, url, payload=None):
-    return getattr(client, method)(url, json.dumps(payload or {}), content_type="application/json")
-
-
-def names(response):
-    assert response.status_code == 200, response.content
-    return {item["name"] for item in response.json()}
 
 
 @both_apis

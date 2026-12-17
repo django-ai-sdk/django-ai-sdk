@@ -246,14 +246,6 @@ class TestKeyPlacement:
             spec["security"] = security
         assert key_placement(spec) == expected
 
-    async def test_basic_auth_sends_the_key_encoded(self, requests):
-        spec = {**SPEC, "components": {"securitySchemes": {"b": {"type": "http", "scheme": "basic"}}}}
-        row = config(spec=json.dumps(spec))
-        row.set_key("me:pw")
-        tool = (await row.to_integration().get_tools())[0]
-        await tool.async_function(pageId="1")
-        assert requests[0].headers["Authorization"] == "Basic bWU6cHc="
-
 
 class TestSave:
     @pytest.mark.parametrize(
@@ -319,7 +311,7 @@ class TestSave:
             row.save()
         assert not OpenAPIIntegrationConfig.objects.exists()
 
-    def test_the_spec_gives_the_tools_and_the_address(self):
+    def test_the_spec_gives_the_tools_the_address_and_the_key_placement(self):
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
         row.refresh_from_db()
@@ -329,10 +321,6 @@ class TestSave:
         assert server == "https://api.wiki.example"
         assert [op.id for op in ops] == ["getPage", "createPage"]
         assert placement == BEARER
-
-    def test_a_new_spec_brings_its_own_server(self):
-        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
-        row.save()
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
         row.save()
@@ -394,18 +382,30 @@ class TestCalls:
         assert requests[0].headers["X-Api-Version"] == "2025-09-03"
         assert requests[1].headers["X-Api-Version"] == "2026-01-01"
 
-    async def test_key_in_the_query(self, requests):
-        spec = {
-            **SPEC,
-            "components": {
-                **SPEC["components"],
-                "securitySchemes": {"key": {"type": "apiKey", "in": "query", "name": "api_key"}},
-            },
-        }
+    @pytest.mark.parametrize(
+        ("schemes", "location", "name", "sent"),
+        [
+            ({}, "header", "Authorization", "Bearer me:pw"),
+            (
+                {"q": {"type": "apiKey", "in": "query", "name": "api_key"}},
+                "query",
+                "api_key",
+                "me:pw",
+            ),
+            ({"b": {"type": "http", "scheme": "basic"}}, "header", "Authorization", "Basic bWU6cHc="),
+            ({"h": {"type": "apiKey", "in": "header", "name": "X-Key"}}, "header", "X-Key", "me:pw"),
+        ],
+        ids=["bearer", "query", "basic", "header"],
+    )
+    async def test_where_the_key_goes(self, requests, schemes, location, name, sent):
+        spec = {**SPEC, "components": {**SPEC["components"], "securitySchemes": schemes}}
         row = config(spec=json.dumps(spec))
+        row.set_key("me:pw")
         tool = (await row.to_integration().get_tools())[0]
         await tool.async_function(pageId="1")
-        assert requests[0].url.params["api_key"] == "s3cret"
+        request = requests[0]
+        carried = request.url.params if location == "query" else request.headers
+        assert carried[name] == sent
 
     async def test_errors_come_back_readable(self, requests):
         requests.respond(lambda request: httpx2.Response(404, text="no such page"))
