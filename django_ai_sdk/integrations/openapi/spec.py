@@ -39,7 +39,7 @@ class Operation:
 
     @property
     def tool_name(self) -> str:
-        return tool_name(self.id)
+        return to_tool_name(self.id)
 
     def input_schema(self) -> dict[str, Any]:
         """One JSON Schema object: the parameters by name, the body as `body`."""
@@ -48,7 +48,7 @@ class Operation:
         for param in self.parameters:
             schema = dict(param.schema)
             if param.description and "description" not in schema:
-                schema["description"] = _short(param.description)
+                schema["description"] = _shorten(param.description)
             properties[param.name] = schema
             if param.required:
                 required.append(param.name)
@@ -75,7 +75,7 @@ class KeyPlacement:
 BEARER = KeyPlacement("header", "Authorization", "Bearer ")
 
 
-def key_placement(spec: dict[str, Any]) -> KeyPlacement:
+def read_key_placement(spec: dict[str, Any]) -> KeyPlacement:
     """The spec's first usable security scheme; a bearer header when it names none."""
     schemes = (spec.get("components") or {}).get("securitySchemes") or {}
     if not isinstance(schemes, dict):
@@ -97,7 +97,7 @@ def key_placement(spec: dict[str, Any]) -> KeyPlacement:
     return BEARER
 
 
-def parse(text: str) -> dict[str, Any]:
+def parse_spec(text: str) -> dict[str, Any]:
     """A spec from JSON or YAML text; raises UserError when it isn't one."""
     text = (text or "").strip()
     if not text:
@@ -116,16 +116,16 @@ def parse(text: str) -> dict[str, Any]:
     return spec
 
 
-def default_base_url(spec: dict[str, Any]) -> str:
+def get_default_base_url(spec: dict[str, Any]) -> str:
     servers = spec.get("servers") or []
     if servers and isinstance(servers[0], dict):
         return str(servers[0].get("url") or "")
     return ""
 
 
-def operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[Operation]:
+def get_operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[Operation]:
     """Every operation in the spec, or only those in `allowed` (ids or tool names)."""
-    wanted = {tool_name(name) for name in allowed or []}
+    wanted = {to_tool_name(name) for name in allowed or []}
     result: list[Operation] = []
     seen: set[str] = set()
     for path, item in spec["paths"].items():
@@ -137,22 +137,24 @@ def operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[O
             if not isinstance(op, dict):
                 continue
             op_id = str(op.get("operationId") or f"{method}_{path}")
-            name = tool_name(op_id)
+            name = to_tool_name(op_id)
             if (wanted and name not in wanted) or name in seen:
                 continue
             seen.add(name)
-            result.append(_operation(RefResolver(spec, op_id), op_id, method, path, op, shared))
+            result.append(
+                _build_operation(RefResolver(spec, op_id), op_id, method, path, op, shared)
+            )
     return result
 
 
-def tool_name(operation_id: str) -> str:
+def to_tool_name(operation_id: str) -> str:
     """`getPage` -> `get_page`; only lowercase letters, digits and underscores."""
     name = re.sub(r"(?<=[a-z0-9])([A-Z])", r"_\1", operation_id)
     name = re.sub(r"[^a-zA-Z0-9]+", "_", name).strip("_").lower()
     return (name or "operation")[:60]
 
 
-def _operation(
+def _build_operation(
     refs: RefResolver,
     op_id: str,
     method: str,
@@ -200,7 +202,7 @@ def _operation(
         id=op_id,
         method=method,
         path=path,
-        description=_short(description),
+        description=_shorten(description),
         parameters=list(params.values()),
         body_schema=body_schema,
         body_required=body_required,
@@ -249,6 +251,6 @@ class RefResolver:
         }
 
 
-def _short(text: str) -> str:
+def _shorten(text: str) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= MAX_DESCRIPTION else text[: MAX_DESCRIPTION - 1] + "…"

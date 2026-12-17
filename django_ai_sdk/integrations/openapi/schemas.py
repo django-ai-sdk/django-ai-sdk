@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from django_ai_sdk.errors import UserError
-from django_ai_sdk.integrations.openapi.spec import operations, parse
+from django_ai_sdk.integrations.openapi.spec import get_operations, parse_spec
 
 if TYPE_CHECKING:
     from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
@@ -22,8 +22,12 @@ class OpenAPIOperationOut(BaseModel):
     def from_spec(cls, spec: str) -> list[OpenAPIOperationOut]:
         """Every operation of spec; raises UserError when it isn't one."""
         return [
-            cls(id=op.id, tool_name=op.tool_name, description=op.description)
-            for op in operations(parse(spec))
+            cls(
+                id=operation.id,
+                tool_name=operation.tool_name,
+                description=operation.description,
+            )
+            for operation in get_operations(parse_spec(spec))
         ]
 
 

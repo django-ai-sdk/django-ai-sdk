@@ -110,7 +110,7 @@ class TestVisibility:
 
         body = client.get(f"{apis_url}private-wiki/").json()
 
-        assert [op["id"] for op in body["spec_operations"]] == ["getPage", "createPage"]
+        assert [operation["id"] for operation in body["spec_operations"]] == ["getPage", "createPage"]
         assert (body["shared"], body["can_manage"], body["has_key"]) == (False, True, True)
         assert SECRET not in json.dumps(body)
 

@@ -24,10 +24,10 @@ from django_ai_sdk.integrations.openapi.models import (
 from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
     KeyPlacement,
-    key_placement,
-    operations,
-    parse,
-    tool_name,
+    read_key_placement,
+    get_operations,
+    parse_spec,
+    to_tool_name,
 )
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
@@ -149,8 +149,8 @@ def config(**fields) -> OpenAPIIntegrationConfig:
 
 class TestSpec:
     def test_parses_json_and_yaml(self):
-        assert parse(json.dumps(SPEC))["info"]["title"] == "Wiki"
-        assert parse("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
+        assert parse_spec(json.dumps(SPEC))["info"]["title"] == "Wiki"
+        assert parse_spec("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
 
     @pytest.mark.parametrize(
         "text",
@@ -158,14 +158,14 @@ class TestSpec:
     )
     def test_rejects_what_is_not_an_openapi_3_spec(self, text):
         with pytest.raises(UserError):
-            parse(text)
+            parse_spec(text)
 
     def test_tool_names(self):
-        assert tool_name("getPage") == "get_page"
-        assert tool_name("list-comments v2") == "list_comments_v2"
+        assert to_tool_name("getPage") == "get_page"
+        assert to_tool_name("list-comments v2") == "list_comments_v2"
 
     def test_operations_with_parameters_and_body(self):
-        ops = {op.tool_name: op for op in operations(SPEC)}
+        ops = {operation.tool_name: operation for operation in get_operations(SPEC)}
 
         assert set(ops) == {"get_page", "create_page"}
         schema = ops["get_page"].input_schema()
@@ -204,7 +204,7 @@ class TestSpec:
             },
         }
 
-        [op] = operations(spec)
+        [op] = get_operations(spec)
 
         assert op.input_schema()["properties"]["body"]["properties"] == {
             "id": {"type": "string", "format": "uuid"},
@@ -255,15 +255,15 @@ class TestSpec:
                 }
             },
         }
-        (op,) = operations(spec)
+        (op,) = get_operations(spec)
         assert op.input_schema()["properties"] == {
             "pageId": {"type": "string"},
             "body": {"type": "object"},
         }
 
     def test_allowed_operations(self):
-        assert [op.tool_name for op in operations(SPEC, ["createPage"])] == ["create_page"]
-        assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["createPage"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["create_page"])] == ["create_page"]
 
 
 class TestKeyPlacement:
@@ -297,7 +297,7 @@ class TestKeyPlacement:
         spec = {"components": {"securitySchemes": schemes}}
         if security:
             spec["security"] = security
-        assert key_placement(spec) == expected
+        assert read_key_placement(spec) == expected
 
 
 class TestSave:
@@ -372,7 +372,7 @@ class TestSave:
 
         assert row.base_url == ""
         assert server == "https://api.wiki.example"
-        assert [op.id for op in ops] == ["getPage", "createPage"]
+        assert [operation.id for operation in ops] == ["getPage", "createPage"]
         assert placement == BEARER
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
