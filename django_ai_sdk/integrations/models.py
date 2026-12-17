@@ -21,7 +21,7 @@ logger = get_logger(__name__)
 
 
 def is_integration_name_taken(name: str, *, row: models.Model | None = None) -> bool:
-    """Whether an installed app, an account or an MCP server other than row uses name."""
+    """Whether an installed app, an account, an MCP server or an API other than row uses name."""
     if get_registered_integration(name) is not None:
         return True
     row_models: list[type[models.Model]] = [IntegrationAccount]
@@ -29,6 +29,10 @@ def is_integration_name_taken(name: str, *, row: models.Model | None = None) -> 
         from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 
         row_models.append(MCPServerConfig)
+    if django_apps.is_installed("django_ai_sdk.integrations.openapi"):
+        from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+
+        row_models.append(OpenAPIIntegrationConfig)
     for model in row_models:
         rows = model._default_manager.filter(name=name)
         if isinstance(row, model) and row.pk is not None:

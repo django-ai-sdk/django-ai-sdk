@@ -182,7 +182,7 @@ A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `t
 
 - Only a superuser may send `shared: true` or change `shared`, and only on servers they own or shared ones. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
 - Only the owner may change or delete their server; only a superuser may change or delete a shared one. A server the caller can't see is a 404.
-- A name already used by an installed integration, an [integration account](accounts.md) or another MCP server is a 400, and so is a URL that points at a local or private address.
+- A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address.
 
 `MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
 
@@ -196,6 +196,32 @@ python manage.py refresh_integrations --integration linear
 ```
 
 For every registered integration it calls `refresh()` (a no-op without credentials; an OAuth token refresh for the rest), then warms the cached tool list through `get_status()`, so the first message after a deploy doesn't pay for a live MCP connect. Schedule it with cron or celery beat. The command reports a single failed integration without stopping the others. The command exits non-zero if any refresh fails.
+
+## REST APIs by their OpenAPI spec
+
+An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` and create `OpenAPIIntegrationConfig` rows, from the admin or your own staff screens. Enabled rows join the registry like database MCP servers, without a restart.
+
+```python
+from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+
+wiki = OpenAPIIntegrationConfig(
+    name="wiki",
+    label="Team wiki",
+    hint="Processes and how-tos of the team.",
+    spec=open("wiki-openapi.json").read(),  # JSON or YAML
+    operations=["searchPages", "getPage"],   # empty: every operation
+)
+wiki.set_key("…")                            # stored encrypted; leave out for an open API
+wiki.save()
+```
+
+The key goes along with every call as a header (`key_name`, default `Authorization`, after `key_prefix`, default `Bearer `) or as a query parameter (`key_location="query"`). It belongs to the row: shared rows share it, and a user's own row holds their own key.
+
+The spec is checked when the row is saved: a spec that can't work (it doesn't parse, has none of the chosen operations, or has no public https address) is refused there, as a form error in the admin and a `UserError` from `save()`. It is read again when the row is loaded into the registry: each operation becomes a tool, and calls go to `base_url`, or to the spec's first server when it is empty. A row that skipped `save()` (a queryset `update()`, a fixture) with a spec that can't work reports what is wrong as its `detail` and contributes no tools. Nothing is fetched at run time; paste a new spec and save to change the tools. An API that changes under a saved spec answers with errors the model can read, so paste the new spec when the vendor moves on.
+
+The API's address must be public https; local and internal hosts are refused, so a key can't be sent into your own network.
+
+Like an MCP server, a row takes an optional `owner` (see [Declaring MCP servers in the database](#declaring-mcp-servers-in-the-database)), and the admin refuses a name another integration already uses.
 
 ---
 
