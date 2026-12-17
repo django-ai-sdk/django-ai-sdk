@@ -59,3 +59,6 @@ docs-build: docs-graphs
 
 docs-serve:
     uv run --group docs dokk serve --root docs
+
+site-css:
+    npx -y tailwindcss@3 -c tailwind.config.js -o public/site.css --minify

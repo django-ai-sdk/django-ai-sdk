@@ -1,0 +1,48 @@
+# Django AI SDK
+
+> Build AI agents in Django: agents, workflows, subagents, oversight and RAG, with streaming chat endpoints and stored conversations. Open source, BSD-3-Clause, on PyPI as `django-ai-sdk`.
+
+## When to use it
+
+- A Django project needs an AI chat agent with a streaming endpoint (SSE in the Vercel AI SDK format) and stored threads.
+- Agents need tools: Python functions, MCP servers, or vendor integrations such as Linear, GitHub, Notion and Stripe.
+- Answers must come from your own documents (RAG with hybrid search and query expansion) or from files users upload.
+- Multi-step work: workflows that run in a worker, wait for a person's approval and survive restarts; subagents that split a job.
+- Turns need guarding: block prompt injection, mask personal data, send risky turns to a person.
+
+It is not a fit outside Django, or when a single stateless model call is all you need.
+
+## Install
+
+```bash
+uv add django-ai-sdk   # or: pip install django-ai-sdk
+```
+
+Add `"django_ai_sdk"` to `INSTALLED_APPS` and run `python manage.py migrate`. Requires Python 3.12+ and Django 5.2, 6.0 or 6.1.
+
+```python
+from django_ai_sdk import Agent
+from django_ai_sdk.common import prompt
+
+class WorkspaceAssistant(Agent):
+    name = "Workspace Assistant"
+    model = "gpt-5-mini"
+    instructions = prompt("You answer the team's questions from the internal docs.")
+```
+
+Return `await agent.as_view(messages, thread_id=..., user=request.user)` from a django-ninja or DRF view to get a streaming chat endpoint.
+
+## Docs
+
+- [Quick Start](https://django-ai-sdk.github.io/django-ai-sdk/docs/getting-started/quickstart/): first streaming agent in five minutes
+- [Docs index for agents](https://django-ai-sdk.github.io/django-ai-sdk/docs/llms.txt): every docs page with a one-line summary
+- [All docs in one file](https://django-ai-sdk.github.io/django-ai-sdk/docs/llms-full.txt): the full docs as Markdown
+- [This page as Markdown](https://django-ai-sdk.github.io/django-ai-sdk/index.md)
+
+## Project
+
+- [Source on GitHub](https://github.com/django-ai-sdk/django-ai-sdk)
+- [Package on PyPI](https://pypi.org/project/django-ai-sdk/)
+- [Releases](https://github.com/django-ai-sdk/django-ai-sdk/releases)
+- [Studio](https://github.com/django-ai-sdk/studio): open-source reference app (Django, plus macOS, iPhone and iPad clients) using every feature
+- [Gateway](https://django-ai-sdk.github.io/django-ai-gateway/): self-hosted LLM gateway built in Django (alpha)
