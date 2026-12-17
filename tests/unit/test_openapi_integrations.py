@@ -14,6 +14,7 @@ from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi import loader as loader_module
+from django_ai_sdk.integrations.openapi import models as models_module
 from django_ai_sdk.integrations.openapi.loader import (
     MAX_RESPONSE_CHARS,
     TRUNCATED,
@@ -148,7 +149,7 @@ def config(**fields) -> OpenAPIIntegrationConfig:
     row = OpenAPIIntegrationConfig(**fields)
     if "key" not in fields:
         row.set_key("s3cret")
-    row.read_spec()
+    row.validate_spec()
     return row
 
 
@@ -383,17 +384,29 @@ class TestSave:
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
         row.refresh_from_db()
-        server, ops, placement = row.resolve()
-
         assert row.base_url == ""
-        assert server == "https://api.wiki.example"
-        assert [operation.id for operation in ops] == ["getPage", "createPage"]
-        assert placement == BEARER
+        assert row.get_base_url() == "https://api.wiki.example"
+        assert [operation.id for operation in row.get_operations()] == ["getPage", "createPage"]
+        assert row.get_key_placement() == BEARER
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
         row.save()
 
-        assert row.resolve()[0] == "https://v2.wiki.example"
+        assert row.get_base_url() == "https://v2.wiki.example"
+
+    def test_the_spec_is_parsed_once_per_text(self, monkeypatch):
+        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
+        parsed = []
+        monkeypatch.setattr(
+            models_module, "parse_spec", lambda text: parsed.append(text) or parse_spec(text)
+        )
+
+        row.validate_spec()
+        row.to_integration()
+        row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
+
+        assert row.get_base_url() == "https://v2.wiki.example"
+        assert len(parsed) == 2
 
     def test_a_name_another_integration_uses_is_refused(self):
         MCPServerConfig.objects.create(name="wiki", url="https://mcp.wiki.example/mcp")
