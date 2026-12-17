@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 
 import pytest
 from django_ai_sdk.integrations.base import IntegrationStatus
@@ -84,6 +85,10 @@ def private_api(owner):
 @pytest.fixture
 def shared_api():
     return OpenAPIIntegrationConfig.objects.create(name="shared-wiki", spec=SPEC)
+
+
+def no_answer(*args, **kwargs):
+    raise socket.gaierror("no answer")
 
 
 def send(client, method, url, payload=None):
@@ -207,6 +212,34 @@ class TestChange:
         private_api.refresh_from_db()
         assert private_api.label == "Wiki"
         assert private_api.get_key() == SECRET
+
+    def test_an_api_whose_host_stopped_resolving_can_still_be_changed(
+        self, client, owner, private_api, monkeypatch, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{apis_url}private-wiki/", {"label": "Gone", "enabled": False}
+        )
+
+        assert response.status_code == 200, response.content
+        private_api.refresh_from_db()
+        assert (private_api.label, private_api.enabled) == ("Gone", False)
+
+    def test_a_base_url_that_does_not_resolve_is_refused(
+        self, client, owner, private_api, monkeypatch, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{apis_url}private-wiki/", {"base_url": "https://gone.example"}
+        )
+
+        assert response.status_code == 400, response.content
+        private_api.refresh_from_db()
+        assert private_api.base_url == ""
 
     def test_another_user_cannot_change_or_delete_it(
         self, client, stranger, private_api, shared_api, apis_url, integrations_url

@@ -240,6 +240,29 @@ class TestSave:
             row.save()
         assert not OpenAPIIntegrationConfig.objects.exists()
 
+    def test_a_row_whose_host_stopped_resolving_can_still_be_changed(self, monkeypatch):
+        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
+        row.save()
+        no_dns(monkeypatch)
+
+        row.enabled = False
+        row.label = "Gone"
+        row.set_key("rotated")
+        row.clean()
+        row.save()
+        row.refresh_from_db()
+        assert (row.enabled, row.label, row.get_key()) == (False, "Gone", "rotated")
+
+        row.base_url = "https://elsewhere.wiki.example"
+        with pytest.raises(ValidationError, match="can't be resolved"):
+            row.clean()
+        with pytest.raises(UserError, match="can't be resolved"):
+            row.save()
+        row.base_url = ""
+        row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
+        with pytest.raises(UserError, match="can't be resolved"):
+            row.save()
+
     def test_a_host_that_resolves_to_a_private_address_is_refused(self, monkeypatch):
         answer_dns(monkeypatch, "10.0.0.5")
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))

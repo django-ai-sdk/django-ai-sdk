@@ -149,7 +149,8 @@ class MCPServerConfig(UserOwnedModel):
         return self.name
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        validate_public_url(self.url)
+        if self.has_changed("url"):
+            validate_public_url(self.url)
         super().save(*args, **kwargs)
 
     def set_token(self, token: str) -> None:

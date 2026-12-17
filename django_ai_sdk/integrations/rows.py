@@ -40,6 +40,13 @@ class UserOwnedModel(UserOwned, models.Model):
     class Meta:
         abstract = True
 
+    def has_changed(self, *field_names: str) -> bool:
+        """Whether any of field_names differs from the stored row; a new row has changed."""
+        if self.pk is None:
+            return True
+        stored = type(self)._default_manager.filter(pk=self.pk).values(*field_names).first()
+        return stored is None or any(stored[name] != getattr(self, name) for name in field_names)
+
 
 class UserOwnedRowService[R: UserOwnedModel]:
     """Rows a user adds as their own integrations; only a superuser shares one."""

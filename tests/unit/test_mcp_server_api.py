@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 
 import pytest
 from django_ai_sdk.integrations.base import IntegrationStatus
@@ -70,6 +71,10 @@ def private_server(owner):
 @pytest.fixture
 def shared_server():
     return MCPServerConfig.objects.create(name="shared-docs", url="https://docs.example.com/mcp")
+
+
+def no_answer(*args, **kwargs):
+    raise socket.gaierror("no answer")
 
 
 def send(client, method, url, payload=None):
@@ -300,6 +305,34 @@ class TestUpdate:
 
         assert response.status_code == 403, response.content
         assert client.get(f"{servers_url}shared-docs/").json()["can_manage"] is False
+
+    def test_a_server_whose_host_stopped_resolving_can_still_be_changed(
+        self, client, owner, private_server, monkeypatch, servers_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{servers_url}private-wiki/", {"label": "Gone", "enabled": False}
+        )
+
+        assert response.status_code == 200, response.content
+        private_server.refresh_from_db()
+        assert (private_server.label, private_server.enabled) == ("Gone", False)
+
+    def test_a_url_that_does_not_resolve_is_refused(
+        self, client, owner, private_server, monkeypatch, servers_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{servers_url}private-wiki/", {"url": "https://gone.example/mcp"}
+        )
+
+        assert response.status_code == 400, response.content
+        private_server.refresh_from_db()
+        assert private_server.url == "https://wiki.example.com/mcp"
 
     def test_a_local_url_is_refused(
         self, client, owner, private_server, servers_url, integrations_url

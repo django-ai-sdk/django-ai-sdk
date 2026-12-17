@@ -247,6 +247,25 @@ class TestUrlValidation:
         )
         assert row.pk is not None
 
+    async def test_a_row_whose_host_stopped_resolving_can_still_be_changed(self, monkeypatch):
+        row = await MCPServerConfig.objects.acreate(
+            name="gone", url="https://gone.example.com/mcp", auth="static"
+        )
+
+        def no_answer(*args, **kwargs):
+            raise socket.gaierror("no answer")
+
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+        row.enabled = False
+        row.label = "Gone"
+        await row.asave()
+        await row.arefresh_from_db()
+        assert (row.enabled, row.label) == (False, "Gone")
+
+        row.url = "https://elsewhere.example.com/mcp"
+        with pytest.raises(UserError, match="can't be resolved"):
+            await row.asave()
+
 
 class TestConnectCheck:
     @pytest.fixture

@@ -95,11 +95,15 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
         return self.base_url or default_base_url(spec), operations(spec, self.operations)
 
     def read_spec(self) -> None:
-        """Raises UserError unless the spec can work: a public https address and operations."""
+        """Raises UserError unless the spec can work: an https address and operations.
+
+        The address must be public when the row is new or its spec or base_url changed.
+        """
         server, ops = self.resolve()
         if urlparse(server).scheme != "https":
             raise UserError("Set the API's https address, or a spec with a server.")
-        validate_public_url(server)
+        if self.has_changed("spec", "base_url"):
+            validate_public_url(server)
         if not ops:
             raise UserError("The spec has none of the chosen operations.")
 
