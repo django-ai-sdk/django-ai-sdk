@@ -52,8 +52,9 @@ class UserOwned:
         return self.is_manageable_by(user)
 
     def is_manageable_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
-        if is_superuser(user):
-            return True
+        return is_superuser(user) or self.is_owned_by(user)
+
+    def is_owned_by(self, user: AbstractBaseUser | AnonymousUser | None) -> bool:
         return self.owner_id is not None and user is not None and self.owner_id == user.pk
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import socket
 
 import pytest
+from django_ai_sdk.agents.base import Agent
 from django_ai_sdk.integrations.api.base import APIIntegration
 from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
@@ -10,13 +11,16 @@ from django_ai_sdk.integrations.mcp.schemas import StaticMCPIntegrationConfig
 from django_ai_sdk.integrations.registry import (
     get_all_integrations,
     get_integrations,
+    get_owned_integrations,
     invalidate_db_rows_cache,
     register,
     reset_registry,
 )
+from django_ai_sdk.integrations.services import IntegrationService
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from tests.factories.db import UserFactory
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -242,3 +246,47 @@ class TestUrlValidation:
             name="ssrf-5", url="https://zendesk.example.com/mcp", auth="static"
         )
         assert row.pk is not None
+
+
+class TestOwnedServer:
+    async def test_only_its_owner_uses_an_owned_server(self):
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await MCPServerConfig.objects.acreate(
+            name="mine", url="https://mine.example.com/mcp", auth="static", owner=owner
+        )
+        await MCPServerConfig.objects.acreate(
+            name="team", url="https://team.example.com/mcp", auth="static"
+        )
+
+        integration = (await get_integrations(["mine"]))["mine"]
+        assert await integration.has_perms(owner)
+        assert not await integration.has_perms(other)
+        assert list(await get_owned_integrations(owner)) == ["mine"]
+        assert await get_owned_integrations(other) == {}
+
+        listed = {row.name: row.owned for row in await IntegrationService.list_for_user(owner)}
+        assert listed["mine"] is True
+        listed = {row.name: row.owned for row in await IntegrationService.list_for_user(other)}
+        assert "mine" not in listed
+        assert listed.get("team") is False
+        admin = await UserFactory.acreate(is_superuser=True)
+        listed = {row.name: row.owned for row in await IntegrationService.list_for_user(admin)}
+        assert listed.get("mine") is False
+
+    async def test_an_agent_gives_the_owner_their_own_servers(self):
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await MCPServerConfig.objects.acreate(
+            name="mine-too", url="https://mine.example.com/mcp", auth="static", owner=owner
+        )
+
+        class PersonalAgent(Agent):
+            _skip_auto_register = True
+            owned_integrations = True
+
+        agent = PersonalAgent()
+        assert [i.name for i in await agent._allowed_integrations(owner)] == ["mine-too"]
+        assert await agent._allowed_integrations(other) == []
+        agent.owned_integrations = False
+        assert await agent._allowed_integrations(owner) == []

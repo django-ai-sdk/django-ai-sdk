@@ -285,11 +285,6 @@ class AgentService(PermissionsMixin):
             user, Operation.VIEW_AGENT, obj=agent.config if agent.is_runtime else None, agent=agent
         )
 
-        integration_names: list[str] = list(getattr(agent, "integrations", []) or [])
-        if not integration_names:
-            return []
-
-        from django_ai_sdk.integrations.registry import get_integrations
         from django_ai_sdk.integrations.schemas import AgentIntegrationStatus
         from django_ai_sdk.integrations.services import _safe_status_and_tools
 
@@ -303,10 +298,8 @@ class AgentService(PermissionsMixin):
                 tool_names=tool_names,
             )
 
-        integrations = await get_integrations(integration_names)
-        return list(
-            await asyncio.gather(*(_status_for(name, i) for name, i in integrations.items()))
-        )
+        integrations = await agent._allowed_integrations(user)
+        return list(await asyncio.gather(*(_status_for(i.name, i) for i in integrations)))
 
     @classmethod
     async def get_runtime_config(

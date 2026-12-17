@@ -151,8 +151,10 @@ You can also create MCP servers at runtime, from an admin UI or through the mode
 An `MCPServerConfig` row has an optional `owner`:
 
 - Without one, the server is shared: everyone allowed to use integrations gets it.
-- With one, only that owner and superusers see it, in `GET /integrations/` too, get its tools and connect it.
+- With one, only that owner and superusers see it, in `GET /integrations/` too (with `owned: true` for the owner), get its tools and connect it.
 - Deleting the owner deletes their servers.
+
+An agent gets the servers it names in `integrations`. Set `owned_integrations = True` to also give each user all of their own enabled servers; `get_owned_integrations(user)` in `django_ai_sdk.integrations.registry` returns them.
 
 ### Managing MCP servers through the API
 

@@ -5,10 +5,13 @@ from typing import TYPE_CHECKING
 from django.core.cache import cache
 
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.utils import resolve_setting
+from django_ai_sdk.utils import is_signed_in, resolve_setting
 
 if TYPE_CHECKING:
     from datetime import datetime
+
+    from django.contrib.auth.base_user import AbstractBaseUser
+    from django.contrib.auth.models import AnonymousUser
 
     from django_ai_sdk.integrations.base import Integration
     from django_ai_sdk.integrations.mcp.models import MCPServerConfig
@@ -139,6 +142,19 @@ async def get_all_integrations() -> dict[str, Integration]:
     merged = dict(registered_integrations)
     merged.update(await get_db_integrations())
     return merged
+
+
+async def get_owned_integrations(
+    user: AbstractBaseUser | AnonymousUser | None,
+) -> dict[str, Integration]:
+    """The enabled database integrations that belong to user."""
+    if not is_signed_in(user):
+        return {}
+    return {
+        name: integration
+        for name, integration in (await get_db_integrations()).items()
+        if integration.is_owned_by(user)
+    }
 
 
 async def get_integrations(names: list[str]) -> dict[str, Integration]:

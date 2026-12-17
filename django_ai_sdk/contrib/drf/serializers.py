@@ -511,6 +511,7 @@ class IntegrationSerializer(serializers.Serializer):
     connect_kind = serializers.CharField(allow_null=True)
     detail = serializers.CharField(allow_null=True)
     connected = serializers.BooleanField(allow_null=True)
+    owned = serializers.BooleanField()
 
 
 class WorkflowSerializer(serializers.ModelSerializer):

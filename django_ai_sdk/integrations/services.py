@@ -63,6 +63,7 @@ class IntegrationService:
                 connect_kind=integration.connect_kind,
                 detail=integration.detail,
                 connected=status == IntegrationStatus.ACTIVE,
+                owned=integration.is_owned_by(user),
             )
 
         rows = await asyncio.gather(
