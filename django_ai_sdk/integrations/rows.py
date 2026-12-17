@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from asgiref.sync import sync_to_async
-from django.db import models
+from django.db import IntegrityError, models
 from django.db.models import Q
 
 from django_ai_sdk.errors import NotFound, UserError
@@ -84,7 +84,10 @@ class UserOwnedRowService[R: UserOwnedModel]:
         if await sync_to_async(is_integration_name_taken)(name):
             raise UserError(f"{name!r} is already the name of another integration")
         row = cls.model(name=name, owner_id=user.pk)
-        await cls.save_changes(row, data, user)
+        try:
+            await cls.save_changes(row, data, user)
+        except IntegrityError as exc:
+            raise UserError(f"{name!r} is already the name of another integration") from exc
         return row
 
     @classmethod

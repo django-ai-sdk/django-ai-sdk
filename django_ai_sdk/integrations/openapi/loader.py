@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
+from weakref import WeakKeyDictionary
 
 import httpx2
 
@@ -41,6 +43,9 @@ class OpenAPIIntegration(Integration):
         self.label = row.label or row.name.title()
         self.hint = row.hint
         self.owner_id = row.owner_id
+        self.clients: WeakKeyDictionary[asyncio.AbstractEventLoop, httpx2.AsyncClient] = (
+            WeakKeyDictionary()
+        )
         self.key = row.get_key()
         try:
             if row.key and not self.key:
@@ -60,7 +65,7 @@ class OpenAPIIntegration(Integration):
         agent: Agent | None = None,
         thread_id: str = "",
     ) -> list[Any]:
-        return [self.build_tool(op) for op in self.operations]
+        return [self.build_tool(operation) for operation in self.operations]
 
     async def get_status(
         self,
@@ -68,6 +73,21 @@ class OpenAPIIntegration(Integration):
         agent: Agent | None = None,
     ) -> IntegrationStatus:
         return IntegrationStatus.DISCONNECTED if self.detail else IntegrationStatus.ACTIVE
+
+    async def reconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> None:
+        client = self.clients.pop(asyncio.get_running_loop(), None)
+        self.clients.clear()
+        if client is not None:
+            await client.aclose()
+
+    def get_client(self) -> httpx2.AsyncClient:
+        """This event loop's client, opened on first use and kept for the next calls."""
+        loop = asyncio.get_running_loop()
+        client = self.clients.get(loop)
+        if client is None or client.is_closed:
+            client = httpx2.AsyncClient(timeout=30, follow_redirects=False)
+            self.clients[loop] = client
+        return client
 
     def build_tool(self, op: Operation) -> Tool:
         from haystack.tools import Tool
@@ -93,14 +113,14 @@ class OpenAPIIntegration(Integration):
                 continue
             if param.location == "path":
                 if str(value).strip(".") == "":
-                    return _error(f"{param.name} can't be {value!r}.")
+                    return get_error_answer(f"{param.name} can't be {value!r}.")
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
             elif param.location == "query":
                 query[param.name] = value
             elif param.location == "header" and param.name.lower() != self.placement.name.lower():
                 headers[param.name] = str(value)
         if "{" in path:
-            return _error(f"Missing a path parameter for {op.path}.")
+            return get_error_answer(f"Missing a path parameter for {op.path}.")
         if self.key:
             target = query if self.placement.location == "query" else headers
             target[self.placement.name] = f"{self.placement.prefix}{self.key}"
@@ -110,25 +130,26 @@ class OpenAPIIntegration(Integration):
             address = await asyncio.to_thread(resolve_public_address, str(url))
         except UserError as exc:
             logger.warning("[%s] %s refused: %s", self.name, op.tool_name, exc)
-            return _error(f"{self.label} could not be reached.")
+            return get_error_answer(f"{self.label} could not be reached.")
         headers["Host"] = url.netloc.decode("ascii")
         try:
-            async with httpx2.AsyncClient(timeout=30, follow_redirects=False) as client:
-                async with client.stream(
-                    op.method.upper(),
-                    url.copy_with(host=address),
-                    params=query or None,
-                    json=arguments.get("body") if op.body_schema is not None else None,
-                    headers=headers,
-                    extensions={"sni_hostname": url.host},
-                ) as response:
-                    text = await get_capped_text(response)
+            async with self.get_client().stream(
+                op.method.upper(),
+                url.copy_with(host=address),
+                params=query or None,
+                json=arguments.get("body") if op.body_schema is not None else None,
+                headers=headers,
+                extensions={"sni_hostname": url.host},
+            ) as response:
+                text = await get_capped_text(response)
         except httpx2.HTTPError as exc:
             logger.warning("[%s] %s failed: %s", self.name, op.tool_name, exc)
-            return _error(f"{self.label} could not be reached.")
+            return get_error_answer(f"{self.label} could not be reached.")
 
         if response.status_code >= 400:
-            return _error(
+            level = logging.WARNING if response.status_code >= 500 else logging.INFO
+            logger.log(level, "[%s] %s answered %s", self.name, op.tool_name, response.status_code)
+            return get_error_answer(
                 f"{self.label} refused the request ({response.status_code}).",
                 detail=text[:2000],
             )
@@ -147,5 +168,5 @@ async def get_capped_text(response: httpx2.Response) -> str:
     return "".join(parts)
 
 
-def _error(message: str, detail: str = "") -> str:
+def get_error_answer(message: str, detail: str = "") -> str:
     return json.dumps({"error": message, "detail": detail} if detail else {"error": message})

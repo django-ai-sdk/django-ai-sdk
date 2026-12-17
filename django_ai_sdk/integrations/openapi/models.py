@@ -12,10 +12,10 @@ from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi.spec import (
     KeyPlacement,
     Operation,
-    default_base_url,
-    key_placement,
-    operations,
-    parse,
+    get_default_base_url,
+    get_operations,
+    parse_spec,
+    read_key_placement,
 )
 from django_ai_sdk.integrations.rows import UserOwnedModel
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
@@ -85,11 +85,11 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
             isinstance(name, str) for name in self.operations
         ):
             raise UserError('List the operations by id, e.g. ["getPage"].')
-        spec = parse(self.spec)
+        spec = parse_spec(self.spec)
         return (
-            self.base_url or default_base_url(spec),
-            operations(spec, self.operations),
-            key_placement(spec),
+            self.base_url or get_default_base_url(spec),
+            get_operations(spec, self.operations),
+            read_key_placement(spec),
         )
 
     def read_spec(self) -> None:

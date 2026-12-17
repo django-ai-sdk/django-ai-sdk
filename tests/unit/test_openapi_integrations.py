@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
@@ -23,11 +24,13 @@ from django_ai_sdk.integrations.openapi.models import (
 )
 from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
+    MAX_SPEC_LENGTH,
     KeyPlacement,
-    key_placement,
-    operations,
-    parse,
-    tool_name,
+    read_key_placement,
+    get_operation_summaries,
+    get_operations,
+    parse_spec,
+    to_tool_name,
 )
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
@@ -114,6 +117,7 @@ class Sent(list):
     def __init__(self):
         super().__init__()
         self.answer = lambda request: httpx2.Response(200, json={"ok": True})
+        self.clients: list[httpx2.AsyncClient] = []
 
     def respond(self, answer):
         self.answer = answer
@@ -130,7 +134,8 @@ def requests(monkeypatch):
     real = httpx2.AsyncClient
 
     def client(*args, **kwargs):
-        return real(*args, transport=httpx2.MockTransport(handler), **kwargs)
+        sent.clients.append(real(*args, transport=httpx2.MockTransport(handler), **kwargs))
+        return sent.clients[-1]
 
     monkeypatch.setattr(loader_module.httpx2, "AsyncClient", client)
     return sent
@@ -149,8 +154,8 @@ def config(**fields) -> OpenAPIIntegrationConfig:
 
 class TestSpec:
     def test_parses_json_and_yaml(self):
-        assert parse(json.dumps(SPEC))["info"]["title"] == "Wiki"
-        assert parse("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
+        assert parse_spec(json.dumps(SPEC))["info"]["title"] == "Wiki"
+        assert parse_spec("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
 
     @pytest.mark.parametrize(
         "text",
@@ -158,14 +163,14 @@ class TestSpec:
     )
     def test_rejects_what_is_not_an_openapi_3_spec(self, text):
         with pytest.raises(UserError):
-            parse(text)
+            parse_spec(text)
 
     def test_tool_names(self):
-        assert tool_name("getPage") == "get_page"
-        assert tool_name("list-comments v2") == "list_comments_v2"
+        assert to_tool_name("getPage") == "get_page"
+        assert to_tool_name("list-comments v2") == "list_comments_v2"
 
     def test_operations_with_parameters_and_body(self):
-        ops = {op.tool_name: op for op in operations(SPEC)}
+        ops = {operation.tool_name: operation for operation in get_operations(SPEC)}
 
         assert set(ops) == {"get_page", "create_page"}
         schema = ops["get_page"].input_schema()
@@ -204,7 +209,7 @@ class TestSpec:
             },
         }
 
-        [op] = operations(spec)
+        [op] = get_operations(spec)
 
         assert op.input_schema()["properties"]["body"]["properties"] == {
             "id": {"type": "string", "format": "uuid"},
@@ -255,15 +260,24 @@ class TestSpec:
                 }
             },
         }
-        (op,) = operations(spec)
+        (op,) = get_operations(spec)
         assert op.input_schema()["properties"] == {
             "pageId": {"type": "string"},
             "body": {"type": "object"},
         }
 
+    def test_summaries_match_the_operations(self):
+        spec = parse_spec(json.dumps(SPEC))
+
+        summaries = get_operation_summaries(spec)
+
+        assert [(s.id, s.tool_name, s.description) for s in summaries] == [
+            (op.id, op.tool_name, op.description) for op in get_operations(spec)
+        ]
+
     def test_allowed_operations(self):
-        assert [op.tool_name for op in operations(SPEC, ["createPage"])] == ["create_page"]
-        assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["createPage"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["create_page"])] == ["create_page"]
 
 
 class TestKeyPlacement:
@@ -297,7 +311,7 @@ class TestKeyPlacement:
         spec = {"components": {"securitySchemes": schemes}}
         if security:
             spec["security"] = security
-        assert key_placement(spec) == expected
+        assert read_key_placement(spec) == expected
 
 
 class TestSave:
@@ -306,6 +320,7 @@ class TestSave:
         [
             ({"spec": "nope"}, "has no `paths`"),
             ({"spec": "a: [unclosed"}, "neither valid JSON nor YAML"),
+            ({"spec": json.dumps(SPEC) + " " * MAX_SPEC_LENGTH}, "longer than"),
             ({"operations": ["unknown"]}, "none of the chosen operations"),
             ({"operations": [1]}, "by id"),
             ({"operations": "getPage"}, "by id"),
@@ -372,7 +387,7 @@ class TestSave:
 
         assert row.base_url == ""
         assert server == "https://api.wiki.example"
-        assert [op.id for op in ops] == ["getPage", "createPage"]
+        assert [operation.id for operation in ops] == ["getPage", "createPage"]
         assert placement == BEARER
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
@@ -471,6 +486,69 @@ class TestCalls:
 
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
+
+    async def test_an_api_that_cannot_be_reached_is_reported(self, requests):
+        def fail(request):
+            raise httpx2.ConnectError("refused", request=request)
+
+        requests.respond(fail)
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = json.loads(await tool.async_function(pageId="1"))
+
+        assert result == {"error": "Wiki could not be reached."}
+
+    @pytest.mark.parametrize(("status", "level"), [(404, logging.INFO), (503, logging.WARNING)])
+    async def test_a_refused_request_is_logged_without_body_or_key(
+        self, requests, caplog, status, level
+    ):
+        requests.respond(lambda request: httpx2.Response(status, text="secret body"))
+        tool = (await config().to_integration().get_tools())[0]
+
+        with caplog.at_level(logging.INFO, logger=loader_module.__name__):
+            await tool.async_function(pageId="1")
+
+        assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+            (level, f"[wiki] get_page answered {status}")
+        ]
+
+    async def test_calls_share_one_client_until_reconnect(self, requests):
+        integration = config().to_integration()
+        tool = (await integration.get_tools())[0]
+
+        await tool.async_function(pageId="1")
+        await tool.async_function(pageId="2")
+        assert len(requests) == 2
+        assert len(requests.clients) == 1
+
+        await integration.reconnect()
+        assert requests.clients[0].is_closed
+        await tool.async_function(pageId="3")
+        assert len(requests.clients) == 2
+
+    def test_each_event_loop_gets_its_own_client(self, requests):
+        integration = config().to_integration()
+        tool = asyncio.run(integration.get_tools())[0]
+
+        first = asyncio.run(tool.async_function(pageId="1"))
+        second = asyncio.run(tool.async_function(pageId="2"))
+
+        assert json.loads(first) == json.loads(second) == {"ok": True}
+        assert len(requests.clients) == 2
+
+    async def test_an_empty_answer_reads_as_ok(self, requests):
+        requests.respond(lambda request: httpx2.Response(204))
+        tool = (await config().to_integration().get_tools())[0]
+
+        assert json.loads(await tool.async_function(pageId="1")) == {"status": "ok"}
+
+    async def test_an_open_api_is_called_without_a_key(self, requests):
+        row = config(key="")
+        tool = (await row.to_integration().get_tools())[0]
+
+        await tool.async_function(pageId="1")
+
+        assert "Authorization" not in requests[0].headers
 
     async def test_a_long_answer_is_cut(self, requests):
         requests.respond(lambda request: httpx2.Response(200, text="x" * (MAX_RESPONSE_CHARS + 50)))

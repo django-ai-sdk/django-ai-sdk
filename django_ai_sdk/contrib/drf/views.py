@@ -1040,7 +1040,7 @@ class OpenAPIIntegrationViewSet(UserOwnedRowViewSet):
         operations = async_to_sync(OpenAPIIntegrationService.preview)(
             serializer.validated_data["spec"], request.user
         )
-        return Response([op.model_dump() for op in operations])
+        return Response([operation.model_dump() for operation in operations])
 
     def _out(self, request: Request, row: OpenAPIIntegrationConfig) -> dict[str, Any]:
         return OpenAPIIntegrationOut.from_config(row, request.user).model_dump(mode="json")

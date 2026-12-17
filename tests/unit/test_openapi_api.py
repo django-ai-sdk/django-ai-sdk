@@ -8,6 +8,7 @@ from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+from django_ai_sdk.integrations.openapi.spec import MAX_SPEC_LENGTH
 from django_ai_sdk.integrations.registry import reset_registry
 from tests.unit.conftest import names, send
 
@@ -110,7 +111,7 @@ class TestVisibility:
 
         body = client.get(f"{apis_url}private-wiki/").json()
 
-        assert [op["id"] for op in body["spec_operations"]] == ["getPage", "createPage"]
+        assert [operation["id"] for operation in body["spec_operations"]] == ["getPage", "createPage"]
         assert (body["shared"], body["can_manage"], body["has_key"]) == (False, True, True)
         assert SECRET not in json.dumps(body)
 
@@ -162,6 +163,20 @@ class TestCreate:
         assert response.status_code == 400, response.content
         assert not OpenAPIIntegrationConfig.objects.exists()
 
+    def test_a_name_taken_while_it_was_checked_is_refused(
+        self, client, owner, monkeypatch, apis_url, integrations_url
+    ):
+        OpenAPIIntegrationConfig.objects.create(name="wiki", spec=SPEC)
+        monkeypatch.setattr(
+            "django_ai_sdk.integrations.rows.is_integration_name_taken", lambda name: False
+        )
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
+
+        assert response.status_code == 400, response.content
+        assert OpenAPIIntegrationConfig.objects.count() == 1
+
     def test_a_spec_without_operations_is_refused(self, client, owner, apis_url, integrations_url):
         client.force_login(owner)
 
@@ -174,6 +189,37 @@ class TestCreate:
         response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
 
         assert response.status_code in (401, 403), response.content
+
+
+@both_apis
+class TestSpecSize:
+    @pytest.fixture(autouse=True)
+    def allow_large_bodies(self, settings):
+        settings.DATA_UPLOAD_MAX_MEMORY_SIZE = None
+
+    def test_a_spec_over_the_limit_is_refused(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+        spec = SPEC + " " * MAX_SPEC_LENGTH
+
+        created = send(client, "post", apis_url, {"name": "wiki", "spec": spec})
+        changed = send(client, "patch", f"{apis_url}private-wiki/", {"spec": spec})
+        previewed = send(client, "post", f"{apis_url}preview/", {"spec": spec})
+
+        expected = 422 if apis_url.startswith("/api/") else 400
+        assert [created.status_code, changed.status_code, previewed.status_code] == [expected] * 3
+        assert list(OpenAPIIntegrationConfig.objects.values_list("name", "spec")) == [
+            ("private-wiki", SPEC)
+        ]
+
+    def test_a_spec_at_the_limit_is_read(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+        spec = SPEC + " " * (MAX_SPEC_LENGTH - len(SPEC))
+
+        response = send(client, "post", f"{apis_url}preview/", {"spec": spec})
+
+        assert response.status_code == 200, response.content[:500]
 
 
 @both_apis
@@ -228,6 +274,37 @@ class TestChange:
         assert client.delete(f"{apis_url}shared-wiki/").status_code == 403
         assert OpenAPIIntegrationConfig.objects.count() == 2
 
+    def test_only_a_superuser_may_share_an_api(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        response = send(client, "patch", f"{apis_url}private-wiki/", {"shared": True})
+
+        assert response.status_code == 403, response.content
+        private_api.refresh_from_db()
+        assert private_api.owner_id == owner.pk
+
+    def test_a_change_without_shared_keeps_a_shared_api_shared(
+        self, client, admin, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        response = send(client, "patch", f"{apis_url}shared-wiki/", {"label": "Docs"})
+
+        assert response.status_code == 200, response.content
+        assert response.json()["shared"] is True
+        shared_api.refresh_from_db()
+        assert (shared_api.label, shared_api.owner_id) == ("Docs", None)
+
+    def test_a_superuser_deletes_a_shared_api(
+        self, client, admin, shared_api, apis_url, integrations_url
+    ):
+        client.force_login(admin)
+
+        assert client.delete(f"{apis_url}shared-wiki/").status_code == 204
+        assert not OpenAPIIntegrationConfig.objects.exists()
+
     def test_the_owner_deletes_their_api(
         self, client, owner, private_api, apis_url, integrations_url
     ):
@@ -271,6 +348,11 @@ class TestPreview:
 
         assert response.status_code == 400, response.content
         assert "expand too far" in str(response.json())
+
+    def test_an_anonymous_user_cannot_preview_a_spec(self, client, apis_url, integrations_url):
+        response = send(client, "post", f"{apis_url}preview/", {"spec": SPEC})
+
+        assert response.status_code in (401, 403), response.content
 
     def test_a_spec_that_is_not_one_is_a_400(self, client, owner, apis_url, integrations_url):
         client.force_login(owner)

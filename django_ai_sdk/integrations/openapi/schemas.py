@@ -6,9 +6,17 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from django_ai_sdk.errors import UserError
-from django_ai_sdk.integrations.openapi.spec import operations, parse
+from django_ai_sdk.integrations.openapi.spec import (
+    MAX_SPEC_LENGTH,
+    Operation,
+    OperationSummary,
+    get_operation_summaries,
+    parse_spec,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
     from django_ai_sdk.types import UserType
 
@@ -19,11 +27,16 @@ class OpenAPIOperationOut(BaseModel):
     description: str
 
     @classmethod
-    def from_spec(cls, spec: str) -> list[OpenAPIOperationOut]:
-        """Every operation of spec; raises UserError when it isn't one."""
+    def from_operations(
+        cls, operations: Iterable[Operation | OperationSummary]
+    ) -> list[OpenAPIOperationOut]:
         return [
-            cls(id=op.id, tool_name=op.tool_name, description=op.description)
-            for op in operations(parse(spec))
+            cls(
+                id=operation.id,
+                tool_name=operation.tool_name,
+                description=operation.description,
+            )
+            for operation in operations
         ]
 
 
@@ -46,7 +59,9 @@ class OpenAPIIntegrationOut(BaseModel):
     @classmethod
     def from_config(cls, config: OpenAPIIntegrationConfig, user: UserType) -> OpenAPIIntegrationOut:
         try:
-            spec_operations = OpenAPIOperationOut.from_spec(config.spec)
+            spec_operations = OpenAPIOperationOut.from_operations(
+                get_operation_summaries(parse_spec(config.spec))
+            )
         except UserError:
             spec_operations = []
         return cls(
@@ -68,7 +83,7 @@ class OpenAPIIntegrationOut(BaseModel):
 class OpenAPIIntegrationUpdateIn(BaseModel):
     label: str = Field(default="", max_length=200)
     hint: str = ""
-    spec: str = ""
+    spec: str = Field(default="", max_length=MAX_SPEC_LENGTH)
     base_url: str = Field(default="", max_length=200)
     operations: list[str] = []
     key: str = ""
@@ -78,8 +93,8 @@ class OpenAPIIntegrationUpdateIn(BaseModel):
 
 class OpenAPIIntegrationCreateIn(OpenAPIIntegrationUpdateIn):
     name: str = Field(pattern=r"^[-a-zA-Z0-9_]+$", max_length=50)
-    spec: str = Field(min_length=1)
+    spec: str = Field(min_length=1, max_length=MAX_SPEC_LENGTH)
 
 
 class OpenAPISpecIn(BaseModel):
-    spec: str = Field(min_length=1)
+    spec: str = Field(min_length=1, max_length=MAX_SPEC_LENGTH)
