@@ -352,7 +352,7 @@ class ZendeskIntegration(APIIntegration):
     category = "sales"
     description = "Search and update support tickets."
     homepage = "https://zendesk.com"
-    icon = "zendesk"    # a Simple Icons slug: https://simpleicons.org
+    simple_icon = "zendesk"    # a Simple Icons slug: https://simpleicons.org
 ```
 
 `GET /integrations/` returns them for every integration as `category`, `description`, `homepage` and `icon_url`. `description` is for people only; to give the model extra context for an integration's tools, set `hint`.
@@ -364,8 +364,8 @@ python manage.py collectstatic --noinput
 python manage.py fetch_integration_icons
 ```
 
-It fetches the SVG of every installed integration's `icon` from [Simple Icons](https://simpleicons.org) and skips icons already stored; pass `--force` to fetch them again. Run it after `collectstatic`, since `collectstatic --clear` removes them. An icon that can't be fetched is reported and left out. `icon_url` is the stored icon's static URL, or `""` when there is none, so show no logo then. A running server looks up each icon once, so restart it after fetching.
+It fetches the SVG of every installed integration's `simple_icon` from [Simple Icons](https://simpleicons.org) and skips icons already stored; pass `--force` to fetch them again. Run it after `collectstatic`, since `collectstatic --clear` removes them. An icon that can't be fetched is reported and left out. `icon_url` is the stored icon's static URL, or `""` when there is none, so show no logo then. A running server looks up each icon once, so restart it after fetching.
 
-Every built-in MCP-backed integration has these fields set. AWS Knowledge, Canva and Mercado Libre have no `icon`: their logos are not on Simple Icons. Their categories are `development`, `productivity`, `design`, `commerce`, `sales` and `data`; use these for your own integrations so a catalogue can group them.
+Every built-in MCP-backed integration has these fields set. AWS Knowledge, Canva and Mercado Libre have no `simple_icon`: their logos are not on Simple Icons. Their categories are `development`, `productivity`, `design`, `commerce`, `sales` and `data`; use these for your own integrations so a catalogue can group them.
 
 Integrations can also point the other way: `telegram`, `slack` and `github_events` receive events a platform pushes in, and an agent answers them in the same channel. See [Webhooks](../manual/webhooks.md).

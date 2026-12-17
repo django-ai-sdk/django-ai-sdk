@@ -9,7 +9,7 @@ class AtlassianIntegration(MCPIntegration):
     category = "productivity"
     description = "Search and update Jira issues and Confluence pages."
     homepage = "https://atlassian.com"
-    icon = "atlassian"
+    simple_icon = "atlassian"
     url = "https://mcp.atlassian.com/v1/mcp"
     auth = "oauth"
     default_tools = []

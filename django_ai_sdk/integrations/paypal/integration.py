@@ -9,7 +9,7 @@ class PayPalIntegration(MCPIntegration):
     category = "commerce"
     description = "Create invoices, orders and payment links with PayPal."
     homepage = "https://paypal.com"
-    icon = "paypal"
+    simple_icon = "paypal"
     url = "https://mcp.paypal.com/mcp"
     auth = "oauth"
     default_tools = []

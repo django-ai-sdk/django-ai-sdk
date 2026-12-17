@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 def get_icon_slugs() -> set[str]:
     return {
-        import_string(config.integration).icon
+        import_string(config.integration).simple_icon
         for config in apps.get_app_configs()
         if isinstance(config, IntegrationAppConfig) and config.integration
     } - {""}

@@ -9,7 +9,7 @@ class GitHubIntegration(MCPIntegration):
     category = "development"
     description = "Work with GitHub repositories, issues and pull requests."
     homepage = "https://github.com"
-    icon = "github"
+    simple_icon = "github"
     url = "https://api.githubcopilot.com/mcp"
     auth = "token"
     default_tools = []

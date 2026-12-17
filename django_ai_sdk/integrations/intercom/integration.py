@@ -9,7 +9,7 @@ class IntercomIntegration(MCPIntegration):
     category = "sales"
     description = "Search Intercom conversations and contacts."
     homepage = "https://intercom.com"
-    icon = "intercom"
+    simple_icon = "intercom"
     url = "https://mcp.intercom.com/mcp"
     auth = "oauth"
     default_tools = []

@@ -74,7 +74,7 @@ python manage.py fetch_integration_icons           # icons not stored yet
 python manage.py fetch_integration_icons --force   # all of them again
 ```
 
-Downloads the [Simple Icons](https://simpleicons.org) SVG named by each installed integration's `icon` into `STATIC_ROOT`, for `icon_url` in `GET /integrations/`. Run it after `collectstatic`. An icon that can't be fetched is reported and left out; its integration has no logo. See [Catalogue fields](../agents/integrations.md#catalogue-fields).
+Downloads the [Simple Icons](https://simpleicons.org) SVG named by each installed integration's `simple_icon` into `STATIC_ROOT`, for `icon_url` in `GET /integrations/`. Run it after `collectstatic`. An icon that can't be fetched is reported and left out; its integration has no logo. See [Catalogue fields](../agents/integrations.md#catalogue-fields).
 
 :::note
 Contributor? The [CLI Implementation](../manual/cli.md) manual page documents how the command works internally.

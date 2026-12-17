@@ -66,12 +66,10 @@ class Integration(UserOwned, ABC):
     #: Prepended to every tool's description.
     hint: str = ""
 
-    #: Shown to people in GET /integrations/, never to the model.
     category: str = ""
     description: str = ""
     homepage: str = ""
-    #: A Simple Icons slug, e.g. "stripe"; fetch_integration_icons downloads it.
-    icon: str = ""
+    simple_icon: str = ""
 
     permissions: list[type[BasePermission] | BasePermission] = []
     domain: PermissionDomain = PermissionDomain.INTEGRATIONS
@@ -133,7 +131,7 @@ class Integration(UserOwned, ABC):
 
     @property
     def icon_url(self) -> str:
-        return get_icon_url(self.icon)
+        return get_icon_url(self.simple_icon)
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None

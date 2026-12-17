@@ -9,7 +9,7 @@ class StackOverflowIntegration(MCPIntegration):
     category = "development"
     description = "Search Stack Overflow questions and answers."
     homepage = "https://stackoverflow.com"
-    icon = "stackoverflow"
+    simple_icon = "stackoverflow"
     url = "https://mcp.stackoverflow.com"
     auth = "oauth"
     default_tools = []

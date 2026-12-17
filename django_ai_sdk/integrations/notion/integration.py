@@ -9,7 +9,7 @@ class NotionIntegration(MCPIntegration):
     category = "productivity"
     description = "Search, read and edit Notion pages and databases."
     homepage = "https://notion.so"
-    icon = "notion"
+    simple_icon = "notion"
     url = "https://mcp.notion.com/mcp"
     auth = "oauth"
     default_tools = ["notion-search"]

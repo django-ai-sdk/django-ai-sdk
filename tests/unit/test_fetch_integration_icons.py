@@ -26,20 +26,20 @@ def simple_icons(monkeypatch):
     return answers, requested
 
 
-def run(monkeypatch, slugs, *args):
+def fetch_icons(monkeypatch, slugs, *args):
     monkeypatch.setattr(fetch_integration_icons, "get_icon_slugs", lambda: set(slugs))
     call_command("fetch_integration_icons", *args)
 
 
 class TestFetchIntegrationIcons:
     def test_stores_the_icon_and_serves_its_url(self, monkeypatch, static_root, simple_icons):
-        run(monkeypatch, {"stripe"})
+        fetch_icons(monkeypatch, {"stripe"})
 
         assert (static_root / "django_ai_sdk/integrations/icons/stripe.svg").read_bytes() == STRIPE_SVG
         assert get_icon_url("stripe").endswith("/django_ai_sdk/integrations/icons/stripe.svg")
 
     def test_a_missing_icon_leaves_no_logo(self, monkeypatch, static_root, simple_icons):
-        run(monkeypatch, {"nope"})
+        fetch_icons(monkeypatch, {"nope"})
 
         assert get_icon_url("nope") == ""
 
@@ -47,17 +47,17 @@ class TestFetchIntegrationIcons:
         answers, _ = simple_icons
         answers["stripe"] = httpx.Response(200, content=b'<svg onload="alert(1)"></svg>')
 
-        run(monkeypatch, {"stripe"})
+        fetch_icons(monkeypatch, {"stripe"})
 
         assert get_icon_url("stripe") == ""
 
     def test_a_stored_icon_is_kept_unless_forced(self, monkeypatch, static_root, simple_icons):
         _, requested = simple_icons
-        run(monkeypatch, {"stripe"})
-        run(monkeypatch, {"stripe"})
+        fetch_icons(monkeypatch, {"stripe"})
+        fetch_icons(monkeypatch, {"stripe"})
         assert requested == ["stripe"]
 
-        run(monkeypatch, {"stripe"}, "--force")
+        fetch_icons(monkeypatch, {"stripe"}, "--force")
         assert requested == ["stripe", "stripe"]
 
     def test_finds_the_slugs_of_installed_integration_apps(self, monkeypatch):

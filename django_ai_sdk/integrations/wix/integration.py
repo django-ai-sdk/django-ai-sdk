@@ -9,7 +9,7 @@ class WixIntegration(MCPIntegration):
     category = "design"
     description = "Build and manage Wix sites, content and stores."
     homepage = "https://wix.com"
-    icon = "wix"
+    simple_icon = "wix"
     url = "https://mcp.wix.com/mcp"
     auth = "oauth"
     default_tools = []

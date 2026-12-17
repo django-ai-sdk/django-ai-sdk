@@ -9,7 +9,7 @@ class ZoomIntegration(MCPIntegration):
     category = "productivity"
     description = "Schedule Zoom meetings and read meeting recordings and summaries."
     homepage = "https://zoom.us"
-    icon = "zoom"
+    simple_icon = "zoom"
     url = "https://mcp.zoom.us/mcp/zoom/streamable"
     auth = "oauth"
     default_tools = []

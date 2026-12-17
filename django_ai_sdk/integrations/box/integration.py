@@ -9,7 +9,7 @@ class BoxIntegration(MCPIntegration):
     category = "productivity"
     description = "Search, read and organize files stored in Box."
     homepage = "https://box.com"
-    icon = "box"
+    simple_icon = "box"
     url = "https://mcp.box.com"
     auth = "oauth"
     default_tools = []

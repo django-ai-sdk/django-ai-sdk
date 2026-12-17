@@ -9,7 +9,7 @@ class StripeIntegration(MCPIntegration):
     category = "commerce"
     description = "Manage Stripe customers, payments, invoices and subscriptions."
     homepage = "https://stripe.com"
-    icon = "stripe"
+    simple_icon = "stripe"
     url = "https://mcp.stripe.com/"
     auth = "oauth"
     default_tools = []

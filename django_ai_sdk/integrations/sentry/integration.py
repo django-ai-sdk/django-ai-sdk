@@ -9,7 +9,7 @@ class SentryIntegration(MCPIntegration):
     category = "development"
     description = "Look into Sentry errors, issues and traces."
     homepage = "https://sentry.io"
-    icon = "sentry"
+    simple_icon = "sentry"
     url = "https://mcp.sentry.dev/mcp"
     auth = "oauth"
     default_tools = []

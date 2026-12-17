@@ -9,7 +9,7 @@ class FigmaIntegration(MCPIntegration):
     category = "design"
     description = "Read Figma designs, components and variables to build from."
     homepage = "https://figma.com"
-    icon = "figma"
+    simple_icon = "figma"
     url = "https://mcp.figma.com/mcp"
     auth = "oauth"
     default_tools = []

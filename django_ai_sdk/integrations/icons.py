@@ -12,7 +12,7 @@ ICONS_DIR = "django_ai_sdk/integrations/icons"
 
 MAX_ICON_BYTES = 100_000
 
-UNSAFE_SVG = re.compile(r"<script|<foreignobject|javascript:|\son\w+\s*=", re.IGNORECASE)
+UNSAFE_SVG_PATTERN = re.compile(r"<script|<foreignobject|javascript:|\son\w+\s*=", re.IGNORECASE)
 
 
 def get_icon_path(slug: str) -> str:
@@ -24,13 +24,12 @@ def is_safe_svg(content: bytes) -> bool:
     return (
         len(content) <= MAX_ICON_BYTES
         and text.lstrip().startswith("<svg")
-        and not UNSAFE_SVG.search(text)
+        and not UNSAFE_SVG_PATTERN.search(text)
     )
 
 
 @functools.cache
 def get_icon_url(slug: str) -> str:
-    """The fetched icon's static URL, or "" until fetch_integration_icons has stored it."""
     if not slug:
         return ""
     path = get_icon_path(slug)

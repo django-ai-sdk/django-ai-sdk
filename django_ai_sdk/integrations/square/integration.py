@@ -9,7 +9,7 @@ class SquareIntegration(MCPIntegration):
     category = "commerce"
     description = "Manage Square payments, orders, catalog and customers."
     homepage = "https://square.com"
-    icon = "square"
+    simple_icon = "square"
     url = "https://mcp.squareup.com/mcp"
     auth = "oauth"
     default_tools = []

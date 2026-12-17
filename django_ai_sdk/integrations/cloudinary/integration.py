@@ -9,7 +9,7 @@ class CloudinaryIntegration(MCPIntegration):
     category = "design"
     description = "Upload, search and transform images and videos in Cloudinary."
     homepage = "https://cloudinary.com"
-    icon = "cloudinary"
+    simple_icon = "cloudinary"
     url = "https://asset-management.mcp.cloudinary.com/mcp"
     auth = "oauth"
     default_tools = []

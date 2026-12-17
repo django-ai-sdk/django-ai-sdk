@@ -40,7 +40,7 @@ NOT_ON_SIMPLE_ICONS = {"aws_knowledge", "canva", "mercado_libre"}
 
 
 @pytest.fixture(autouse=True)
-def _clean_registry():
+def clean_registry():
     reset_registry()
     get_icon_url.cache_clear()
     yield
@@ -48,7 +48,7 @@ def _clean_registry():
     get_icon_url.cache_clear()
 
 
-def _run_ready(config_path):
+def run_app_ready(config_path):
     config_class = import_string(config_path)
     module = import_string(f"{config_class.name}.apps")
     config_class(config_class.name, module).ready()
@@ -71,7 +71,7 @@ class TestShippedIntegrationApps:
         self, config_path, expected_name, auth, settings
     ):
         settings.AI_SDK_INTEGRATIONS = {expected_name: {"TOKEN": "test-token"}}
-        _run_ready(config_path)
+        run_app_ready(config_path)
 
         registered = await get_all_integrations()
         assert expected_name in registered
@@ -95,9 +95,9 @@ class TestShippedIntegrationApps:
         assert integration_class.description
         assert integration_class.homepage.startswith("https://")
         if expected_name in NOT_ON_SIMPLE_ICONS:
-            assert integration_class.icon == ""
+            assert integration_class.simple_icon == ""
         else:
-            assert re.fullmatch(r"[a-z0-9]+", integration_class.icon)
+            assert re.fullmatch(r"[a-z0-9]+", integration_class.simple_icon)
 
 
 @pytest.mark.django_db
@@ -124,7 +124,7 @@ class TestCatalogueFieldsInTheList:
         self, client, django_user_model, settings, integrations_url
     ):
         settings.AI_SDK_INTEGRATIONS = {"stripe": {"TOKEN": "sk"}}
-        _run_ready("django_ai_sdk.integrations.stripe.apps.StripeConfig")
+        run_app_ready("django_ai_sdk.integrations.stripe.apps.StripeConfig")
 
         stripe = self.get_rows(client, django_user_model, integrations_url)["stripe"]
 
@@ -140,7 +140,7 @@ class TestCatalogueFieldsInTheList:
         icon.parent.mkdir(parents=True)
         icon.write_text("<svg></svg>")
         settings.AI_SDK_INTEGRATIONS = {"stripe": {"TOKEN": "sk"}}
-        _run_ready("django_ai_sdk.integrations.stripe.apps.StripeConfig")
+        run_app_ready("django_ai_sdk.integrations.stripe.apps.StripeConfig")
 
         stripe = self.get_rows(client, django_user_model, integrations_url)["stripe"]
 
@@ -149,7 +149,7 @@ class TestCatalogueFieldsInTheList:
     def test_an_integration_without_an_entry_returns_empty_fields(
         self, client, django_user_model, integrations_url
     ):
-        _run_ready("django_ai_sdk.integrations.weather.apps.WeatherConfig")
+        run_app_ready("django_ai_sdk.integrations.weather.apps.WeatherConfig")
 
         weather = self.get_rows(client, django_user_model, integrations_url)["weather"]
 
@@ -162,7 +162,7 @@ class TestCatalogueFieldsInTheList:
 class TestBootSafety:
     async def test_a_missing_token_registers_instead_of_raising(self, settings):
         settings.AI_SDK_INTEGRATIONS = {}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         integration = (await get_all_integrations())["linear"]
         assert integration.detail
@@ -170,7 +170,7 @@ class TestBootSafety:
 
     async def test_a_malformed_settings_entry_does_not_break_ready(self, settings):
         settings.AI_SDK_INTEGRATIONS = {"linear": "should-have-been-a-dict"}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         assert (await get_all_integrations())["linear"].detail
 
@@ -184,7 +184,7 @@ class TestPerDeploymentOverrides:
                 "TOOLS": ["list_issues", "create_issue"],
             },
         }
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         integration = (await get_all_integrations())["linear"]
         assert not integration.detail
@@ -193,7 +193,7 @@ class TestPerDeploymentOverrides:
 
     async def test_class_attributes_are_the_default(self, settings):
         settings.AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": "lin"}}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         integration = (await get_all_integrations())["linear"]
         assert integration.config.url == "https://mcp.linear.app/mcp"
@@ -201,7 +201,7 @@ class TestPerDeploymentOverrides:
 
     async def test_github_defaults_to_a_shared_token(self, settings):
         settings.AI_SDK_INTEGRATIONS = {"github": {"TOKEN": "ghp_shared"}}
-        _run_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
+        run_app_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
 
         integration = (await get_all_integrations())["github"]
         assert integration.kind == "token"
@@ -216,7 +216,7 @@ class TestPerDeploymentOverrides:
                 "CLIENT_SECRET": "gh-secret",
             },
         }
-        _run_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
+        run_app_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
 
         integration = (await get_all_integrations())["github"]
         assert not integration.detail
@@ -226,7 +226,7 @@ class TestPerDeploymentOverrides:
 
     async def test_an_unknown_auth_is_named_rather_than_silently_static(self, settings):
         settings.AI_SDK_INTEGRATIONS = {"github": {"AUTH": "0auth", "TOKEN": "ghp"}}
-        _run_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
+        run_app_ready("django_ai_sdk.integrations.github.apps.GitHubConfig")
 
         integration = (await get_all_integrations())["github"]
         assert integration.detail
@@ -235,7 +235,7 @@ class TestPerDeploymentOverrides:
 
     async def test_an_unrecognised_key_is_named(self, settings, caplog):
         settings.AI_SDK_INTEGRATIONS = {"linear": {"TOKENS": "lin"}}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         assert "TOKENS" in caplog.text
         assert "linear" in await get_all_integrations()
@@ -251,7 +251,7 @@ class TestMissingMCPApp:
             django_apps, "is_installed", lambda name: name != "django_ai_sdk.integrations.mcp"
         )
         settings.AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": "lin"}}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         integration = (await get_all_integrations())["linear"]
         assert integration.detail
@@ -265,7 +265,7 @@ class TestMissingMCPApp:
             django_apps, "is_installed", lambda name: name != "django_ai_sdk.integrations.mcp"
         )
         settings.AI_SDK_INTEGRATIONS = {}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         assert "token" in (await get_all_integrations())["linear"].detail
 
@@ -289,7 +289,7 @@ class TestOrphanedConfig:
 
     async def test_silent_when_every_entry_has_its_app(self, settings, caplog):
         settings.AI_SDK_INTEGRATIONS = {"linear": {"TOKEN": "lin"}}
-        _run_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
+        run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         await get_all_integrations()
 

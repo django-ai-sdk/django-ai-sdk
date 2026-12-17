@@ -9,7 +9,7 @@ class GoogleBigQueryIntegration(MCPIntegration):
     category = "data"
     description = "List datasets and run SQL queries in Google BigQuery."
     homepage = "https://docs.cloud.google.com/bigquery/docs/reference/mcp"
-    icon = "googlebigquery"
+    simple_icon = "googlebigquery"
     url = "https://bigquery.googleapis.com/mcp"
     auth = "token"
     default_tools = []
