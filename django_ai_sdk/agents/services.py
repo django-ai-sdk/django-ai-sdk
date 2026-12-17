@@ -286,10 +286,10 @@ class AgentService(PermissionsMixin):
         )
 
         from django_ai_sdk.integrations.schemas import AgentIntegrationStatus
-        from django_ai_sdk.integrations.services import _safe_status_and_tools
+        from django_ai_sdk.integrations.services import get_status_and_tools
 
         async def get_status_for(integration: Any) -> AgentIntegrationStatus:
-            status, tool_names = await _safe_status_and_tools(integration.name, integration, user)
+            status, tool_names = await get_status_and_tools(integration.name, integration, user)
             return AgentIntegrationStatus(
                 server_name=integration.name,
                 label=integration.label,
