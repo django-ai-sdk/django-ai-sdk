@@ -288,7 +288,7 @@ class AgentService(PermissionsMixin):
         from django_ai_sdk.integrations.schemas import AgentIntegrationStatus
         from django_ai_sdk.integrations.services import _safe_status_and_tools
 
-        async def _status_for(integration: Any) -> AgentIntegrationStatus:
+        async def get_status_for(integration: Any) -> AgentIntegrationStatus:
             status, tool_names = await _safe_status_and_tools(integration.name, integration, user)
             return AgentIntegrationStatus(
                 server_name=integration.name,
@@ -299,7 +299,9 @@ class AgentService(PermissionsMixin):
             )
 
         integrations = await agent._allowed_integrations(user)
-        return list(await asyncio.gather(*(_status_for(i) for i in integrations)))
+        return list(
+            await asyncio.gather(*(get_status_for(integration) for integration in integrations))
+        )
 
     @classmethod
     async def get_runtime_config(
