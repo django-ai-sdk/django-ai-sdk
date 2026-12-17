@@ -156,7 +156,7 @@ The app sends `POST /integrations/{name}/connect` with `{"return_url": "studio:/
 
 ### Declaring MCP servers in the database
 
-You can also create MCP servers at runtime, from an admin UI or through the models. These are DB-configured dynamic MCP integrations, including OAuth-connected servers whose tokens are stored per user.
+You can also create MCP servers at runtime, through [the API](#managing-mcp-servers-through-the-api) or the models. These are DB-configured dynamic MCP integrations, including OAuth-connected servers whose tokens are stored per user.
 
 An `MCPServerConfig` row has an optional `owner`:
 
@@ -199,7 +199,7 @@ For every registered integration it calls `refresh()` (a no-op without credentia
 
 ## REST APIs by their OpenAPI spec
 
-An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` and create `OpenAPIIntegrationConfig` rows, from the admin or [the API](#managing-apis-through-the-api). Enabled rows join the registry like database MCP servers, without a restart.
+An API without an MCP server can still be an integration: describe it with an OpenAPI 3 spec and each operation becomes a tool. Add `django_ai_sdk.integrations.openapi` to `INSTALLED_APPS` and create `OpenAPIIntegrationConfig` rows, through [the API](#managing-apis-through-the-api) or the model. Enabled rows join the registry like database MCP servers, without a restart.
 
 ```python
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
@@ -217,11 +217,11 @@ wiki.save()
 
 The key goes along with every call as a header (`key_name`, default `Authorization`, after `key_prefix`, default `Bearer `) or as a query parameter (`key_location="query"`). It belongs to the row: shared rows share it, and a user's own row holds their own key.
 
-The spec is checked when the row is saved: a spec that can't work (it doesn't parse, has none of the chosen operations, or has no public https address) is refused there, as a form error in the admin and a `UserError` from `save()`. It is read again when the row is loaded into the registry: each operation becomes a tool, and calls go to `base_url`, or to the spec's first server when it is empty. A row that skipped `save()` (a queryset `update()`, a fixture) with a spec that can't work reports what is wrong as its `detail` and contributes no tools. Nothing is fetched at run time; paste a new spec and save to change the tools. An API that changes under a saved spec answers with errors the model can read, so paste the new spec when the vendor moves on.
+The spec is checked when the row is saved: a spec that can't work (it doesn't parse, has none of the chosen operations, or has no public https address) is refused there: a `UserError` from `save()`, a `ValidationError` from `full_clean()`, a 400 from the API. It is read again when the row is loaded into the registry: each operation becomes a tool, and calls go to `base_url`, or to the spec's first server when it is empty. A row that skipped `save()` (a queryset `update()`, a fixture) with a spec that can't work reports what is wrong as its `detail` and contributes no tools. Nothing is fetched at run time; paste a new spec and save to change the tools. An API that changes under a saved spec answers with errors the model can read, so paste the new spec when the vendor moves on.
 
 The API's address must be public https; local and internal hosts are refused, so a key can't be sent into your own network.
 
-Like an MCP server, a row takes an optional `owner` (see [Declaring MCP servers in the database](#declaring-mcp-servers-in-the-database)), and the admin refuses a name another integration already uses.
+Like an MCP server, a row takes an optional `owner` (see [Declaring MCP servers in the database](#declaring-mcp-servers-in-the-database)), and a name another integration already uses is refused.
 
 ### Managing APIs through the API
 
