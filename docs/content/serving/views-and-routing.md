@@ -188,7 +188,7 @@ Common agent endpoints:
 | --- | --- |
 | `GET /agents/` | List agents with name, model, file upload, RAG flags |
 | `GET /agents/{id}/` | Agent info (description, instructions, permissions) |
-| `GET /agents/{id}/tools/` | Tool list + per-integration status |
+| `GET /agents/{id}/tools/` | Tool list + status of each integration the caller may use |
 | `POST /agents/{id}/run/` | Non-streaming `agent.run()` |
 | `POST /agents/{id}/reindex/` | `Agent.reindex(agent, memory_id, force_rebuild)` |
 
