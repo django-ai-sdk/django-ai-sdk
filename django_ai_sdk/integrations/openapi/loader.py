@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
@@ -52,15 +53,7 @@ class OpenAPIIntegration(Integration):
         agent: Agent | None = None,
         thread_id: str = "",
     ) -> list[Any]:
-        if self.detail:
-            return []
         return [self.build_tool(op) for op in self.operations]
-
-    async def get_tool_names(
-        self, user: AbstractBaseUser | AnonymousUser | None = None
-    ) -> list[str]:
-        """The operations, without a call: for display."""
-        return [] if self.detail else [op.tool_name for op in self.operations]
 
     async def get_status(
         self,
@@ -72,23 +65,14 @@ class OpenAPIIntegration(Integration):
     def build_tool(self, op: Operation) -> Tool:
         from haystack.tools import Tool
 
-        async def call(**arguments: Any) -> str:
-            return await self.call(op, arguments)
-
-        def call_sync(**arguments: Any) -> str:
-            from asgiref.sync import async_to_sync
-
-            return async_to_sync(call)(**arguments)
-
         return Tool(
             name=op.tool_name,
             description=op.description,
             parameters=op.input_schema(),
-            function=call_sync,
-            async_function=call,
+            async_function=partial(self.call, op),
         )
 
-    async def call(self, op: Operation, arguments: dict[str, Any]) -> str:
+    async def call(self, op: Operation, /, **arguments: Any) -> str:
         """One request for op; the answer, or an error the model can read."""
         path = op.path
         query: dict[str, Any] = {}
