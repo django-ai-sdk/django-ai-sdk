@@ -8,6 +8,7 @@ from rest_framework import serializers
 
 from django_ai_sdk.agents.models import AgentSettings
 from django_ai_sdk.agents.schemas import dump_subagents
+from django_ai_sdk.integrations.openapi.spec import MAX_SPEC_LENGTH
 from django_ai_sdk.workflows.models import StepRun, Workflow, WorkflowRun
 from django_ai_sdk.workflows.registry import get_stored_workflow_issues
 from django_ai_sdk.workflows.schemas import WorkflowDefinition
@@ -215,7 +216,9 @@ class MCPServerCreateSerializer(MCPServerUpdateSerializer):
 class OpenAPIIntegrationUpdateSerializer(serializers.Serializer):
     label = serializers.CharField(required=False, allow_blank=True, max_length=200)
     hint = serializers.CharField(required=False, allow_blank=True)
-    spec = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
+    spec = serializers.CharField(
+        required=False, allow_blank=True, trim_whitespace=False, max_length=MAX_SPEC_LENGTH
+    )
     base_url = serializers.URLField(required=False, allow_blank=True, max_length=200)
     operations = serializers.ListField(child=serializers.CharField(), required=False)
     key = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False)
@@ -225,11 +228,11 @@ class OpenAPIIntegrationUpdateSerializer(serializers.Serializer):
 
 class OpenAPIIntegrationCreateSerializer(OpenAPIIntegrationUpdateSerializer):
     name = serializers.SlugField(max_length=50)
-    spec = serializers.CharField(trim_whitespace=False)
+    spec = serializers.CharField(trim_whitespace=False, max_length=MAX_SPEC_LENGTH)
 
 
 class OpenAPISpecSerializer(serializers.Serializer):
-    spec = serializers.CharField(trim_whitespace=False)
+    spec = serializers.CharField(trim_whitespace=False, max_length=MAX_SPEC_LENGTH)
 
 
 class WorkflowDefinitionField(serializers.JSONField):

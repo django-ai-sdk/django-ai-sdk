@@ -8,6 +8,7 @@ from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+from django_ai_sdk.integrations.openapi.spec import MAX_SPEC_LENGTH
 from django_ai_sdk.integrations.registry import reset_registry
 from tests.unit.conftest import names, send
 
@@ -188,6 +189,37 @@ class TestCreate:
         response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
 
         assert response.status_code in (401, 403), response.content
+
+
+@both_apis
+class TestSpecSize:
+    @pytest.fixture(autouse=True)
+    def allow_large_bodies(self, settings):
+        settings.DATA_UPLOAD_MAX_MEMORY_SIZE = None
+
+    def test_a_spec_over_the_limit_is_refused(
+        self, client, owner, private_api, apis_url, integrations_url
+    ):
+        client.force_login(owner)
+        spec = SPEC + " " * MAX_SPEC_LENGTH
+
+        created = send(client, "post", apis_url, {"name": "wiki", "spec": spec})
+        changed = send(client, "patch", f"{apis_url}private-wiki/", {"spec": spec})
+        previewed = send(client, "post", f"{apis_url}preview/", {"spec": spec})
+
+        expected = 422 if apis_url.startswith("/api/") else 400
+        assert [created.status_code, changed.status_code, previewed.status_code] == [expected] * 3
+        assert list(OpenAPIIntegrationConfig.objects.values_list("name", "spec")) == [
+            ("private-wiki", SPEC)
+        ]
+
+    def test_a_spec_at_the_limit_is_read(self, client, owner, apis_url, integrations_url):
+        client.force_login(owner)
+        spec = SPEC + " " * (MAX_SPEC_LENGTH - len(SPEC))
+
+        response = send(client, "post", f"{apis_url}preview/", {"spec": spec})
+
+        assert response.status_code == 200, response.content[:500]
 
 
 @both_apis
