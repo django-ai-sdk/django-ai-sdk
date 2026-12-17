@@ -54,7 +54,7 @@ class OpenAPIIntegration(Integration):
     ) -> list[Any]:
         if self.detail:
             return []
-        return [self.get_build_tool(op) for op in self.operations]
+        return [self.build_tool(op) for op in self.operations]
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None
@@ -69,7 +69,7 @@ class OpenAPIIntegration(Integration):
     ) -> IntegrationStatus:
         return IntegrationStatus.DISCONNECTED if self.detail else IntegrationStatus.ACTIVE
 
-    def get_build_tool(self, op: Operation) -> Tool:
+    def build_tool(self, op: Operation) -> Tool:
         from haystack.tools import Tool
 
         async def call(**arguments: Any) -> str:
