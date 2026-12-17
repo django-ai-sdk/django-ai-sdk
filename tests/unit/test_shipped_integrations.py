@@ -160,19 +160,22 @@ class TestCatalogueFieldsInTheList:
 
 
 class TestBootSafety:
-    async def test_a_missing_token_registers_instead_of_raising(self, settings):
+    async def test_a_missing_token_registers_for_each_user_to_connect(self, settings):
         settings.AI_SDK_INTEGRATIONS = {}
         run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
         integration = (await get_all_integrations())["linear"]
-        assert integration.detail
+        assert not integration.detail
+        assert integration.supports_connect is True
+        assert integration.connect_kind == "api_key"
         assert await integration.get_tools() == []
 
-    async def test_a_malformed_settings_entry_does_not_break_ready(self, settings):
+    async def test_a_malformed_settings_entry_does_not_break_ready(self, settings, caplog):
         settings.AI_SDK_INTEGRATIONS = {"linear": "should-have-been-a-dict"}
         run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
-        assert (await get_all_integrations())["linear"].detail
+        assert "linear" in await get_all_integrations()
+        assert "AI_SDK_INTEGRATIONS['linear']" in caplog.text
 
 
 class TestPerDeploymentOverrides:
@@ -258,16 +261,16 @@ class TestMissingMCPApp:
         assert "INSTALLED_APPS" in integration.detail
         assert await integration.get_tools() == []
 
-    async def test_a_missing_secret_still_wins_the_report(self, settings, monkeypatch):
+    async def test_a_config_error_still_wins_the_report(self, settings, monkeypatch):
         from django.apps import apps as django_apps
 
         monkeypatch.setattr(
             django_apps, "is_installed", lambda name: name != "django_ai_sdk.integrations.mcp"
         )
-        settings.AI_SDK_INTEGRATIONS = {}
+        settings.AI_SDK_INTEGRATIONS = {"linear": {"AUTH": "0auth"}}
         run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")
 
-        assert "token" in (await get_all_integrations())["linear"].detail
+        assert "0auth" in (await get_all_integrations())["linear"].detail
 
 
 class TestOrphanedConfig:

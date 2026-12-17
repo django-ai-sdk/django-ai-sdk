@@ -22,7 +22,8 @@ from django_ai_sdk.integrations.mcp.schemas import (
 )
 from django_ai_sdk.integrations.security import resolve_public_address
 from django_ai_sdk.logger import get_logger
-from django_ai_sdk.utils import resolve_setting
+from django_ai_sdk.permissions import PermissionDenied
+from django_ai_sdk.utils import is_signed_in, resolve_setting
 
 if TYPE_CHECKING:
     from authlib.integrations.httpx_client import AsyncOAuth2Client
@@ -80,8 +81,17 @@ class DynamicMCPIntegration(Integration):
         self.label = config.label or name.title()
         self.hint = config.hint
         self.config = config
-        self.supports_connect = isinstance(config, OAuthMCPIntegrationConfig)
-        self.connect_kind = "oauth" if self.supports_connect else None
+        self.connects_per_user = isinstance(config, OAuthMCPIntegrationConfig) or (
+            isinstance(config, TokenMCPIntegrationConfig) and config.per_user
+        )
+        self.supports_connect = self.connects_per_user
+        if isinstance(config, OAuthMCPIntegrationConfig):
+            self.connect_kind = "oauth"
+        elif self.connects_per_user:
+            self.connect_kind = "api_key"
+        else:
+            self.connect_kind = None
+        self.can_choose_tools = self.connects_per_user and not config.tools and not needs_setup
         self.detail = needs_setup
         self._intended_kind = intended_kind
 
@@ -101,19 +111,45 @@ class DynamicMCPIntegration(Integration):
             return self.config.tools
         return [t.name for t in await self.get_tools(user)]
 
+    async def get_available_tool_names(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> list[str]:
+        if not self.can_choose_tools:
+            return []
+        return [tool.name for tool in await self.get_available_tools(user)]
+
+    async def get_chosen_tool_names(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> list[str]:
+        token = await self._get_oauth_token(user)
+        return list(token.tools) if token else []
+
+    async def set_tools(
+        self, user: AbstractBaseUser | AnonymousUser | None, tools: list[str]
+    ) -> list[str]:
+        if not self.can_choose_tools:
+            raise UserError(f"The tools of {self.label} are managed by your admin")
+        token = await self._get_oauth_token(user)
+        if token is None:
+            raise UserError(f"Connect {self.label} before choosing its tools")
+        chosen = list(dict.fromkeys(tools))
+        offered = await self.get_available_tool_names(user)
+        if offered and (unknown := [name for name in chosen if name not in offered]):
+            raise UserError(f"{self.label} has no tools named {', '.join(unknown)}")
+        token.tools = chosen
+        await token.asave(update_fields=["tools"])
+        return chosen
+
     def _cache_key(self, user: AbstractBaseUser | AnonymousUser | None) -> str | None:
-        if isinstance(self.config, OAuthMCPIntegrationConfig):
+        if self.connects_per_user:
             user_id = getattr(user, "pk", None)
             if user_id is None:
                 return None
             return f"{self.name}:{user_id}"
         return self.name
 
-    async def get_tools(
-        self,
-        user: AbstractBaseUser | AnonymousUser | None = None,
-        agent: Agent | None = None,
-        thread_id: str = "",
+    async def get_available_tools(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
     ) -> list[Any]:
         if self.detail:
             return []
@@ -121,6 +157,20 @@ class DynamicMCPIntegration(Integration):
         if key is None:
             return []
         return await self._cache.get(key, lambda: self._fetch(user))
+
+    async def get_tools(
+        self,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+        agent: Agent | None = None,
+        thread_id: str = "",
+    ) -> list[Any]:
+        tools = await self.get_available_tools(user)
+        if not tools or not self.can_choose_tools:
+            return tools
+        chosen = set(await self.get_chosen_tool_names(user))
+        if not chosen:
+            return tools
+        return [tool for tool in tools if tool.name in chosen]
 
     async def get_status(
         self,
@@ -131,8 +181,8 @@ class DynamicMCPIntegration(Integration):
         if self.detail:
             return IntegrationStatus.DISCONNECTED
 
-        if isinstance(self.config, (StaticMCPIntegrationConfig, TokenMCPIntegrationConfig)):
-            await self.get_tools(user)
+        if not self.connects_per_user:
+            await self.get_available_tools(user)
             return self._cache.status_for(self._cache_key(user))
 
         token = await self._get_oauth_token(user)
@@ -141,7 +191,7 @@ class DynamicMCPIntegration(Integration):
         if token.is_expired() and not token.get_refresh_token():
             return IntegrationStatus.EXPIRED
 
-        await self.get_tools(user)
+        await self.get_available_tools(user)
         return self._cache.status_for(self._cache_key(user))
 
     async def reconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> None:
@@ -151,7 +201,7 @@ class DynamicMCPIntegration(Integration):
 
     async def disconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> bool:
         """Delete the user's stored OAuth token; no-op for static/token servers."""
-        if user is None or not isinstance(self.config, OAuthMCPIntegrationConfig):
+        if user is None or not self.connects_per_user:
             return False
         from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
 
@@ -189,6 +239,8 @@ class DynamicMCPIntegration(Integration):
         credential: str | None = None,
     ) -> dict[str, Any]:
         """Begin the OAuth 2.1 + PKCE flow; returns {"redirect_url": ...}."""
+        if self.connect_kind == "api_key":
+            return await self.connect_with_token(user, credential)
         if not isinstance(self.config, OAuthMCPIntegrationConfig):
             raise IntegrationNotConnectable(f"{self.name!r} is not an OAuth integration")
         if self.detail:
@@ -227,6 +279,24 @@ class DynamicMCPIntegration(Integration):
             scope=self.config.scope,
         )
         return {"redirect_url": auth_url}
+
+    async def connect_with_token(
+        self, user: AbstractBaseUser | AnonymousUser | None, credential: str | None
+    ) -> dict[str, Any]:
+        if self.detail:
+            raise IntegrationNotConnectable(f"{self.name!r} is not configured: {self.detail}")
+        if not credential:
+            raise UserError(f"Send your {self.label} token as key")
+        if not is_signed_in(user):
+            raise PermissionDenied(f"Sign in to connect {self.label}")
+
+        from django_ai_sdk.integrations.mcp import services as mcp_service
+
+        await mcp_service.store_token(
+            user=user, server_name=self.name, token_response={"access_token": credential}
+        )
+        await self.reconnect(user)
+        return {"connected": True}
 
     async def complete(
         self,
@@ -272,9 +342,15 @@ class DynamicMCPIntegration(Integration):
                 self.config.url, token=None, tools=self.config.tools or None, timeout=self._timeout
             )
         if isinstance(self.config, TokenMCPIntegrationConfig):
+            token = self.config.token.get_secret_value()
+            if self.config.per_user:
+                token_obj = await self._get_oauth_token(user)
+                if token_obj is None:
+                    return []
+                token = token_obj.get_access_token()
             return await _connect(
                 self.config.url,
-                token=self.config.token.get_secret_value(),
+                token=token,
                 tools=self.config.tools or None,
                 timeout=self._timeout,
             )
@@ -330,6 +406,7 @@ def build_mcp_config_safe(
     authorization_endpoint: str = "",
     token_endpoint: str = "",
     token: str = "",
+    per_user: bool = False,
 ) -> tuple[
     StaticMCPIntegrationConfig | TokenMCPIntegrationConfig | OAuthMCPIntegrationConfig,
     str | None,
@@ -358,7 +435,12 @@ def build_mcp_config_safe(
             )
         elif auth == "token":
             config = TokenMCPIntegrationConfig(
-                url=url, label=label, hint=hint, tools=tools, token=SecretStr(token)
+                url=url,
+                label=label,
+                hint=hint,
+                tools=tools,
+                token=SecretStr(token),
+                per_user=per_user,
             )
         else:
             config = StaticMCPIntegrationConfig(url=url, label=label, hint=hint, tools=tools)
@@ -445,6 +527,7 @@ class MCPIntegration(DynamicMCPIntegration):
             authorization_endpoint=self.secret("authorization_endpoint"),
             token_endpoint=self.secret("token_endpoint"),
             token=self.secret("token"),
+            per_user=not self.secret("token"),
         )
 
 
