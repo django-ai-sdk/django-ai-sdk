@@ -122,7 +122,7 @@ class OpenAPIIntegration(Integration):
                     headers=headers,
                     extensions={"sni_hostname": url.host},
                 ) as response:
-                    text = await _read_text(response)
+                    text = await get_capped_text(response)
         except httpx2.HTTPError as exc:
             logger.warning("[%s] %s failed: %s", self.name, op.tool_name, exc)
             return _error(f"{self.label} could not be reached.")
@@ -135,7 +135,7 @@ class OpenAPIIntegration(Integration):
         return text or json.dumps({"status": "ok"})
 
 
-async def _read_text(response: httpx2.Response) -> str:
+async def get_capped_text(response: httpx2.Response) -> str:
     """The body as text, cut after MAX_RESPONSE_CHARS with a marker."""
     parts: list[str] = []
     size = 0
