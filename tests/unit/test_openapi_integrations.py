@@ -27,7 +27,7 @@ from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
     MAX_SPEC_LENGTH,
     KeyPlacement,
-    read_key_placement,
+    get_key_placement,
     get_operation_summaries,
     get_operations,
     parse_spec,
@@ -312,7 +312,7 @@ class TestKeyPlacement:
         spec = {"components": {"securitySchemes": schemes}}
         if security:
             spec["security"] = security
-        assert read_key_placement(spec) == expected
+        assert get_key_placement(spec) == expected
 
 
 class TestSave:

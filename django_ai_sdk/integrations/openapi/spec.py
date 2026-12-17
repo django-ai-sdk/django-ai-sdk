@@ -92,7 +92,7 @@ class KeyPlacement:
 BEARER = KeyPlacement("header", "Authorization", "Bearer ")
 
 
-def read_key_placement(spec: dict[str, Any]) -> KeyPlacement:
+def get_key_placement(spec: dict[str, Any]) -> KeyPlacement:
     """The spec's first usable security scheme; a bearer header when it names none."""
     schemes = (spec.get("components") or {}).get("securitySchemes") or {}
     if not isinstance(schemes, dict):

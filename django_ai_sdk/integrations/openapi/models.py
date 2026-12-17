@@ -13,9 +13,9 @@ from django_ai_sdk.integrations.openapi.spec import (
     KeyPlacement,
     Operation,
     get_default_base_url,
+    get_key_placement,
     get_operations,
     parse_spec,
-    read_key_placement,
 )
 from django_ai_sdk.integrations.rows import UserOwnedModel
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
@@ -94,7 +94,7 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
         return get_operations(self.get_parsed_spec(), self.operations)
 
     def get_key_placement(self) -> KeyPlacement:
-        return read_key_placement(self.get_parsed_spec())
+        return get_key_placement(self.get_parsed_spec())
 
     def validate_spec(self) -> None:
         """Raises UserError unless the spec can work: an https address and operations.
