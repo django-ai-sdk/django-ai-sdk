@@ -36,7 +36,7 @@ class MCPServerCreateData(MCPServerUpdateData, total=False):
 class MCPServerService:
     @classmethod
     async def list_for_user(cls, user: UserType) -> list[MCPServerConfig]:
-        """The servers user may use: their own and the shared ones; superusers get all."""
+        """The servers user may use: their own and the shared ones."""
         return [server async for server in MCPServerConfig.objects.usable_by(user).order_by("name")]
 
     @classmethod
@@ -70,7 +70,7 @@ class MCPServerService:
 
     @classmethod
     async def delete(cls, name: str, user: UserType) -> None:
-        """Delete a server; only its owner or a superuser may."""
+        """Delete a server: its owner, or a superuser for a shared one."""
         server = await cls.get(name, user)
         if not server.is_manageable_by(user):
             raise PermissionDenied(f"Not permitted to manage {name!r}")

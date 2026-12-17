@@ -964,7 +964,7 @@ class IntegrationViewSet(ApiViewSet):
 
 
 class MCPServerViewSet(ApiViewSet):
-    """MCP servers the caller added, and the shared ones; a superuser shares them.
+    """MCP servers the caller owns, and the shared ones, which only a superuser manages.
 
     Live status comes from the integrations list, not from here.
     """

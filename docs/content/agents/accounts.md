@@ -120,7 +120,7 @@ account.full_clean()
 await account.asave()
 ```
 
-A row with an `owner` is usable only by that owner and superusers. For anyone else:
+A row with an `owner` is usable only by that owner, not by superusers either. For anyone else:
 
 - The integrations list (`GET /integrations/`) leaves it out.
 - An agent that lists its name gets no tools from it.

@@ -161,7 +161,7 @@ You can also create MCP servers at runtime, from an admin UI or through the mode
 An `MCPServerConfig` row has an optional `owner`:
 
 - Without one, the server is shared: everyone allowed to use integrations gets it.
-- With one, only that owner and superusers see it, in `GET /integrations/` too, get its tools and connect it.
+- With one, only that owner sees it, in `GET /integrations/` too, gets its tools and connects it. Superusers don't see other users' servers.
 - Deleting the owner deletes their servers.
 
 ### Managing MCP servers through the API
@@ -170,7 +170,7 @@ With `django_ai_sdk.integrations.mcp` installed, the integrations router (Ninja)
 
 | Method and path | Does |
 |---|---|
-| `GET /integrations/mcp-servers/` | The caller's servers and the shared ones. A superuser gets all. |
+| `GET /integrations/mcp-servers/` | The caller's servers and the shared ones. |
 | `POST /integrations/mcp-servers/` | Adds a server owned by the caller. 201. |
 | `GET /integrations/mcp-servers/{name}/` | One server. |
 | `PATCH /integrations/mcp-servers/{name}/` | Changes the fields sent. |
@@ -180,8 +180,8 @@ A server reads as `name`, `label`, `hint`, `url`, `auth` (`static`, `token` or `
 
 A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `token`, `client_id`, `client_secret`, `scope`, `tools`, `enabled` and `shared`. A blank or missing `token` or `client_secret` keeps the stored one.
 
-- Only a superuser may send `shared: true` or change `shared`. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
-- Only the owner or a superuser may change or delete a server. A server the caller can't see is a 404.
+- Only a superuser may send `shared: true` or change `shared`, and only on servers they own or shared ones. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
+- Only the owner may change or delete their server; only a superuser may change or delete a shared one. A server the caller can't see is a 404.
 - A name already used by an installed integration, an [integration account](accounts.md) or another MCP server is a 400, and so is a URL that points at a local or private address.
 
 `MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
