@@ -1852,6 +1852,74 @@ class TestDynamicClientRegistration:
         assert registration_bodies[0]["redirect_uris"] == [redirect_uri]
 
 
+@pytest.mark.django_db
+@pytest.mark.parametrize("api", ["ninja", "drf"])
+class TestVendorRefusesConnection:
+    @pytest.fixture(autouse=True)
+    def intercom(self, monkeypatch):
+        from django_ai_sdk.integrations.mcp import services as services_module
+        from django_ai_sdk.integrations.mcp.discovery import OAuthDiscovery
+
+        register(
+            DynamicMCPIntegration(
+                "intercom", OAuthMCPIntegrationConfig(url="https://mcp.intercom.com/mcp")
+            )
+        )
+
+        async def fake_discover(*args, **kwargs):
+            return OAuthDiscovery(
+                authorization_endpoint="https://auth.intercom.com/authorize",
+                token_endpoint="https://auth.intercom.com/token",
+                registration_endpoint="https://auth.intercom.com/register",
+            )
+
+        monkeypatch.setattr(services_module, "discover", fake_discover)
+
+    @staticmethod
+    def connect(client, api):
+        from tests.factories.db import UserFactory
+
+        client.force_login(UserFactory.create())
+        url = {
+            "ninja": "/api/integrations/intercom/connect",
+            "drf": "/drf/integrations/intercom/connect/",
+        }[api]
+        return client.generic("POST", url)
+
+    def test_a_rejected_redirect_uri_is_a_502_with_the_vendors_reason(
+        self, client, api, monkeypatch
+    ):
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(
+                400,
+                json={
+                    "error": "invalid_redirect_uri",
+                    "error_description": "Redirect URI is not in the allowlist",
+                },
+            )
+
+        _patch_mcp_auth_transport(monkeypatch, handler)
+
+        response = self.connect(client, api)
+
+        assert response.status_code == 502
+        assert response.json()["code"] == "vendor_refused"
+        assert response.json()["message"] == (
+            "Intercom refused the sign-in setup: Redirect URI is not in the allowlist"
+        )
+
+    def test_a_refusal_without_a_description_names_the_status(self, client, api, monkeypatch):
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(403, text="<html>Forbidden</html>")
+
+        _patch_mcp_auth_transport(monkeypatch, handler)
+
+        response = self.connect(client, api)
+
+        assert response.status_code == 502
+        assert response.json()["message"] == "Intercom refused the sign-in setup: 403 Forbidden"
+
+
 class TestNoStartUrl:
     def test_oauth_start_no_longer_resolves(self):
         from django.urls import NoReverseMatch, reverse

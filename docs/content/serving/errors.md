@@ -28,6 +28,7 @@ Branch on the code, not on the message. `retryable` tells the client whether try
 | `not_found` | 404 | no | The object doesn't exist, or isn't visible to the user |
 | `conflict` | 409 | no | The request conflicts with existing state |
 | `invalid_request` | 400 | no | The input was invalid |
+| `vendor_refused` | 502 | no | An integration's provider refused to set up sign-in during connect; `message` carries its reason (`django_ai_sdk.integrations.VendorRefusedConnection`) |
 | `unknown` | 500 | yes | Anything else |
 
 `django_ai_sdk.errors.ErrorCode` holds these. The default messages are translatable (`gettext_lazy`).

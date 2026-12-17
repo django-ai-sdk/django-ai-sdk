@@ -15,6 +15,7 @@ from mcp.shared.auth_utils import resource_url_from_server_url
 from pydantic import AnyUrl
 
 from django_ai_sdk.errors import AiSdkError, ErrorCode, NotFound
+from django_ai_sdk.integrations.base import VendorRefusedConnection
 from django_ai_sdk.integrations.mcp.discovery import OAuthDiscovery, discover
 from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken
 from django_ai_sdk.logger import get_logger
@@ -107,10 +108,17 @@ async def get_or_register_client(
             json=client_metadata.model_dump(by_alias=True, mode="json", exclude_none=True),
             headers={"Content-Type": "application/json"},
         )
+    vendor = server.label or server_name.title()
+    if reg_response.status_code not in (200, 201):
+        raise VendorRefusedConnection(
+            f"{vendor} refused the sign-in setup: {get_refusal_reason(reg_response)}"
+        )
     try:
         client_info = await handle_registration_response(reg_response)
     except OAuthRegistrationError as e:
-        raise ValueError(str(e)) from e
+        raise VendorRefusedConnection(
+            f"{vendor} answered the sign-in setup with a reply that could not be read"
+        ) from e
 
     client_id = client_info.client_id
     client_secret = client_info.client_secret or ""
@@ -122,6 +130,18 @@ async def get_or_register_client(
     oauth_client.redirect_uri = redirect_uri
     await oauth_client.asave()
     return client_id, client_secret
+
+
+def get_refusal_reason(response: httpx2.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, dict):
+        reason = body.get("error_description") or body.get("error")
+        if isinstance(reason, str) and reason:
+            return reason
+    return f"{response.status_code} {response.reason_phrase}".strip()
 
 
 async def exchange_token(

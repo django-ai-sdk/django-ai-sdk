@@ -46,6 +46,7 @@ class ErrorCode(StrEnum):
     INVALID_REQUEST = "invalid_request"
     BLOCKED = "blocked"
     OVERSIGHT_UNAVAILABLE = "oversight_unavailable"
+    VENDOR_REFUSED = "vendor_refused"
     UNKNOWN = "unknown"
 
 
@@ -145,6 +146,11 @@ register_error_code(
     ),
     status=503,
     retryable=True,
+)
+register_error_code(
+    ErrorCode.VENDOR_REFUSED,
+    message=_("The service refused the connection. Please contact an administrator."),
+    status=502,
 )
 register_error_code(
     ErrorCode.UNKNOWN,
