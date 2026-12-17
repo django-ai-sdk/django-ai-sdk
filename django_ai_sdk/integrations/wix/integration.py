@@ -9,7 +9,7 @@ class WixIntegration(MCPIntegration):
     category = "design"
     description = "Build and manage Wix sites, content and stores."
     homepage = "https://wix.com"
-    icon = "django_ai_sdk/integrations/wix/icon.png"
+    icon = "wix"
     url = "https://mcp.wix.com/mcp"
     auth = "oauth"
     default_tools = []

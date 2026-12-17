@@ -9,7 +9,7 @@ class GitHubIntegration(MCPIntegration):
     category = "development"
     description = "Work with GitHub repositories, issues and pull requests."
     homepage = "https://github.com"
-    icon = "django_ai_sdk/integrations/github/icon.png"
+    icon = "github"
     url = "https://api.githubcopilot.com/mcp"
     auth = "token"
     default_tools = []

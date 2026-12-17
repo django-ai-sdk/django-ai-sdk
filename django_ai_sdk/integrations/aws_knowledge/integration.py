@@ -9,7 +9,6 @@ class AWSKnowledgeIntegration(MCPIntegration):
     category = "development"
     description = "Search AWS documentation, API references and guidance."
     homepage = "https://aws.github.io/"
-    icon = "django_ai_sdk/integrations/aws_knowledge/icon.png"
     url = "https://knowledge-mcp.global.api.aws"
     auth = "static"
     default_tools = []

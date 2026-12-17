@@ -9,7 +9,7 @@ class PayPalIntegration(MCPIntegration):
     category = "commerce"
     description = "Create invoices, orders and payment links with PayPal."
     homepage = "https://paypal.com"
-    icon = "django_ai_sdk/integrations/paypal/icon.png"
+    icon = "paypal"
     url = "https://mcp.paypal.com/mcp"
     auth = "oauth"
     default_tools = []

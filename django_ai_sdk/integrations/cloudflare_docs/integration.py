@@ -9,7 +9,7 @@ class CloudflareDocsIntegration(MCPIntegration):
     category = "development"
     description = "Search Cloudflare's developer documentation."
     homepage = "https://cloudflare.com"
-    icon = "django_ai_sdk/integrations/cloudflare_docs/icon.png"
+    icon = "cloudflare"
     url = "https://docs.mcp.cloudflare.com/mcp"
     auth = "static"
     default_tools = []

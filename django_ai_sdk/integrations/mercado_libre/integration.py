@@ -9,7 +9,6 @@ class MercadoLibreIntegration(MCPIntegration):
     category = "commerce"
     description = "Search Mercado Libre's developer documentation and APIs."
     homepage = "https://mcp.mercadolibre.com/"
-    icon = "django_ai_sdk/integrations/mercado_libre/icon.png"
     url = "https://mcp.mercadolibre.com/mcp"
     auth = "token"
     default_tools = []

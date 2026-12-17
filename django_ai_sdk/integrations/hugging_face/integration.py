@@ -9,7 +9,7 @@ class HuggingFaceIntegration(MCPIntegration):
     category = "development"
     description = "Search Hugging Face models, datasets, Spaces and papers."
     homepage = "https://huggingface.co"
-    icon = "django_ai_sdk/integrations/hugging_face/icon.png"
+    icon = "huggingface"
     url = "https://hf.co/mcp"
     auth = "static"
     default_tools = []

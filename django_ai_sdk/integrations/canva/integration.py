@@ -9,7 +9,6 @@ class CanvaIntegration(MCPIntegration):
     category = "design"
     description = "Create, search and export Canva designs."
     homepage = "https://canva.com"
-    icon = "django_ai_sdk/integrations/canva/icon.jpeg"
     url = "https://mcp.canva.com/mcp"
     auth = "oauth"
     default_tools = []

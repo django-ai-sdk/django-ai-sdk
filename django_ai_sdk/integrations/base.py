@@ -6,9 +6,9 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from cashews import Cache, CircuitBreakerOpen
-from django.templatetags.static import static
 
 from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.icons import get_icon_url
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied, PermissionDomain
 
@@ -70,7 +70,7 @@ class Integration(UserOwned, ABC):
     category: str = ""
     description: str = ""
     homepage: str = ""
-    #: A static file path, e.g. "myapp/integrations/crm.png".
+    #: A Simple Icons slug, e.g. "stripe"; fetch_integration_icons downloads it.
     icon: str = ""
 
     permissions: list[type[BasePermission] | BasePermission] = []
@@ -133,7 +133,7 @@ class Integration(UserOwned, ABC):
 
     @property
     def icon_url(self) -> str:
-        return static(self.icon) if self.icon else ""
+        return get_icon_url(self.icon)
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None

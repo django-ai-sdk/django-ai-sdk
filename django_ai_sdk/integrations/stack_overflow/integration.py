@@ -9,7 +9,7 @@ class StackOverflowIntegration(MCPIntegration):
     category = "development"
     description = "Search Stack Overflow questions and answers."
     homepage = "https://stackoverflow.com"
-    icon = "django_ai_sdk/integrations/stack_overflow/icon.png"
+    icon = "stackoverflow"
     url = "https://mcp.stackoverflow.com"
     auth = "oauth"
     default_tools = []

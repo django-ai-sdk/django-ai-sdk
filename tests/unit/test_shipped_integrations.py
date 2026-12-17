@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from importlib import import_module
-from pathlib import Path
+import re
 
 import pytest
 from django.utils.module_loading import import_string
 from django_ai_sdk.integrations.base import IntegrationStatus
+from django_ai_sdk.integrations.icons import get_icon_url
 from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
@@ -36,12 +36,16 @@ SHIPPED = [
     ("django_ai_sdk.integrations.weather.apps.WeatherConfig", "weather", None),
 ]
 
+NOT_ON_SIMPLE_ICONS = {"aws_knowledge", "canva", "mercado_libre"}
+
 
 @pytest.fixture(autouse=True)
 def _clean_registry():
     reset_registry()
+    get_icon_url.cache_clear()
     yield
     reset_registry()
+    get_icon_url.cache_clear()
 
 
 def _run_ready(config_path):
@@ -86,13 +90,14 @@ class TestShippedIntegrationApps:
             pytest.skip("API-backed integration, no catalogue entry")
         config_class = import_string(config_path)
         integration_class = import_string(config_class.integration)
-        app_dir = Path(import_module(config_class.name).__file__).parent
 
         assert integration_class.category
         assert integration_class.description
         assert integration_class.homepage.startswith("https://")
-        assert integration_class.icon.startswith(f"django_ai_sdk/integrations/{expected_name}/")
-        assert (app_dir / "static" / integration_class.icon).is_file()
+        if expected_name in NOT_ON_SIMPLE_ICONS:
+            assert integration_class.icon == ""
+        else:
+            assert re.fullmatch(r"[a-z0-9]+", integration_class.icon)
 
 
 @pytest.mark.django_db
@@ -126,7 +131,20 @@ class TestCatalogueFieldsInTheList:
         assert stripe["category"] == "commerce"
         assert stripe["description"] == "Manage Stripe customers, payments, invoices and subscriptions."
         assert stripe["homepage"] == "https://stripe.com"
-        assert stripe["icon_url"].endswith("django_ai_sdk/integrations/stripe/icon.png")
+        assert stripe["icon_url"] == ""
+
+    def test_a_fetched_icon_returns_its_static_url(
+        self, client, django_user_model, settings, static_root, integrations_url
+    ):
+        icon = static_root / "django_ai_sdk/integrations/icons/stripe.svg"
+        icon.parent.mkdir(parents=True)
+        icon.write_text("<svg></svg>")
+        settings.AI_SDK_INTEGRATIONS = {"stripe": {"TOKEN": "sk"}}
+        _run_ready("django_ai_sdk.integrations.stripe.apps.StripeConfig")
+
+        stripe = self.get_rows(client, django_user_model, integrations_url)["stripe"]
+
+        assert stripe["icon_url"].endswith("/django_ai_sdk/integrations/icons/stripe.svg")
 
     def test_an_integration_without_an_entry_returns_empty_fields(
         self, client, django_user_model, integrations_url

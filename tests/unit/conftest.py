@@ -4,6 +4,7 @@ import json
 import socket
 
 import pytest
+from django_ai_sdk.integrations.icons import get_icon_url
 
 
 @pytest.fixture
@@ -49,3 +50,16 @@ def send(client, method, url, payload=None):
 def names(response):
     assert response.status_code == 200, response.content
     return {item["name"] for item in response.json()}
+
+
+@pytest.fixture
+def static_root(settings, tmp_path):
+    settings.STATIC_ROOT = tmp_path
+    settings.STATIC_URL = "/static/"
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+    }
+    get_icon_url.cache_clear()
+    yield tmp_path
+    get_icon_url.cache_clear()

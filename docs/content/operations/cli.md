@@ -4,7 +4,7 @@ sidebar:
   order: 1
 ---
 
-The SDK ships four management commands. `warmup_rag` pre-builds RAG pipelines so the first chat request doesn't pay the indexing cost. `reindex_memories` rebuilds every memory's index from scratch. `refresh_integrations` refreshes the tool lists of MCP integrations. `ai_sdk_listen` receives chat messages without a public URL; see [Listening without a public URL](../manual/messaging.md#listening-without-a-public-url).
+The SDK ships five management commands. `warmup_rag` pre-builds RAG pipelines so the first chat request doesn't pay the indexing cost. `reindex_memories` rebuilds every memory's index from scratch. `refresh_integrations` refreshes the tool lists of MCP integrations. `fetch_integration_icons` downloads the logos of installed integrations into `STATIC_ROOT`. `ai_sdk_listen` receives chat messages without a public URL; see [Listening without a public URL](../manual/messaging.md#listening-without-a-public-url).
 
 ## `warmup_rag`: pre-warm RAG indexes
 
@@ -66,6 +66,15 @@ Agent.clear_rag_cache(agent)
 ```
 
 See the [RAG section of the Agents guide](../agents/agents.md#lifecycle) for the full lifecycle.
+
+## `fetch_integration_icons`: download integration logos
+
+```bash
+python manage.py fetch_integration_icons           # icons not stored yet
+python manage.py fetch_integration_icons --force   # all of them again
+```
+
+Downloads the [Simple Icons](https://simpleicons.org) SVG named by each installed integration's `icon` into `STATIC_ROOT`, for `icon_url` in `GET /integrations/`. Run it after `collectstatic`. An icon that can't be fetched is reported and left out; its integration has no logo. See [Catalogue fields](../agents/integrations.md#catalogue-fields).
 
 :::note
 Contributor? The [CLI Implementation](../manual/cli.md) manual page documents how the command works internally.

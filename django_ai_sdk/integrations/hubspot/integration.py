@@ -9,7 +9,7 @@ class HubSpotIntegration(MCPIntegration):
     category = "sales"
     description = "Read and update HubSpot contacts, companies and deals."
     homepage = "https://hubspot.com"
-    icon = "django_ai_sdk/integrations/hubspot/icon.png"
+    icon = "hubspot"
     url = "https://app.hubspot.com/mcp/v1/http"
     auth = "token"
     default_tools = []

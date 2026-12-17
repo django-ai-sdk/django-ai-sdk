@@ -9,7 +9,7 @@ class CalendlyIntegration(MCPIntegration):
     category = "productivity"
     description = "Check availability and manage Calendly event types and bookings."
     homepage = "https://calendly.com"
-    icon = "django_ai_sdk/integrations/calendly/icon.jpeg"
+    icon = "calendly"
     url = "https://mcp.calendly.com"
     auth = "oauth"
     default_tools = []
