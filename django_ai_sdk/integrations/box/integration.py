@@ -12,4 +12,5 @@ class BoxIntegration(MCPIntegration):
     simple_icon = "box"
     url = "https://mcp.box.com"
     auth = "oauth"
+    supports_client_registration = False
     default_tools = []

@@ -12,4 +12,5 @@ class ZoomIntegration(MCPIntegration):
     simple_icon = "zoom"
     url = "https://mcp.zoom.us/mcp/zoom/streamable"
     auth = "oauth"
+    supports_client_registration = False
     default_tools = []
