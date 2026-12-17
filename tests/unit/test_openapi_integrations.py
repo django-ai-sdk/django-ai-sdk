@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
+import time
 
 import httpx2
 import pytest
@@ -12,17 +14,24 @@ from django_ai_sdk.integrations.base import IntegrationStatus
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.integrations.openapi import loader as loader_module
-from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
+from django_ai_sdk.integrations.openapi import models as models_module
+from django_ai_sdk.integrations.openapi.loader import (
+    MAX_RESPONSE_CHARS,
+    TRUNCATED,
+    OpenAPIIntegration,
+)
 from django_ai_sdk.integrations.openapi.models import (
     OpenAPIIntegrationConfig,
 )
 from django_ai_sdk.integrations.openapi.spec import (
     BEARER,
+    MAX_SPEC_LENGTH,
     KeyPlacement,
-    key_placement,
-    operations,
-    parse,
-    tool_name,
+    get_key_placement,
+    get_operation_summaries,
+    get_operations,
+    parse_spec,
+    to_tool_name,
 )
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
@@ -109,6 +118,7 @@ class Sent(list):
     def __init__(self):
         super().__init__()
         self.answer = lambda request: httpx2.Response(200, json={"ok": True})
+        self.clients: list[httpx2.AsyncClient] = []
 
     def respond(self, answer):
         self.answer = answer
@@ -125,7 +135,8 @@ def requests(monkeypatch):
     real = httpx2.AsyncClient
 
     def client(*args, **kwargs):
-        return real(*args, transport=httpx2.MockTransport(handler), **kwargs)
+        sent.clients.append(real(*args, transport=httpx2.MockTransport(handler), **kwargs))
+        return sent.clients[-1]
 
     monkeypatch.setattr(loader_module.httpx2, "AsyncClient", client)
     return sent
@@ -138,14 +149,14 @@ def config(**fields) -> OpenAPIIntegrationConfig:
     row = OpenAPIIntegrationConfig(**fields)
     if "key" not in fields:
         row.set_key("s3cret")
-    row.read_spec()
+    row.validate_spec()
     return row
 
 
 class TestSpec:
     def test_parses_json_and_yaml(self):
-        assert parse(json.dumps(SPEC))["info"]["title"] == "Wiki"
-        assert parse("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
+        assert parse_spec(json.dumps(SPEC))["info"]["title"] == "Wiki"
+        assert parse_spec("openapi: 3.1.0\npaths: {}\n")["paths"] == {}
 
     @pytest.mark.parametrize(
         "text",
@@ -153,14 +164,14 @@ class TestSpec:
     )
     def test_rejects_what_is_not_an_openapi_3_spec(self, text):
         with pytest.raises(UserError):
-            parse(text)
+            parse_spec(text)
 
     def test_tool_names(self):
-        assert tool_name("getPage") == "get_page"
-        assert tool_name("list-comments v2") == "list_comments_v2"
+        assert to_tool_name("getPage") == "get_page"
+        assert to_tool_name("list-comments v2") == "list_comments_v2"
 
     def test_operations_with_parameters_and_body(self):
-        ops = {op.tool_name: op for op in operations(SPEC)}
+        ops = {operation.tool_name: operation for operation in get_operations(SPEC)}
 
         assert set(ops) == {"get_page", "create_page"}
         schema = ops["get_page"].input_schema()
@@ -199,7 +210,7 @@ class TestSpec:
             },
         }
 
-        [op] = operations(spec)
+        [op] = get_operations(spec)
 
         assert op.input_schema()["properties"]["body"]["properties"] == {
             "id": {"type": "string", "format": "uuid"},
@@ -208,9 +219,66 @@ class TestSpec:
             "format": {"type": "string"},
         }
 
+    def test_schemas_that_expand_too_far_are_refused(self):
+        levels = {
+            f"L{level}": {
+                "type": "object",
+                "properties": {f"p{i}": {"$ref": f"#/components/schemas/L{level + 1}"} for i in range(10)},
+            }
+            for level in range(8)
+        }
+        spec = {
+            **SPEC,
+            "paths": {
+                "/big": {
+                    "post": {
+                        "operationId": "big",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {"schema": {"$ref": "#/components/schemas/L0"}}
+                            }
+                        },
+                    }
+                }
+            },
+            "components": {"schemas": levels},
+        }
+        start = time.monotonic()
+        with pytest.raises(UserError, match="'big' expand too far"):
+            OpenAPIIntegrationConfig(name="big", spec=json.dumps(spec)).save()
+        assert time.monotonic() - start < 2
+
+    def test_a_schema_that_is_not_an_object_still_gives_a_tool(self):
+        spec = {
+            **SPEC,
+            "paths": {
+                "/pages/{pageId}": {
+                    "put": {
+                        "operationId": "putPage",
+                        "parameters": [{"name": "pageId", "in": "path", "schema": "string"}],
+                        "requestBody": {"content": {"application/json": {"schema": ["no"]}}},
+                    }
+                }
+            },
+        }
+        (op,) = get_operations(spec)
+        assert op.input_schema()["properties"] == {
+            "pageId": {"type": "string"},
+            "body": {"type": "object"},
+        }
+
+    def test_summaries_match_the_operations(self):
+        spec = parse_spec(json.dumps(SPEC))
+
+        summaries = get_operation_summaries(spec)
+
+        assert [(s.id, s.tool_name, s.description) for s in summaries] == [
+            (op.id, op.tool_name, op.description) for op in get_operations(spec)
+        ]
+
     def test_allowed_operations(self):
-        assert [op.tool_name for op in operations(SPEC, ["createPage"])] == ["create_page"]
-        assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["createPage"])] == ["create_page"]
+        assert [operation.tool_name for operation in get_operations(SPEC, ["create_page"])] == ["create_page"]
 
 
 class TestKeyPlacement:
@@ -244,7 +312,7 @@ class TestKeyPlacement:
         spec = {"components": {"securitySchemes": schemes}}
         if security:
             spec["security"] = security
-        assert key_placement(spec) == expected
+        assert get_key_placement(spec) == expected
 
 
 class TestSave:
@@ -253,6 +321,7 @@ class TestSave:
         [
             ({"spec": "nope"}, "has no `paths`"),
             ({"spec": "a: [unclosed"}, "neither valid JSON nor YAML"),
+            ({"spec": json.dumps(SPEC) + " " * MAX_SPEC_LENGTH}, "longer than"),
             ({"operations": ["unknown"]}, "none of the chosen operations"),
             ({"operations": [1]}, "by id"),
             ({"operations": "getPage"}, "by id"),
@@ -315,17 +384,29 @@ class TestSave:
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
         row.refresh_from_db()
-        server, ops, placement = row.resolve()
-
         assert row.base_url == ""
-        assert server == "https://api.wiki.example"
-        assert [op.id for op in ops] == ["getPage", "createPage"]
-        assert placement == BEARER
+        assert row.get_base_url() == "https://api.wiki.example"
+        assert [operation.id for operation in row.get_operations()] == ["getPage", "createPage"]
+        assert row.get_key_placement() == BEARER
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
         row.save()
 
-        assert row.resolve()[0] == "https://v2.wiki.example"
+        assert row.get_base_url() == "https://v2.wiki.example"
+
+    def test_the_spec_is_parsed_once_per_text(self, monkeypatch):
+        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
+        parsed = []
+        monkeypatch.setattr(
+            models_module, "parse_spec", lambda text: parsed.append(text) or parse_spec(text)
+        )
+
+        row.validate_spec()
+        row.to_integration()
+        row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
+
+        assert row.get_base_url() == "https://v2.wiki.example"
+        assert len(parsed) == 2
 
     def test_a_name_another_integration_uses_is_refused(self):
         MCPServerConfig.objects.create(name="wiki", url="https://mcp.wiki.example/mcp")
@@ -342,9 +423,12 @@ class TestSave:
         bad_spec.spec = "nope"
         bad_operations = config()
         bad_operations.operations = [{"id": "getPage"}]
+        bad_key = config()
+        bad_key.key = "sealed-with-another-secret-key"
         for row, message in [
             (bad_spec, "has no `paths`"),
             (bad_operations, "by id"),
+            (bad_key, "can't be decrypted"),
         ]:
             integration = row.to_integration()
             assert message in integration.detail
@@ -415,6 +499,77 @@ class TestCalls:
 
         assert "404" in result["error"]
         assert result["detail"] == "no such page"
+
+    async def test_an_api_that_cannot_be_reached_is_reported(self, requests):
+        def fail(request):
+            raise httpx2.ConnectError("refused", request=request)
+
+        requests.respond(fail)
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = json.loads(await tool.async_function(pageId="1"))
+
+        assert result == {"error": "Wiki could not be reached."}
+
+    @pytest.mark.parametrize(("status", "level"), [(404, logging.INFO), (503, logging.WARNING)])
+    async def test_a_refused_request_is_logged_without_body_or_key(
+        self, requests, caplog, status, level
+    ):
+        requests.respond(lambda request: httpx2.Response(status, text="secret body"))
+        tool = (await config().to_integration().get_tools())[0]
+
+        with caplog.at_level(logging.INFO, logger=loader_module.__name__):
+            await tool.async_function(pageId="1")
+
+        assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+            (level, f"[wiki] get_page answered {status}")
+        ]
+
+    async def test_calls_share_one_client_until_reconnect(self, requests):
+        integration = config().to_integration()
+        tool = (await integration.get_tools())[0]
+
+        await tool.async_function(pageId="1")
+        await tool.async_function(pageId="2")
+        assert len(requests) == 2
+        assert len(requests.clients) == 1
+
+        await integration.reconnect()
+        assert requests.clients[0].is_closed
+        await tool.async_function(pageId="3")
+        assert len(requests.clients) == 2
+
+    def test_each_event_loop_gets_its_own_client(self, requests):
+        integration = config().to_integration()
+        tool = asyncio.run(integration.get_tools())[0]
+
+        first = asyncio.run(tool.async_function(pageId="1"))
+        second = asyncio.run(tool.async_function(pageId="2"))
+
+        assert json.loads(first) == json.loads(second) == {"ok": True}
+        assert len(requests.clients) == 2
+
+    async def test_an_empty_answer_reads_as_ok(self, requests):
+        requests.respond(lambda request: httpx2.Response(204))
+        tool = (await config().to_integration().get_tools())[0]
+
+        assert json.loads(await tool.async_function(pageId="1")) == {"status": "ok"}
+
+    async def test_an_open_api_is_called_without_a_key(self, requests):
+        row = config(key="")
+        tool = (await row.to_integration().get_tools())[0]
+
+        await tool.async_function(pageId="1")
+
+        assert "Authorization" not in requests[0].headers
+
+    async def test_a_long_answer_is_cut(self, requests):
+        requests.respond(lambda request: httpx2.Response(200, text="x" * (MAX_RESPONSE_CHARS + 50)))
+        tool = (await config().to_integration().get_tools())[0]
+
+        result = await tool.async_function(pageId="1")
+
+        assert result == "x" * MAX_RESPONSE_CHARS + TRUNCATED
 
     async def test_a_host_that_stops_resolving_is_not_called(self, requests, monkeypatch):
         tool = (await config().to_integration().get_tools())[0]

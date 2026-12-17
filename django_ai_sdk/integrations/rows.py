@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 from asgiref.sync import sync_to_async
-from django.db import models
+from django.db import IntegrityError, models
 from django.db.models import Q
 
 from django_ai_sdk.errors import NotFound, UserError
@@ -57,18 +57,18 @@ class UserOwnedRowService[R: UserOwnedModel]:
     secrets: ClassVar[Mapping[str, str]] = {}
 
     @classmethod
-    def rows(cls, user: UserType) -> UserOwnedQuerySet[R]:
+    def get_usable_rows(cls, user: UserType) -> UserOwnedQuerySet[R]:
         return cls.model.objects.usable_by(user)
 
     @classmethod
     async def list_for_user(cls, user: UserType) -> list[R]:
         """The rows user may use: their own and the shared ones."""
-        return [row async for row in cls.rows(user).order_by("name")]
+        return [row async for row in cls.get_usable_rows(user).order_by("name")]
 
     @classmethod
     async def get(cls, name: str, user: UserType) -> R:
         """The named row; NotFound if it doesn't exist or user may not use it."""
-        row = await cls.rows(user).filter(name=name).afirst()
+        row = await cls.get_usable_rows(user).filter(name=name).afirst()
         if row is None:
             raise NotFound(f"{cls.model._meta.verbose_name} {name!r} not found")
         return row
@@ -84,7 +84,10 @@ class UserOwnedRowService[R: UserOwnedModel]:
         if await sync_to_async(is_integration_name_taken)(name):
             raise UserError(f"{name!r} is already the name of another integration")
         row = cls.model(name=name, owner_id=user.pk)
-        await cls.save_changes(row, data, user)
+        try:
+            await cls.save_changes(row, data, user)
+        except IntegrityError as exc:
+            raise UserError(f"{name!r} is already the name of another integration") from exc
         return row
 
     @classmethod
