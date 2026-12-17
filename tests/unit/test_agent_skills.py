@@ -118,3 +118,54 @@ def test_the_tools_endpoint_lists_no_skill_tools_and_loads_no_skills(
     body = client.get(url).json()
 
     assert [tool["label"] for tool in body["tools"]] == ["Own Tool"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/any/skills/", "/drf/agents/any/skills/"])
+def test_the_skills_endpoint_lists_every_skill_for_the_caller(
+    client, django_user_model, monkeypatch, url
+):
+    from django_ai_sdk.agents.services import AgentService
+    from django_ai_sdk.contrib.drf import views as drf_views
+
+    user = django_user_model.objects.create_user(email="u@example.com")
+    agent = WithSkills()
+    seen_users = []
+
+    async def get(agent_id):
+        return agent
+
+    async def has_perms(*args, **kwargs):
+        return True
+
+    original = agent.get_skills
+
+    async def get_skills(thread_id="", user=None):
+        seen_users.append(user)
+        return await original(thread_id, user)
+
+    monkeypatch.setattr(AgentService, "get", get)
+    monkeypatch.setattr(AgentService, "has_perms", has_perms)
+    monkeypatch.setattr(drf_views, "get_agent", lambda agent_id: agent)
+    monkeypatch.setattr(agent, "get_skills", get_skills)
+    client.force_login(user)
+
+    body = client.get(url).json()
+
+    assert body == {
+        "skills": [
+            {"name": "brand-tone", "description": "Use for customer-facing text."},
+            {"name": "release-notes", "description": "Use for release notes."},
+        ]
+    }
+    assert seen_users == [user]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/any/skills/", "/drf/agents/any/skills/"])
+def test_without_the_app_the_skills_endpoint_is_not_found(client, django_user_model, url):
+    client.force_login(django_user_model.objects.create_user(email="u@example.com"))
+
+    with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
+        assert client.get(url).status_code == 404
+
