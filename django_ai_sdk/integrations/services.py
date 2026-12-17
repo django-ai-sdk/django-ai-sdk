@@ -52,7 +52,7 @@ class IntegrationService:
         async def _row(name: str, integration: Integration) -> IntegrationOut | None:
             if not await integration.has_perms(user, Operation.USE_INTEGRATION):
                 return None
-            status, _tool_names = await _safe_status_and_tools(name, integration, user)
+            status, tool_names = await _safe_status_and_tools(name, integration, user)
             return IntegrationOut(
                 name=name,
                 label=integration.label,
@@ -64,6 +64,7 @@ class IntegrationService:
                 connect_kind=integration.connect_kind,
                 detail=integration.detail,
                 connected=status == IntegrationStatus.ACTIVE,
+                tool_names=tool_names,
             )
 
         rows = await asyncio.gather(

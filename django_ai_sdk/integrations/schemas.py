@@ -19,6 +19,7 @@ class IntegrationOut(BaseModel):
     connect_kind: str | None = None
     detail: str | None = None
     connected: bool | None = None
+    tool_names: list[str] = []
 
 
 class AgentIntegrationStatus(BaseModel):
