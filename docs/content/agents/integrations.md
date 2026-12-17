@@ -148,6 +148,34 @@ The full list (refresh thresholds, issuer allow-lists, client name, cache TTLs) 
 
 You can also create MCP servers at runtime, from an admin UI or through the models. These are DB-configured dynamic MCP integrations, including OAuth-connected servers whose tokens are stored per user.
 
+An `MCPServerConfig` row has an optional `owner`:
+
+- Without one, the server is shared: everyone allowed to use integrations gets it.
+- With one, only that owner and superusers see it, in `GET /integrations/` too, get its tools and connect it.
+- Deleting the owner deletes their servers.
+
+### Managing MCP servers through the API
+
+With `django_ai_sdk.integrations.mcp` installed, the integrations router (Ninja) and `MCPServerViewSet` (DRF) let users add their own servers:
+
+| Method and path | Does |
+|---|---|
+| `GET /integrations/mcp-servers/` | The caller's servers and the shared ones. A superuser gets all. |
+| `POST /integrations/mcp-servers/` | Adds a server owned by the caller. 201. |
+| `GET /integrations/mcp-servers/{name}/` | One server. |
+| `PATCH /integrations/mcp-servers/{name}/` | Changes the fields sent. |
+| `DELETE /integrations/mcp-servers/{name}/` | Deletes it. 204. |
+
+A server reads as `name`, `label`, `hint`, `url`, `auth` (`static`, `token` or `oauth`), `scope`, `client_id`, `tools`, `enabled`, `shared`, `can_manage`, `has_token`, `has_client_secret`, `created_at` and `updated_at`. The token and client secret are never returned.
+
+A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `token`, `client_id`, `client_secret`, `scope`, `tools`, `enabled` and `shared`. A blank or missing `token` or `client_secret` keeps the stored one.
+
+- Only a superuser may send `shared: true` or change `shared`. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
+- Only the owner or a superuser may change or delete a server. A server the caller can't see is a 404.
+- A name already used by an installed integration, an [integration account](accounts.md) or another MCP server is a 400, and so is a URL that points at a local or private address.
+
+`MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
+
 ### Refreshing credentials
 
 The SDK refreshes OAuth tokens when they expire within `AI_SDK_MCP_REFRESH_THRESHOLD_MINUTES` (default 10). It also ships a management command for scheduled runs:

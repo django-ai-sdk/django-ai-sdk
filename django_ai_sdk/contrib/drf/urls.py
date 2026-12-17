@@ -7,6 +7,7 @@ from rest_framework.routers import DefaultRouter
 from django_ai_sdk.contrib.drf.views import (
     AgentViewSet,
     IntegrationViewSet,
+    MCPServerViewSet,
     MemoryViewSet,
     MessageViewSet,
     RuntimeAgentViewSet,
@@ -23,6 +24,8 @@ router.register("runtime-agents", RuntimeAgentViewSet, basename="ai-sdk-runtime-
 router.register("memories", MemoryViewSet, basename="ai-sdk-memory")
 if apps.is_installed("django_ai_sdk.workflows"):
     router.register("workflows", WorkflowViewSet, basename="ai-sdk-workflow")
+if apps.is_installed("django_ai_sdk.integrations.mcp"):
+    router.register("integrations/mcp-servers", MCPServerViewSet, basename="ai-sdk-mcp-server")
 router.register("integrations", IntegrationViewSet, basename="ai-sdk-integration")
 
 urlpatterns = [

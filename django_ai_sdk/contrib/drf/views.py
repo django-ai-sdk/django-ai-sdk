@@ -16,6 +16,8 @@ from django_ai_sdk.contrib.drf import serializers as s
 from django_ai_sdk.contrib.drf.base import ApiViewSet
 from django_ai_sdk.errors import NotFound
 from django_ai_sdk.integrations import services as integration_services
+from django_ai_sdk.integrations.mcp import servers as mcp_server_services
+from django_ai_sdk.integrations.mcp.schemas import MCPServerOut
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
@@ -34,6 +36,8 @@ from django_ai_sdk.workflows import services as workflow_services
 if TYPE_CHECKING:
     from django.http import FileResponse, HttpResponse
     from rest_framework.request import Request
+
+    from django_ai_sdk.integrations.mcp.models import MCPServerConfig
 
 logger = get_logger(__name__)
 
@@ -936,3 +940,51 @@ class IntegrationViewSet(ApiViewSet):
         if status is None:
             raise NotFound("Unknown integration")
         return Response({"status": status})
+
+
+class MCPServerViewSet(ApiViewSet):
+    """MCP servers the caller added, and the shared ones; a superuser shares them.
+
+    Live status comes from the integrations list, not from here.
+    """
+
+    lookup_field = "name"
+    lookup_value_regex = ID
+    serializer_classes = {
+        "create": s.MCPServerCreateSerializer,
+        "partial_update": s.MCPServerUpdateSerializer,
+    }
+
+    def list(self, request: Request) -> Response:
+        servers = mcp_server_services.list_mcp_servers(request.user)
+        return Response([self._out(request, server) for server in servers])
+
+    def create(self, request: Request) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        server = mcp_server_services.create_mcp_server(
+            cast("mcp_server_services.MCPServerCreateData", dict(serializer.validated_data)),
+            request.user,
+        )
+        return Response(self._out(request, server), status=201)
+
+    def retrieve(self, request: Request, name: str) -> Response:
+        server = mcp_server_services.get_mcp_server(name, request.user)
+        return Response(self._out(request, server))
+
+    def partial_update(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        server = mcp_server_services.update_mcp_server(
+            name,
+            cast("mcp_server_services.MCPServerUpdateData", dict(serializer.validated_data)),
+            request.user,
+        )
+        return Response(self._out(request, server))
+
+    def destroy(self, request: Request, name: str) -> Response:
+        mcp_server_services.delete_mcp_server(name, request.user)
+        return Response(status=NO_CONTENT)
+
+    def _out(self, request: Request, server: MCPServerConfig) -> dict[str, Any]:
+        return MCPServerOut.from_server(server, request.user).model_dump(mode="json")

@@ -1760,8 +1760,9 @@ class TestIntegrationService:
         assert not owned.is_usable_by(None)
         assert shared.is_usable_by(other)
 
-        integration = WeatherIntegration()
-        integration.account = owned
+        register(WeatherIntegration())
+        integration = owned.to_integration()
+        assert integration is not None
         assert await integration.has_perms(owner)
         assert not await integration.has_perms(other)
         with pytest.raises(PermissionDenied):

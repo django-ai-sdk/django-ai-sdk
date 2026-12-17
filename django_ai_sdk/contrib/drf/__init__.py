@@ -13,6 +13,7 @@ from django_ai_sdk.contrib.drf.base import ApiPagination, ApiViewSet, exception_
 from django_ai_sdk.contrib.drf.views import (
     AgentViewSet,
     IntegrationViewSet,
+    MCPServerViewSet,
     MemoryViewSet,
     MessageViewSet,
     RuntimeAgentViewSet,
@@ -25,6 +26,7 @@ __all__ = [
     "ApiPagination",
     "ApiViewSet",
     "IntegrationViewSet",
+    "MCPServerViewSet",
     "MemoryViewSet",
     "MessageViewSet",
     "RuntimeAgentViewSet",
