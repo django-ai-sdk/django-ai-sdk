@@ -91,6 +91,15 @@ class BulkConnectSerializer(serializers.Serializer):
     memory_ids = serializers.ListField(child=serializers.CharField())
 
 
+class IntegrationConnectSerializer(serializers.Serializer):
+    return_url = serializers.CharField(required=False, default="")
+
+
+class IntegrationCompleteSerializer(serializers.Serializer):
+    code = serializers.CharField()
+    state = serializers.CharField()
+
+
 class ToggleActiveSerializer(serializers.Serializer):
     active = serializers.BooleanField()
 

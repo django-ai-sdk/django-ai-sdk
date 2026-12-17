@@ -341,6 +341,15 @@ class DetailOut(Schema):
     detail: str
 
 
+class ConnectIn(Schema):
+    return_url: str = ""
+
+
+class CompleteIn(Schema):
+    code: str
+    state: str
+
+
 class ConnectOut(Schema):
     """Where the client should go to complete a connection (e.g. an OAuth redirect)."""
 

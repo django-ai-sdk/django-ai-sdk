@@ -78,6 +78,7 @@ class IntegrationService:
         *,
         request: HttpRequest,
         redirect_uri: str,
+        return_url: str = "",
     ) -> dict[str, Any] | None:
         """None if unknown; raises PermissionDenied or IntegrationNotConnectable."""
         integration = await cls.get(name)
@@ -85,7 +86,28 @@ class IntegrationService:
             return None
         if not await integration.has_perms(user, Operation.MANAGE_INTEGRATION):
             raise PermissionDenied(f"Not permitted to manage {name!r}")
-        return await integration.connect(user, request=request, redirect_uri=redirect_uri)
+        return await integration.connect(
+            user, request=request, redirect_uri=redirect_uri, return_url=return_url
+        )
+
+    @classmethod
+    async def complete(
+        cls,
+        name: str,
+        user: AbstractBaseUser | AnonymousUser | None,
+        *,
+        request: HttpRequest,
+        code: str,
+        state: str,
+    ) -> IntegrationStatus | None:
+        """Finish a connect begun in this session; None if unknown, raises if forbidden."""
+        integration = await cls.get(name)
+        if integration is None:
+            return None
+        if not await integration.has_perms(user, Operation.MANAGE_INTEGRATION):
+            raise PermissionDenied(f"Not permitted to manage {name!r}")
+        await integration.complete(user, request=request, code=code, state=state)
+        return await integration.get_status(user)
 
     @classmethod
     async def disconnect(
@@ -114,6 +136,7 @@ class IntegrationService:
 
 list_integrations_for_user = async_to_sync(IntegrationService.list_for_user)
 connect_integration = async_to_sync(IntegrationService.connect)
+complete_integration = async_to_sync(IntegrationService.complete)
 disconnect_integration = async_to_sync(IntegrationService.disconnect)
 reconnect_integration = async_to_sync(IntegrationService.reconnect)
 

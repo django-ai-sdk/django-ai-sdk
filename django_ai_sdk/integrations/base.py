@@ -137,9 +137,21 @@ class Integration(UserOwned, ABC):
         *,
         request: Any = None,
         redirect_uri: str = "",
+        return_url: str = "",
     ) -> dict[str, Any]:
         """Raises IntegrationNotConnectable unless supports_connect."""
         raise IntegrationNotConnectable(f"{self.name!r} does not support connect()")
+
+    async def complete(
+        self,
+        user: AbstractBaseUser | AnonymousUser | None = None,
+        *,
+        request: Any,
+        code: str,
+        state: str,
+    ) -> None:
+        """Finish a connect() with the provider's code. Raises IntegrationNotConnectable."""
+        raise IntegrationNotConnectable(f"{self.name!r} does not support complete()")
 
     async def disconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> bool:
         """Drop any stored credential/connection for user. No-op default."""

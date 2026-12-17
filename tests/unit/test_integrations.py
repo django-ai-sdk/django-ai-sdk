@@ -72,7 +72,6 @@ async def _coroutine(value):
 
 def _patch_discovery(monkeypatch, token_endpoint: str = "https://auth.example.com/token") -> None:
     import django_ai_sdk.integrations.mcp.discovery as discovery_module
-    from django_ai_sdk.integrations.mcp import oauth_views
     from django_ai_sdk.integrations.mcp import services as services_module
 
     async def fake_discover(*args, **kwargs):
@@ -83,7 +82,6 @@ def _patch_discovery(monkeypatch, token_endpoint: str = "https://auth.example.co
 
     monkeypatch.setattr(discovery_module, "discover", fake_discover)
     monkeypatch.setattr(services_module, "discover", fake_discover)
-    monkeypatch.setattr(oauth_views, "discover", fake_discover)
 
 
 def _fake_tool(name: str):
@@ -1389,6 +1387,7 @@ class TestOAuthRedirectFlow:
         request.session[loader_module._K_FLOW.format("notion", "the-state")] = {
             "verifier": "the-verifier",
             "token_endpoint": "https://auth.example.com/token",
+            "redirect_uri": "https://app.example.com/api/integrations/oauth/notion/callback/",
             "resource": "https://mcp.example.com/mcp",
         }
 
@@ -1441,6 +1440,7 @@ class TestOAuthRedirectFlow:
         request.session[loader_module._K_FLOW.format("notion", "the-state")] = {
             "verifier": "the-verifier",
             "token_endpoint": "https://auth.example.com/token",
+            "redirect_uri": "https://app.example.com/api/integrations/oauth/notion/callback/",
         }
 
         response = await oauth_views.oauth_callback(request, "notion")
@@ -1491,6 +1491,7 @@ class TestOAuthRedirectFlow:
         request.session[loader_module._K_FLOW.format("notion", "the-state")] = {
             "verifier": "the-verifier",
             "token_endpoint": "https://auth.example.com/token",
+            "redirect_uri": "https://app.example.com/api/integrations/oauth/notion/callback/",
         }
 
         response = await oauth_views.oauth_callback(request, "notion")
@@ -1499,28 +1500,32 @@ class TestOAuthRedirectFlow:
         await integration._cache.get(key, fetch)
         assert fetches == 2
 
-    async def test_two_tabs_connecting_the_same_server_each_keep_their_flow(self):
-        from unittest.mock import AsyncMock, MagicMock, patch
-
+    async def test_two_tabs_connecting_the_same_server_each_keep_their_flow(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
         from django_ai_sdk.integrations.mcp import oauth_views
         from tests.factories.db import UserFactory
+
+        register(self._oauth_integration())
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch, _recording_transport({"access_token": "fresh-access"}, bodies)
+        )
 
         user = await UserFactory.acreate()
         request = self._request(
             user, path="/api/integrations/oauth/notion/callback/", code="c", state="first"
         )
-        request.session[loader_module._K_FLOW.format("notion", "first")] = {"verifier": "v1"}
-        request.session[loader_module._K_FLOW.format("notion", "second")] = {"verifier": "v2"}
+        for state, verifier in (("first", "v1"), ("second", "v2")):
+            request.session[loader_module._K_FLOW.format("notion", state)] = {
+                "verifier": verifier,
+                "token_endpoint": "https://auth.example.com/token",
+                "redirect_uri": "https://app.example.com/cb",
+            }
 
-        with patch.object(
-            oauth_views, "_get_oauth_integration", AsyncMock(return_value=MagicMock())
-        ):
-            _code, verifier, _endpoint, _resource, _ = await oauth_views._validate_callback_params(
-                request, "notion"
-            )
+        await oauth_views.oauth_callback(request, "notion")
 
-        assert verifier == "v1"
+        assert bodies[0]["code_verifier"] == ["v1"]
+        assert loader_module._K_FLOW.format("notion", "second") in request.session
 
     async def test_callback_rejects_a_mismatched_state(self, monkeypatch):
         from django_ai_sdk.integrations.mcp import loader as loader_module
@@ -1596,12 +1601,156 @@ class TestOAuthRedirectFlow:
         request.session[loader_module._K_FLOW.format("notion", "the-state")] = {
             "verifier": "the-verifier",
             "token_endpoint": "https://auth.example.com/token",
+            "redirect_uri": "https://app.example.com/api/integrations/oauth/notion/callback/",
         }
 
         response = await oauth_views.oauth_callback(request, "notion")
 
         assert response.status_code == 302
         assert response["Location"].startswith("/?connected=notion")
+
+
+_CONNECT_URLS = {
+    "ninja": "/api/integrations/notion/{}",
+    "drf": "/drf/integrations/notion/{}/",
+}
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("api", ["ninja", "drf"])
+class TestNativeAppConnect:
+    @pytest.fixture(autouse=True)
+    def _setup(self, settings, monkeypatch):
+        from django_ai_sdk.integrations.mcp import loader as loader_module
+
+        settings.AI_SDK_MCP_OAUTH_RETURN_URLS = ["studio://"]
+        register(TestOAuthRedirectFlow._oauth_integration())
+        _patch_discovery(monkeypatch)
+
+        async def fake_register(*args, **kwargs):
+            return "client-1", "secret-1"
+
+        async def fake_connect(*args, **kwargs):
+            return []
+
+        monkeypatch.setattr(
+            "django_ai_sdk.integrations.mcp.services.get_or_register_client", fake_register
+        )
+        monkeypatch.setattr(loader_module, "_connect", fake_connect)
+
+    @staticmethod
+    def _connect(client, api, return_url="studio://connected"):
+        return client.post(
+            _CONNECT_URLS[api].format("connect"),
+            {"return_url": return_url},
+            content_type="application/json",
+        )
+
+    def test_connect_without_a_body_starts_the_web_flow(self, client, api):
+        from tests.factories.db import UserFactory
+
+        client.force_login(UserFactory.create())
+
+        response = client.generic("POST", _CONNECT_URLS[api].format("connect"))
+
+        state = parse_qs(urlparse(response.json()["redirect_url"]).query)["state"][0]
+        assert response.status_code == 200
+        assert ":" not in state
+
+    def test_connect_refuses_a_return_url_outside_the_allow_list(self, client, api):
+        from tests.factories.db import UserFactory
+
+        client.force_login(UserFactory.create())
+
+        response = self._connect(client, api, return_url="https://evil.example.com/")
+
+        assert response.status_code == 400
+
+    def test_the_app_finishes_the_flow_the_browser_bounced_back(self, client, api, monkeypatch):
+        from django.test import Client
+
+        from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
+        from tests.factories.db import UserFactory
+
+        bodies = []
+        _patch_oauth_transport(
+            monkeypatch, _recording_transport({"access_token": "fresh-access"}, bodies)
+        )
+        user = UserFactory.create()
+        client.force_login(user)
+        redirect_url = self._connect(client, api).json()["redirect_url"]
+        state = parse_qs(urlparse(redirect_url).query)["state"][0]
+
+        bounce = Client().get(
+            "/api/integrations/oauth/notion/callback/", {"code": "auth-code", "state": state}
+        )
+
+        location = urlparse(bounce["Location"])
+        assert bounce.status_code == 302
+        assert f"{location.scheme}://{location.netloc}" == "studio://connected"
+        assert parse_qs(location.query) == {
+            "server": ["notion"],
+            "code": ["auth-code"],
+            "state": [state],
+        }
+        assert not bodies
+
+        response = client.post(
+            _CONNECT_URLS[api].format("complete"),
+            {"code": "auth-code", "state": state},
+            content_type="application/json",
+        )
+
+        assert response.status_code == 200
+        assert response.json() == {"status": "active"}
+        assert bodies[0]["redirect_uri"] == [
+            "http://testserver/api/integrations/oauth/notion/callback/"
+        ]
+        token = MCPOAuthToken.objects.get(user=user, server_name="notion")
+        assert token.get_access_token() == "fresh-access"
+
+    def test_a_provider_error_bounces_back_to_the_app(self, client, api):
+        from django.test import Client
+
+        from tests.factories.db import UserFactory
+
+        client.force_login(UserFactory.create())
+        redirect_url = self._connect(client, api).json()["redirect_url"]
+        state = parse_qs(urlparse(redirect_url).query)["state"][0]
+
+        bounce = Client().get(
+            "/api/integrations/oauth/notion/callback/",
+            {"error": "access_denied", "state": state},
+        )
+
+        assert bounce.status_code == 302
+        assert bounce["Location"] == "studio://connected?server=notion&error=access_denied"
+
+    def test_complete_refuses_a_state_from_another_session(self, client, api, monkeypatch):
+        from django.test import Client
+
+        from django_ai_sdk.integrations.mcp.models import MCPOAuthToken
+        from tests.factories.db import UserFactory
+
+        def explodes(request):
+            raise AssertionError("must not reach the token endpoint for a foreign state")
+
+        _patch_oauth_transport(monkeypatch, httpx2.MockTransport(explodes))
+        client.force_login(UserFactory.create())
+        redirect_url = self._connect(client, api).json()["redirect_url"]
+        state = parse_qs(urlparse(redirect_url).query)["state"][0]
+        intruder = UserFactory.create()
+        other = Client()
+        other.force_login(intruder)
+
+        response = other.post(
+            _CONNECT_URLS[api].format("complete"),
+            {"code": "auth-code", "state": state},
+            content_type="application/json",
+        )
+
+        assert response.status_code == 400
+        assert not MCPOAuthToken.objects.filter(user=intruder).exists()
 
 
 def _patch_mcp_auth_transport(monkeypatch, handler) -> None:
