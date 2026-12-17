@@ -10,6 +10,7 @@ from django_ai_sdk.errors import NotFound, UserError
 from django_ai_sdk.integrations.base import UserOwned, is_superuser
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.permissions import PermissionDenied
+from django_ai_sdk.utils import is_signed_in
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
 
 class UserOwnedQuerySet[R: models.Model](models.QuerySet[R]):
     def usable_by(self, user: UserType) -> Self:
-        if user is None or not user.is_authenticated:
+        if not is_signed_in(user):
             return self.filter(owner=None)
         return self.filter(Q(owner=None) | Q(owner=user))
 
@@ -53,7 +54,6 @@ class UserOwnedRowService[R: UserOwnedModel]:
 
     model: type[R]
 
-    #: Write-only fields and the method that stores each; blank keeps the stored value.
     secrets: ClassVar[Mapping[str, str]] = {}
 
     @classmethod
@@ -76,7 +76,7 @@ class UserOwnedRowService[R: UserOwnedModel]:
     @classmethod
     async def create(cls, data: Mapping[str, Any], user: UserType) -> R:
         """Add a row owned by user; only a superuser may share it."""
-        if user is None or not user.is_authenticated:
+        if not is_signed_in(user):
             raise PermissionDenied(
                 f"Only a signed-in user may add an {cls.model._meta.verbose_name}"
             )
@@ -111,7 +111,7 @@ class UserOwnedRowService[R: UserOwnedModel]:
         if shared is not None and shared != (row.owner_id is None):
             if not is_superuser(user):
                 raise PermissionDenied("Only a superuser may change whether it is shared")
-            row.owner_id = None if shared or user is None else user.pk
+            row.owner_id = None if shared else user.pk
         for field_name, setter in cls.secrets.items():
             if secret := values.pop(field_name, ""):
                 getattr(row, setter)(secret)

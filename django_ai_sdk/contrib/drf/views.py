@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from asgiref.sync import async_to_sync
 from rest_framework.decorators import action
@@ -15,10 +15,10 @@ from django_ai_sdk.contrib.drf import serializers as s
 from django_ai_sdk.contrib.drf.base import ApiViewSet
 from django_ai_sdk.errors import NotFound
 from django_ai_sdk.integrations import services as integration_services
-from django_ai_sdk.integrations.mcp import servers as mcp_server_services
 from django_ai_sdk.integrations.mcp.schemas import MCPServerOut
-from django_ai_sdk.integrations.openapi import services as openapi_services
+from django_ai_sdk.integrations.mcp.servers import MCPServerService
 from django_ai_sdk.integrations.openapi.schemas import OpenAPIIntegrationOut
+from django_ai_sdk.integrations.openapi.services import OpenAPIIntegrationService
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
     from django_ai_sdk.integrations.mcp.models import MCPServerConfig
     from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+    from django_ai_sdk.integrations.rows import UserOwnedRowService
 
 logger = get_logger(__name__)
 
@@ -969,107 +970,77 @@ class IntegrationViewSet(ApiViewSet):
         return Response({"status": status})
 
 
-class MCPServerViewSet(ApiViewSet):
-    """MCP servers the caller owns, and the shared ones, which only a superuser manages.
+class UserOwnedRowViewSet(ApiViewSet):
+    """Rows the caller owns, and the shared ones, which only a superuser manages.
 
     Live status comes from the integrations list, not from here.
     """
 
     lookup_field = "name"
     lookup_value_regex = ID
+    service: ClassVar[type[UserOwnedRowService[Any]]]
+
+    def list(self, request: Request) -> Response:
+        rows = async_to_sync(self.service.list_for_user)(request.user)
+        return Response([self._out(request, row) for row in rows])
+
+    def create(self, request: Request) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = async_to_sync(self.service.create)(dict(serializer.validated_data), request.user)
+        return Response(self._out(request, row), status=201)
+
+    def retrieve(self, request: Request, name: str) -> Response:
+        row = async_to_sync(self.service.get)(name, request.user)
+        return Response(self._out(request, row))
+
+    def partial_update(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = async_to_sync(self.service.update)(
+            name, dict(serializer.validated_data), request.user
+        )
+        return Response(self._out(request, row))
+
+    def destroy(self, request: Request, name: str) -> Response:
+        async_to_sync(self.service.delete)(name, request.user)
+        return Response(status=NO_CONTENT)
+
+    def _out(self, request: Request, row: Any) -> dict[str, Any]:
+        raise NotImplementedError
+
+
+class MCPServerViewSet(UserOwnedRowViewSet):
+    """MCP servers the caller owns, and the shared ones."""
+
+    service = MCPServerService
     serializer_classes = {
         "create": s.MCPServerCreateSerializer,
         "partial_update": s.MCPServerUpdateSerializer,
     }
 
-    def list(self, request: Request) -> Response:
-        servers = mcp_server_services.list_mcp_servers(request.user)
-        return Response([self._out(request, server) for server in servers])
-
-    def create(self, request: Request) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        server = mcp_server_services.create_mcp_server(
-            cast("mcp_server_services.MCPServerCreateData", dict(serializer.validated_data)),
-            request.user,
-        )
-        return Response(self._out(request, server), status=201)
-
-    def retrieve(self, request: Request, name: str) -> Response:
-        server = mcp_server_services.get_mcp_server(name, request.user)
-        return Response(self._out(request, server))
-
-    def partial_update(self, request: Request, name: str) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        server = mcp_server_services.update_mcp_server(
-            name,
-            cast("mcp_server_services.MCPServerUpdateData", dict(serializer.validated_data)),
-            request.user,
-        )
-        return Response(self._out(request, server))
-
-    def destroy(self, request: Request, name: str) -> Response:
-        mcp_server_services.delete_mcp_server(name, request.user)
-        return Response(status=NO_CONTENT)
-
-    def _out(self, request: Request, server: MCPServerConfig) -> dict[str, Any]:
-        return MCPServerOut.from_server(server, request.user).model_dump(mode="json")
+    def _out(self, request: Request, row: MCPServerConfig) -> dict[str, Any]:
+        return MCPServerOut.from_server(row, request.user).model_dump(mode="json")
 
 
-class OpenAPIIntegrationViewSet(ApiViewSet):
-    """APIs the caller added by their OpenAPI spec, and the shared ones; a superuser shares them.
+class OpenAPIIntegrationViewSet(UserOwnedRowViewSet):
+    """APIs the caller added by their OpenAPI spec, and the shared ones."""
 
-    Live status comes from the integrations list, not from here.
-    """
-
-    lookup_field = "name"
-    lookup_value_regex = ID
+    service = OpenAPIIntegrationService
     serializer_classes = {
         "create": s.OpenAPIIntegrationCreateSerializer,
         "partial_update": s.OpenAPIIntegrationUpdateSerializer,
         "preview": s.OpenAPISpecSerializer,
     }
 
-    def list(self, request: Request) -> Response:
-        configs = openapi_services.list_openapi_integrations(request.user)
-        return Response([self._out(request, config) for config in configs])
-
-    def create(self, request: Request) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        config = openapi_services.create_openapi_integration(
-            cast("openapi_services.OpenAPIIntegrationCreateData", dict(serializer.validated_data)),
-            request.user,
-        )
-        return Response(self._out(request, config), status=201)
-
     @action(detail=False, methods=["post"])
     def preview(self, request: Request) -> Response:
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        operations = openapi_services.preview_openapi_spec(
+        operations = async_to_sync(OpenAPIIntegrationService.preview)(
             serializer.validated_data["spec"], request.user
         )
         return Response([op.model_dump() for op in operations])
 
-    def retrieve(self, request: Request, name: str) -> Response:
-        config = openapi_services.get_openapi_integration(name, request.user)
-        return Response(self._out(request, config))
-
-    def partial_update(self, request: Request, name: str) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        config = openapi_services.update_openapi_integration(
-            name,
-            cast("openapi_services.OpenAPIIntegrationUpdateData", dict(serializer.validated_data)),
-            request.user,
-        )
-        return Response(self._out(request, config))
-
-    def destroy(self, request: Request, name: str) -> Response:
-        openapi_services.delete_openapi_integration(name, request.user)
-        return Response(status=NO_CONTENT)
-
-    def _out(self, request: Request, config: OpenAPIIntegrationConfig) -> dict[str, Any]:
-        return OpenAPIIntegrationOut.from_config(config, request.user).model_dump(mode="json")
+    def _out(self, request: Request, row: OpenAPIIntegrationConfig) -> dict[str, Any]:
+        return OpenAPIIntegrationOut.from_config(row, request.user).model_dump(mode="json")

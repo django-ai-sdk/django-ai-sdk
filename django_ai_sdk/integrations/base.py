@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from abc import ABC, abstractmethod
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from cashews import Cache, CircuitBreakerOpen
 
@@ -37,7 +37,7 @@ class IntegrationStatus(StrEnum):
     DISCONNECTED = "disconnected"
 
 
-def is_superuser(user: AbstractBaseUser | AnonymousUser | None) -> bool:
+def is_superuser(user: AbstractBaseUser | AnonymousUser | None) -> TypeGuard[AbstractBaseUser]:
     return bool(user is not None and user.is_authenticated and getattr(user, "is_superuser", False))
 
 

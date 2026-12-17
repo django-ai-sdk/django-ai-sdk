@@ -16,7 +16,14 @@ from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 from django_ai_sdk.integrations.openapi.models import (
     OpenAPIIntegrationConfig,
 )
-from django_ai_sdk.integrations.openapi.spec import operations, parse, tool_name
+from django_ai_sdk.integrations.openapi.spec import (
+    BEARER,
+    KeyPlacement,
+    key_placement,
+    operations,
+    parse,
+    tool_name,
+)
 from django_ai_sdk.integrations.registry import get_all_integrations, reset_registry
 
 pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
@@ -167,7 +174,6 @@ class TestSpec:
         assert schema["required"] == ["pageId"]
         body = ops["create_page"].input_schema()["properties"]["body"]
         assert body["properties"]["title"] == {"type": "string"}
-        # Vendor keys are dropped, and a recursive $ref stops somewhere.
         assert "x-internal" not in body
         assert json.dumps(body).count('"title"') < 10
 
@@ -205,6 +211,40 @@ class TestSpec:
     def test_allowed_operations(self):
         assert [op.tool_name for op in operations(SPEC, ["createPage"])] == ["create_page"]
         assert [op.tool_name for op in operations(SPEC, ["create_page"])] == ["create_page"]
+
+
+class TestKeyPlacement:
+    @pytest.mark.parametrize(
+        ("schemes", "security", "expected"),
+        [
+            ({}, None, BEARER),
+            (
+                {"k": {"type": "apiKey", "in": "header", "name": "X-Key"}},
+                None,
+                KeyPlacement("header", "X-Key"),
+            ),
+            (
+                {"b": {"type": "http", "scheme": "basic"}},
+                None,
+                KeyPlacement("header", "Authorization", "Basic ", is_basic_auth=True),
+            ),
+            ({"o": {"type": "oauth2"}}, None, BEARER),
+            (
+                {
+                    "q": {"type": "apiKey", "in": "query", "name": "key"},
+                    "h": {"type": "apiKey", "in": "header", "name": "X-Key"},
+                },
+                [{"h": []}],
+                KeyPlacement("header", "X-Key"),
+            ),
+            ({"c": {"type": "apiKey", "in": "cookie", "name": "sid"}}, None, BEARER),
+        ],
+    )
+    def test_from_the_security_schemes(self, schemes, security, expected):
+        spec = {"components": {"securitySchemes": schemes}}
+        if security:
+            spec["security"] = security
+        assert key_placement(spec) == expected
 
 
 class TestSave:
@@ -271,19 +311,16 @@ class TestSave:
             row.save()
         assert not OpenAPIIntegrationConfig.objects.exists()
 
-    def test_the_spec_gives_the_tools_and_the_address(self):
+    def test_the_spec_gives_the_tools_the_address_and_the_key_placement(self):
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
         row.refresh_from_db()
-        server, ops = row.resolve()
+        server, ops, placement = row.resolve()
 
         assert row.base_url == ""
         assert server == "https://api.wiki.example"
         assert [op.id for op in ops] == ["getPage", "createPage"]
-
-    def test_a_new_spec_brings_its_own_server(self):
-        row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
-        row.save()
+        assert placement == BEARER
 
         row.spec = json.dumps({**SPEC, "servers": [{"url": "https://v2.wiki.example"}]})
         row.save()
@@ -317,7 +354,7 @@ class TestSave:
 
 class TestCalls:
     async def test_builds_the_request(self, requests):
-        row = config(key_prefix="Bearer ")
+        row = config()
         tools = {tool.name: tool for tool in await row.to_integration().get_tools()}
 
         result = await tools["get_page"].async_function(
@@ -330,7 +367,6 @@ class TestCalls:
         assert str(request.url) == "https://93.184.216.34/pages/a%2Fb?format=md"
         assert request.headers["Host"] == "api.wiki.example"
         assert request.extensions["sni_hostname"] == "api.wiki.example"
-        # The key wins over a header the model tried to set.
         assert request.headers["Authorization"] == "Bearer s3cret"
 
         await tools["create_page"].async_function(body={"title": "New"})
@@ -346,11 +382,30 @@ class TestCalls:
         assert requests[0].headers["X-Api-Version"] == "2025-09-03"
         assert requests[1].headers["X-Api-Version"] == "2026-01-01"
 
-    async def test_key_in_the_query(self, requests):
-        row = config(key_location="query", key_name="api_key", key_prefix="")
+    @pytest.mark.parametrize(
+        ("schemes", "location", "name", "sent"),
+        [
+            ({}, "header", "Authorization", "Bearer me:pw"),
+            (
+                {"q": {"type": "apiKey", "in": "query", "name": "api_key"}},
+                "query",
+                "api_key",
+                "me:pw",
+            ),
+            ({"b": {"type": "http", "scheme": "basic"}}, "header", "Authorization", "Basic bWU6cHc="),
+            ({"h": {"type": "apiKey", "in": "header", "name": "X-Key"}}, "header", "X-Key", "me:pw"),
+        ],
+        ids=["bearer", "query", "basic", "header"],
+    )
+    async def test_where_the_key_goes(self, requests, schemes, location, name, sent):
+        spec = {**SPEC, "components": {**SPEC["components"], "securitySchemes": schemes}}
+        row = config(spec=json.dumps(spec))
+        row.set_key("me:pw")
         tool = (await row.to_integration().get_tools())[0]
         await tool.async_function(pageId="1")
-        assert requests[0].url.params["api_key"] == "s3cret"
+        request = requests[0]
+        carried = request.url.params if location == "query" else request.headers
+        assert carried[name] == sent
 
     async def test_errors_come_back_readable(self, requests):
         requests.respond(lambda request: httpx2.Response(404, text="no such page"))
