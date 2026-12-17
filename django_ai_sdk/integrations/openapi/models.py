@@ -81,25 +81,25 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
         self.read_spec()
         super().save(*args, **kwargs)
 
-    def resolve(self) -> tuple[str, list[Operation]]:
-        """Where calls go (base_url, else the spec's first server) and the operations."""
+    def resolve(self) -> tuple[str, list[Operation], KeyPlacement]:
+        """Where calls go (base_url, else the spec's first server), the operations and the key."""
         if not isinstance(self.operations, list) or not all(
             isinstance(name, str) for name in self.operations
         ):
             raise UserError('List the operations by id, e.g. ["getPage"].')
         spec = parse(self.spec)
-        return self.base_url or default_base_url(spec), operations(spec, self.operations)
-
-    def get_key_placement(self) -> KeyPlacement:
-        """Where calls carry the key, by the spec's security schemes."""
-        return key_placement(parse(self.spec))
+        return (
+            self.base_url or default_base_url(spec),
+            operations(spec, self.operations),
+            key_placement(spec),
+        )
 
     def read_spec(self) -> None:
         """Raises UserError unless the spec can work: an https address and operations.
 
         The address must be public when the row is new or its spec or base_url changed.
         """
-        server, ops = self.resolve()
+        server, ops, _ = self.resolve()
         if urlparse(server).scheme != "https":
             raise UserError("Set the API's https address, or a spec with a server.")
         if self.has_changed("spec", "base_url"):

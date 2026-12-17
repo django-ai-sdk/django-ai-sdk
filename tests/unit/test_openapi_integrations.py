@@ -323,11 +323,12 @@ class TestSave:
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
         row.save()
         row.refresh_from_db()
-        server, ops = row.resolve()
+        server, ops, placement = row.resolve()
 
         assert row.base_url == ""
         assert server == "https://api.wiki.example"
         assert [op.id for op in ops] == ["getPage", "createPage"]
+        assert placement == BEARER
 
     def test_a_new_spec_brings_its_own_server(self):
         row = OpenAPIIntegrationConfig(name="wiki", spec=json.dumps(SPEC))
