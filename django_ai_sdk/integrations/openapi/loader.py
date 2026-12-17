@@ -27,8 +27,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-TIMEOUT = 30
-
 
 class OpenAPIIntegration(Integration):
     """A REST API by its OpenAPI spec: each operation of the row a tool."""
@@ -39,6 +37,7 @@ class OpenAPIIntegration(Integration):
         self.name = row.name
         self.label = row.label or row.name.title()
         self.hint = row.hint
+        self.owner_id = row.owner_id
         self.key = row.get_key()
         try:
             server, self.operations, self.placement = row.resolve()
@@ -107,7 +106,7 @@ class OpenAPIIntegration(Integration):
             return _error(f"{self.label} could not be reached.")
         headers["Host"] = url.netloc.decode("ascii")
         try:
-            async with httpx2.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:
+            async with httpx2.AsyncClient(timeout=30, follow_redirects=False) as client:
                 response = await client.request(
                     op.method.upper(),
                     url.copy_with(host=address),

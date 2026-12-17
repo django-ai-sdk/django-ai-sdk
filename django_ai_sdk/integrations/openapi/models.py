@@ -58,8 +58,6 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    owner_id: int | None
-
     class Meta:
         app_label = "django_ai_sdk_openapi"
         verbose_name = "OpenAPI integration"
@@ -117,6 +115,4 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
         """This row as an integration; a bad spec needs setup."""
         from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 
-        integration = OpenAPIIntegration(self)
-        integration.owner_id = self.owner_id
-        return integration
+        return OpenAPIIntegration(self)

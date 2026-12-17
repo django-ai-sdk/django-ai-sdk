@@ -14,18 +14,7 @@ from django_ai_sdk.errors import UserError
 METHODS = ("get", "post", "put", "patch", "delete")
 MAX_REF_DEPTH = 6
 MAX_DESCRIPTION = 600
-FORMATS = {
-    "date",
-    "date-time",
-    "duration",
-    "email",
-    "hostname",
-    "ipv4",
-    "ipv6",
-    "time",
-    "uri",
-    "uuid",
-}
+FORMATS = frozenset("date date-time duration email hostname ipv4 ipv6 time uri uuid".split())
 
 
 @dataclass
