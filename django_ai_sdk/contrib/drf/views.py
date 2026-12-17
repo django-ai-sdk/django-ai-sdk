@@ -914,6 +914,7 @@ class IntegrationViewSet(ApiViewSet):
     serializer_classes = {
         "connect": s.IntegrationConnectSerializer,
         "complete": s.IntegrationCompleteSerializer,
+        "tools": s.IntegrationToolsSerializer,
     }
 
     def list(self, request: Request) -> Response:
@@ -941,6 +942,17 @@ class IntegrationViewSet(ApiViewSet):
                 "connected": bool(result.get("connected")),
             }
         )
+
+    @action(detail=True, methods=["put"])
+    def tools(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        tools = integration_services.set_integration_tools(
+            name, request.user, serializer.validated_data["tools"]
+        )
+        if tools is None:
+            raise NotFound("Unknown integration")
+        return Response({"tools": tools})
 
     @action(detail=True, methods=["post"])
     def complete(self, request: Request, name: str) -> Response:

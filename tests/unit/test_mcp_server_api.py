@@ -200,6 +200,43 @@ class TestCreate:
 
 
 @both_apis
+class TestUserServersSetting:
+    def post_server(self, client, servers_url):
+        return send(
+            client,
+            "post",
+            servers_url,
+            {"name": "my-wiki", "url": "https://wiki.example.com/mcp"},
+        )
+
+    def test_a_user_may_add_a_server_by_default(
+        self, client, owner, servers_url, integrations_url
+    ):
+        client.force_login(owner)
+
+        assert self.post_server(client, servers_url).status_code == 201
+
+    def test_turned_off_it_refuses_a_users_server(
+        self, client, owner, settings, servers_url, integrations_url
+    ):
+        settings.AI_SDK_USER_MCP_SERVERS = False
+        client.force_login(owner)
+
+        response = self.post_server(client, servers_url)
+
+        assert response.status_code == 403, response.content
+        assert not MCPServerConfig.objects.filter(name="my-wiki").exists()
+
+    def test_turned_off_a_superuser_still_adds_one(
+        self, client, admin, settings, servers_url, integrations_url
+    ):
+        settings.AI_SDK_USER_MCP_SERVERS = False
+        client.force_login(admin)
+
+        assert self.post_server(client, servers_url).status_code == 201
+
+
+@both_apis
 class TestUpdate:
     def test_a_blank_token_keeps_the_stored_one(
         self, client, owner, private_server, servers_url, integrations_url

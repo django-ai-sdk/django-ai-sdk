@@ -24,7 +24,7 @@ get_integrations(["linear", "weather"])   ← integrations registry
 
 :::steps
 1. **Each integration is a Django app.** Add it to `INSTALLED_APPS`. On `ready()`, its `IntegrationAppConfig` constructs the `Integration` subclass and registers it in the process registry.
-2. **`AI_SDK_INTEGRATIONS` configures it** (like `DATABASES` or `CACHES`): credentials and options, keyed by integration name. A missing credential degrades the integration ("needs setup") instead of crashing boot.
+2. **`AI_SDK_INTEGRATIONS` configures it** (like `DATABASES` or `CACHES`): credentials and options, keyed by integration name. A missing credential degrades the integration ("needs setup") instead of crashing boot. A built-in MCP integration without a `TOKEN` lets each user connect their own instead; see [Letting users set up an integration](#letting-users-set-up-an-integration).
 3. **Agents opt in** with the `integrations` class attribute.
 4. **Tools are loaded per request.** `Agent.get_tools()` resolves the listed integrations, filters by user permissions, and namespaces each tool (`linear_list_issues`) so unrelated integrations never collide.
 :::
@@ -164,6 +164,46 @@ AI_SDK_MCP_OAUTH_SUCCESS_URL = "/settings/integrations"
 
 The full list (refresh thresholds, issuer allow-lists, client name, cache TTLs) is in the [Settings Reference](../manual/settings.md).
 
+### Letting users set up an integration
+
+Settings always win. Each user fills only what `AI_SDK_INTEGRATIONS[name]` leaves open:
+
+| In settings | What users get |
+|---|---|
+| `TOKEN` | One shared token for everyone. Users connect nothing. |
+| No `TOKEN`, on a token integration (`github`, `linear`, `hubspot`, `google_bigquery`, `mercado_libre`) | Each user connects with their own token. Until they do, the integration is `disconnected` for them. |
+| An OAuth integration | Each user connects with their own login, as before. |
+| `TOOLS` (or the class `default_tools`) | Those tools, for everyone. |
+| No `TOOLS`, on an integration each user connects | Each user may choose their tools. No choice means every tool. |
+
+A user connects with their own token through the connect endpoint:
+
+```
+POST /integrations/github/connect/
+{"key": "ghp_..."}
+```
+
+It answers `{"redirect_url": null, "connected": true}` and stores the token, encrypted, for that user only. `POST /integrations/github/disconnect/` deletes it. An empty `key` is a 400, and so is a `key` for an integration with a shared token.
+
+A connected user chooses their tools:
+
+```
+PUT /integrations/github/tools/
+{"tools": ["search_code", "list_issues"]}
+```
+
+It answers `{"tools": [...]}` with the saved list. Send `[]` to use every tool again. It is a 400 when:
+
+- the settings fix the tools, or the integration has a shared token;
+- the caller hasn't connected it yet;
+- a tool name isn't one the server offers. While the server can't be reached, the list is saved as sent, and names the server doesn't offer give no tools.
+
+`GET /integrations/` shows the choice on each integration:
+
+- `can_choose_tools`: whether the caller may choose its tools.
+- `available_tool_names`: every tool the server offers, to choose from. It is filled when `can_choose_tools` is true and the caller is connected, otherwise `[]`.
+- `tool_names`: the tools the caller's agents get.
+
 ### Connecting from a native app
 
 A native app opens the provider in the system browser, which does not share the app's session. Allow its custom URL scheme:
@@ -203,6 +243,14 @@ A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `t
 - Only a superuser may send `shared: true` or change `shared`, and only on servers they own or shared ones. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
 - Only the owner may change or delete their server; only a superuser may change or delete a shared one. A server the caller can't see is a 404.
 - A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address or whose host doesn't resolve. The URL is checked when a server is added and when its URL changes, so a server whose host stopped resolving can still be disabled or relabelled. The host is checked again before each connect: a server whose host no longer resolves to a public address contributes no tools.
+
+To let only superusers add MCP servers and [APIs](#managing-apis-through-the-api), set:
+
+```python
+AI_SDK_USER_MCP_SERVERS = False
+```
+
+Anyone else then gets a 403 on `POST /integrations/mcp-servers/` and `POST /integrations/apis/`. Servers and APIs that already exist keep working.
 
 `MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
 

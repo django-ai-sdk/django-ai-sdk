@@ -28,6 +28,9 @@ class MCPOAuthToken(models.Model):
     token_type = models.CharField(max_length=50, default="Bearer")
     expires_at = models.DateTimeField(null=True, blank=True)
     scope = models.TextField(blank=True)
+    tools = models.JSONField(
+        default=list, blank=True, help_text="Tools the user chose; empty = all."
+    )
 
     class Meta:
         app_label = "django_ai_sdk_mcp"

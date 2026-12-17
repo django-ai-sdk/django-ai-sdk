@@ -27,10 +27,11 @@ class TokenMCPIntegrationConfig(BaseModel):
     hint: str = ""
     token: SecretStr
     tools: list[str] = []
+    per_user: bool = False
 
     @model_validator(mode="after")
     def validate_token(self) -> TokenMCPIntegrationConfig:
-        if not self.token.get_secret_value():
+        if not self.per_user and not self.token.get_secret_value():
             raise ValueError("token must not be empty for TokenMCPIntegrationConfig")
         return self
 

@@ -76,6 +76,7 @@ class Integration(UserOwned, ABC):
 
     supports_connect: bool = False
     supports_test: bool = True
+    can_choose_tools: bool = False
 
     #: "oauth" (connect() returns a redirect_url), "api_key" (takes a `credential`) or None.
     connect_kind: str | None = None
@@ -138,6 +139,16 @@ class Integration(UserOwned, ABC):
     ) -> list[str]:
         """Tool names for display; the default calls get_tools(), which may do I/O."""
         return [t.name for t in await self.get_tools(user)]
+
+    async def get_available_tool_names(
+        self, user: AbstractBaseUser | AnonymousUser | None = None
+    ) -> list[str]:
+        return []
+
+    async def set_tools(
+        self, user: AbstractBaseUser | AnonymousUser | None, tools: list[str]
+    ) -> list[str]:
+        raise UserError(f"The tools of {self.label or self.name} are managed by your admin")
 
     async def reconnect(self, user: AbstractBaseUser | AnonymousUser | None = None) -> None:
         """Reset this integration to a fresh state. No-op by default."""

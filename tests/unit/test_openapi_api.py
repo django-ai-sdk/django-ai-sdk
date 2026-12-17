@@ -117,6 +117,30 @@ class TestVisibility:
 
 
 @both_apis
+class TestUserServersSetting:
+    def test_turned_off_it_refuses_a_users_api(
+        self, client, owner, settings, apis_url, integrations_url
+    ):
+        settings.AI_SDK_USER_MCP_SERVERS = False
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "my-wiki", "spec": SPEC})
+
+        assert response.status_code == 403, response.content
+        assert not OpenAPIIntegrationConfig.objects.filter(name="my-wiki").exists()
+
+    def test_turned_off_a_superuser_still_adds_one(
+        self, client, admin, settings, apis_url, integrations_url
+    ):
+        settings.AI_SDK_USER_MCP_SERVERS = False
+        client.force_login(admin)
+
+        response = send(client, "post", apis_url, {"name": "my-wiki", "spec": SPEC})
+
+        assert response.status_code == 201, response.content
+
+
+@both_apis
 class TestCreate:
     def test_a_user_creates_a_private_api_without_leaking_its_key(
         self, client, owner, apis_url, integrations_url
