@@ -143,19 +143,19 @@ def get_operations(spec: dict[str, Any], allowed: list[str] | None = None) -> li
     """Every operation in the spec, or only those in `allowed` (ids or tool names)."""
     return [
         get_operation(RefResolver(spec, op_id), op_id, method, path, op, shared)
-        for op_id, method, path, op, shared in _iter_operations(spec, allowed)
+        for op_id, method, path, op, shared in get_operation_entries(spec, allowed)
     ]
 
 
 def get_operation_summaries(spec: dict[str, Any]) -> list[OperationSummary]:
     """Every operation in the spec by id and description, without reading its schemas."""
     return [
-        OperationSummary(id=op_id, description=_get_description(method, path, op))
-        for op_id, method, path, op, _ in _iter_operations(spec)
+        OperationSummary(id=op_id, description=get_operation_description(method, path, op))
+        for op_id, method, path, op, _ in get_operation_entries(spec)
     ]
 
 
-def _iter_operations(
+def get_operation_entries(
     spec: dict[str, Any], allowed: list[str] | None = None
 ) -> Iterator[tuple[str, Method, str, dict[str, Any], list[Any]]]:
     wanted = {to_tool_name(name) for name in allowed or []}
@@ -227,14 +227,14 @@ def get_operation(
         id=op_id,
         method=method,
         path=path,
-        description=_get_description(method, path, op),
+        description=get_operation_description(method, path, op),
         parameters=list(params.values()),
         body_schema=body_schema,
         body_required=body_required,
     )
 
 
-def _get_description(method: Method, path: str, op: dict[str, Any]) -> str:
+def get_operation_description(method: Method, path: str, op: dict[str, Any]) -> str:
     description = " ".join(part for part in (op.get("summary"), op.get("description")) if part)
     return get_short_text(description or f"{method.upper()} {path}")
 
