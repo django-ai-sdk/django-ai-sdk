@@ -89,6 +89,7 @@ async def streamed(agent):
 class TestRunClients:
     def test_a_run_closes_the_client_it_opened(self, api):
         agent = agent_on(lambda: generator(api))
+        gc.collect()
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", ResourceWarning)
