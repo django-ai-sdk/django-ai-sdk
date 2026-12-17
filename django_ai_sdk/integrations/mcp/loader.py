@@ -20,6 +20,7 @@ from django_ai_sdk.integrations.mcp.schemas import (
     StaticMCPIntegrationConfig,
     TokenMCPIntegrationConfig,
 )
+from django_ai_sdk.integrations.security import resolve_public_address
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
@@ -66,8 +67,10 @@ class DynamicMCPIntegration(Integration):
         *,
         needs_setup: str | None = None,
         intended_kind: str | None = None,
+        requires_public_host: bool = False,
     ) -> None:
         self.name = name
+        self.requires_public_host = requires_public_host
         self._timeout = resolve_setting("AI_SDK_INTEGRATION_TIMEOUT", 3)
         self._cache = ResilientCache(
             ttl=resolve_setting("AI_SDK_INTEGRATION_CACHE_TTL", 900),
@@ -262,6 +265,8 @@ class DynamicMCPIntegration(Integration):
         await self.reconnect(user)
 
     async def _fetch(self, user: AbstractBaseUser | AnonymousUser | None) -> list[Any]:
+        if self.requires_public_host:
+            await asyncio.to_thread(resolve_public_address, self.config.url)
         if isinstance(self.config, StaticMCPIntegrationConfig):
             return await _connect(
                 self.config.url, token=None, tools=self.config.tools or None, timeout=self._timeout

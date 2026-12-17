@@ -33,11 +33,7 @@ from django_ai_sdk.integrations.openapi.schemas import (
     OpenAPIOperationOut,
     OpenAPISpecIn,
 )
-from django_ai_sdk.integrations.openapi.services import (
-    OpenAPIIntegrationCreateData,
-    OpenAPIIntegrationService,
-    OpenAPIIntegrationUpdateData,
-)
+from django_ai_sdk.integrations.openapi.services import OpenAPIIntegrationService
 from django_ai_sdk.integrations.schemas import IntegrationOut
 from django_ai_sdk.integrations.services import IntegrationService, get_oauth_callback_url
 
@@ -154,9 +150,7 @@ async def create_openapi_integration(
     request: HttpRequest, payload: OpenAPIIntegrationCreateIn
 ) -> Any:
     """Add an API owned by the caller; only a superuser may share it."""
-    config = await OpenAPIIntegrationService.create(
-        cast("OpenAPIIntegrationCreateData", payload.model_dump()), request.user
-    )
+    config = await OpenAPIIntegrationService.create(payload.model_dump(), request.user)
     return 201, OpenAPIIntegrationOut.from_config(config, request.user)
 
 
@@ -179,9 +173,7 @@ async def update_openapi_integration(
 ) -> Any:
     """Change an API; a blank shared key keeps the stored one."""
     config = await OpenAPIIntegrationService.update(
-        name,
-        cast("OpenAPIIntegrationUpdateData", payload.model_dump(exclude_unset=True)),
-        request.user,
+        name, payload.model_dump(exclude_unset=True), request.user
     )
     return OpenAPIIntegrationOut.from_config(config, request.user)
 

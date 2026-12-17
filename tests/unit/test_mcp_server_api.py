@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import socket
 
 import pytest
@@ -9,8 +8,9 @@ from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
 from django_ai_sdk.integrations.mcp.models import MCPOAuthClient, MCPOAuthToken, MCPServerConfig
 from django_ai_sdk.integrations.models import IntegrationAccount
 from django_ai_sdk.integrations.registry import reset_registry
+from tests.unit.conftest import names, send
 
-pytestmark = pytest.mark.django_db(transaction=True)
+pytestmark = [pytest.mark.django_db(transaction=True), pytest.mark.usefixtures("public_dns")]
 
 both_apis = pytest.mark.parametrize(
     ("servers_url", "integrations_url"),
@@ -32,15 +32,6 @@ def _clean_registry():
 
 
 @pytest.fixture(autouse=True)
-def public_dns(monkeypatch):
-    monkeypatch.setattr(
-        socket,
-        "getaddrinfo",
-        lambda *args, **kwargs: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0))],
-    )
-
-
-@pytest.fixture(autouse=True)
 def offline_status(monkeypatch):
     async def get_status(self, user=None, agent=None):
         return IntegrationStatus.ACTIVE
@@ -50,21 +41,6 @@ def offline_status(monkeypatch):
 
     monkeypatch.setattr(DynamicMCPIntegration, "get_status", get_status)
     monkeypatch.setattr(DynamicMCPIntegration, "get_tool_names", get_tool_names)
-
-
-@pytest.fixture
-def owner(django_user_model):
-    return django_user_model.objects.create(email="owner@example.com")
-
-
-@pytest.fixture
-def stranger(django_user_model):
-    return django_user_model.objects.create(email="stranger@example.com")
-
-
-@pytest.fixture
-def admin(django_user_model):
-    return django_user_model.objects.create(email="admin@example.com", is_superuser=True)
 
 
 @pytest.fixture
@@ -82,13 +58,8 @@ def shared_server():
     return MCPServerConfig.objects.create(name="shared-docs", url="https://docs.example.com/mcp")
 
 
-def send(client, method, url, payload=None):
-    return getattr(client, method)(url, json.dumps(payload or {}), content_type="application/json")
-
-
-def names(response):
-    assert response.status_code == 200, response.content
-    return {item["name"] for item in response.json()}
+def no_answer(*args, **kwargs):
+    raise socket.gaierror("no answer")
 
 
 @both_apis
@@ -310,6 +281,34 @@ class TestUpdate:
 
         assert response.status_code == 403, response.content
         assert client.get(f"{servers_url}shared-docs/").json()["can_manage"] is False
+
+    def test_a_server_whose_host_stopped_resolving_can_still_be_changed(
+        self, client, owner, private_server, monkeypatch, servers_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{servers_url}private-wiki/", {"label": "Gone", "enabled": False}
+        )
+
+        assert response.status_code == 200, response.content
+        private_server.refresh_from_db()
+        assert (private_server.label, private_server.enabled) == ("Gone", False)
+
+    def test_a_url_that_does_not_resolve_is_refused(
+        self, client, owner, private_server, monkeypatch, servers_url, integrations_url
+    ):
+        client.force_login(owner)
+        monkeypatch.setattr(socket, "getaddrinfo", no_answer)
+
+        response = send(
+            client, "patch", f"{servers_url}private-wiki/", {"url": "https://gone.example/mcp"}
+        )
+
+        assert response.status_code == 400, response.content
+        private_server.refresh_from_db()
+        assert private_server.url == "https://wiki.example.com/mcp"
 
     def test_a_local_url_is_refused(
         self, client, owner, private_server, servers_url, integrations_url

@@ -149,7 +149,8 @@ class MCPServerConfig(UserOwnedModel):
         return self.name
 
     def save(self, *args: Any, **kwargs: Any) -> None:
-        validate_public_url(self.url)
+        if self.has_changed("url"):
+            validate_public_url(self.url)
         super().save(*args, **kwargs)
 
     def set_token(self, token: str) -> None:
@@ -186,7 +187,11 @@ class MCPServerConfig(UserOwnedModel):
             token=self.get_token(),
         )
         integration = DynamicMCPIntegration(
-            self.name, config, needs_setup=needs_setup, intended_kind=self.auth
+            self.name,
+            config,
+            needs_setup=needs_setup,
+            intended_kind=self.auth,
+            requires_public_host=True,
         )
         integration.owner_id = self.owner_id
         return integration

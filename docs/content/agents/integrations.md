@@ -182,7 +182,7 @@ A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `t
 
 - Only a superuser may send `shared: true` or change `shared`, and only on servers they own or shared ones. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
 - Only the owner may change or delete their server; only a superuser may change or delete a shared one. A server the caller can't see is a 404.
-- A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address.
+- A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address or whose host doesn't resolve. The URL is checked when a server is added and when its URL changes, so a server whose host stopped resolving can still be disabled or relabelled. The host is checked again before each connect: a server whose host no longer resolves to a public address contributes no tools.
 
 `MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
 
@@ -215,11 +215,11 @@ wiki.set_key("…")                            # stored encrypted; leave out for
 wiki.save()
 ```
 
-The key goes along with every call as a header (`key_name`, default `Authorization`, after `key_prefix`, default `Bearer `) or as a query parameter (`key_location="query"`). It belongs to the row: shared rows share it, and a user's own row holds their own key.
+The key goes where the spec's `securitySchemes` say: an API key header or query parameter, HTTP basic (set `user:password` as the key), or a bearer token. Without a scheme in the spec it goes as `Authorization: Bearer …`. It belongs to the row: shared rows share it, and a user's own row holds their own key.
 
 The spec is checked when the row is saved: a spec that can't work (it doesn't parse, has none of the chosen operations, or has no public https address) is refused there: a `UserError` from `save()`, a `ValidationError` from `full_clean()`, a 400 from the API. It is read again when the row is loaded into the registry: each operation becomes a tool, and calls go to `base_url`, or to the spec's first server when it is empty. A row that skipped `save()` (a queryset `update()`, a fixture) with a spec that can't work reports what is wrong as its `detail` and contributes no tools. Nothing is fetched at run time; paste a new spec and save to change the tools. An API that changes under a saved spec answers with errors the model can read, so paste the new spec when the vendor moves on.
 
-The API's address must be public https; local and internal hosts are refused, so a key can't be sent into your own network.
+The API's address must be public https; local, internal and unresolvable hosts are refused when the row is added or its spec or `base_url` changes, and again before each call, so a key can't be sent into your own network.
 
 Like an MCP server, a row takes an optional `owner` (see [Declaring MCP servers in the database](#declaring-mcp-servers-in-the-database)), and a name another integration already uses is refused.
 
