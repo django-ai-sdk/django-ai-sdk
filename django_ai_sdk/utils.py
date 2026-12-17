@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from django.conf import settings
 
@@ -37,7 +37,7 @@ def get_user_id(user: Any) -> str | None:
     return str(user.pk) if user is not None and user.is_authenticated else None
 
 
-def is_signed_in(user: Any) -> bool:
+def is_signed_in(user: Any) -> TypeGuard[AbstractBaseUser]:
     return user is not None and bool(getattr(user, "is_authenticated", False))
 
 

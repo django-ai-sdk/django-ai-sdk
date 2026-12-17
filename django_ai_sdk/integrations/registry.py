@@ -13,8 +13,9 @@ if TYPE_CHECKING:
     from django_ai_sdk.integrations.base import Integration
     from django_ai_sdk.integrations.mcp.models import MCPServerConfig
     from django_ai_sdk.integrations.models import IntegrationAccount
+    from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
 
-    type IntegrationRow = MCPServerConfig | IntegrationAccount
+    type IntegrationRow = MCPServerConfig | IntegrationAccount | OpenAPIIntegrationConfig
 
 logger = get_logger(__name__)
 
@@ -28,13 +29,17 @@ mcp_cache: dict[str, tuple[datetime, Integration | None]] = {}
 
 account_cache: dict[str, tuple[datetime, Integration | None]] = {}
 
+openapi_cache: dict[str, tuple[datetime, Integration | None]] = {}
+
 MCP_ROWS_CACHE_KEY = "django_ai_sdk:mcp_server_config:enabled_rows"
 
 ACCOUNT_ROWS_CACHE_KEY = "django_ai_sdk:integration_account:enabled_rows"
 
+OPENAPI_ROWS_CACHE_KEY = "django_ai_sdk:openapi_integration_config:enabled_rows"
+
 
 def invalidate_db_rows_cache() -> None:
-    cache.delete_many([MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY])
+    cache.delete_many([MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY, OPENAPI_ROWS_CACHE_KEY])
 
 
 def get_registered_integration(name: str) -> Integration | None:
@@ -80,7 +85,9 @@ async def get_db_integrations() -> dict[str, Integration]:
 
     from django_ai_sdk.integrations.models import IntegrationAccount
 
-    cached_rows = await cache.aget_many([MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY])
+    cached_rows = await cache.aget_many(
+        [MCP_ROWS_CACHE_KEY, ACCOUNT_ROWS_CACHE_KEY, OPENAPI_ROWS_CACHE_KEY]
+    )
     mcp_rows: dict[str, Integration] = {}
     if django_apps.is_installed("django_ai_sdk.integrations.mcp"):
         from django_ai_sdk.integrations.mcp.models import MCPServerConfig
@@ -88,13 +95,23 @@ async def get_db_integrations() -> dict[str, Integration]:
         mcp_rows = await build_row_integrations(
             MCPServerConfig, cached_rows.get(MCP_ROWS_CACHE_KEY), MCP_ROWS_CACHE_KEY, mcp_cache
         )
+    openapi_rows: dict[str, Integration] = {}
+    if django_apps.is_installed("django_ai_sdk.integrations.openapi"):
+        from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+
+        openapi_rows = await build_row_integrations(
+            OpenAPIIntegrationConfig,
+            cached_rows.get(OPENAPI_ROWS_CACHE_KEY),
+            OPENAPI_ROWS_CACHE_KEY,
+            openapi_cache,
+        )
     accounts = await build_row_integrations(
         IntegrationAccount,
         cached_rows.get(ACCOUNT_ROWS_CACHE_KEY),
         ACCOUNT_ROWS_CACHE_KEY,
         account_cache,
     )
-    return {**{k: v for k, v in accounts.items() if k not in mcp_rows}, **mcp_rows}
+    return {**accounts, **openapi_rows, **mcp_rows}
 
 
 async def build_row_integrations(
@@ -155,6 +172,7 @@ def reset_registry() -> None:
     registered_integrations.clear()
     mcp_cache.clear()
     account_cache.clear()
+    openapi_cache.clear()
     warned_shadowed_names.clear()
     invalidate_db_rows_cache()
     has_checked_orphans = False
