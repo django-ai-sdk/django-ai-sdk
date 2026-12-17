@@ -158,6 +158,7 @@ class AgentSettingsOut(Schema):
     system_prompt: str
     tools: list[str]
     integrations: list[str]
+    skills: list[str] = []
     memories: list[str]
     suggestion_enabled: bool
     title_generation: bool

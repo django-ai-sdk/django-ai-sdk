@@ -16,6 +16,7 @@ The SDK reads settings at call time, and caches them where noted. No setting nee
 | `AI_SDK_RUNTIME_AGENT_BASES` | `[]` | Base classes a DB-configured runtime agent can be built on, as dotted paths. See [Runtime-Configured Agents](../serving/views-and-routing.md#runtime-configured-agents). |
 | `AI_SDK_RUNTIME_AGENT_TOOLS` | `{}` | Tools selectable in runtime agent configuration: `{"key": "path.to.provider"}`. |
 | `AI_SDK_COMPACTION` | `False` | Default for an agent's `compaction`: `True` or a dict of `context_window`, `compact_at`, `compact_to` and `model`. See [Long conversations](../agents/agents.md#long-conversations). |
+| `AI_SDK_SKILLS` | `{}` | Skills selectable in runtime agent configuration: `{"key": "path.to.skill"}`, each a `Skill`, `SkillPack` or Haystack `SkillStore`. A runtime agent's `skills` lists the keys it picks. Needs `django_ai_sdk.skills` in `INSTALLED_APPS`. See [Skills](../agents/skills.md#runtime-agents). |
 
 ## Models
 

@@ -116,6 +116,7 @@ class AgentSettingsCreateIn(BaseModel):
     system_prompt: str = ""
     tools: list[str] = []
     integrations: list[str] = []
+    skills: list[str] = []
     memories: list[str] = []
     users: list[AgentSettingsCreateUserEntry] = []
     groups: list[AgentSettingsCreateGroupEntry] = []
@@ -141,6 +142,7 @@ class AgentSettingsUpdateIn(BaseModel):
     system_prompt: str | None = None
     tools: list[str] | None = None
     integrations: list[str] | None = None
+    skills: list[str] | None = None
     memories: list[str] | None = None
     suggestion_enabled: bool | None = None
     title_generation: bool | None = None
