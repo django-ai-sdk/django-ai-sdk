@@ -188,7 +188,7 @@ Common agent endpoints:
 | --- | --- |
 | `GET /agents/` | List agents with name, model, file upload, RAG flags |
 | `GET /agents/{id}/` | Agent info (description, instructions, permissions) |
-| `GET /agents/{id}/tools/` | Tool list + per-integration status |
+| `GET /agents/{id}/tools/` | Tool list + status of each integration the caller may use |
 | `POST /agents/{id}/run/` | Non-streaming `agent.run()` |
 | `POST /agents/{id}/reindex/` | `Agent.reindex(agent, memory_id, force_rebuild)` |
 
@@ -327,6 +327,8 @@ await AgentService.get_runtime_agent(runtime_id, user=request.user)
 await AgentService.update_runtime_agent(runtime_id, data, user=request.user)
 await AgentService.delete_runtime_agent(runtime_id, user=request.user)
 ```
+
+An editor for runtime agents picks integrations from `GET /integrations/`: each lists the `tool_names` it gives an agent.
 
 Settings declare what runtime agents can use:
 

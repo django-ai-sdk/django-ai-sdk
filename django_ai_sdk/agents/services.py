@@ -280,32 +280,27 @@ class AgentService(PermissionsMixin):
     async def get_integration_status(
         cls, agent: Any, *, user: UserType
     ) -> list[AgentIntegrationStatus]:
-        """Requires VIEW_AGENT permission."""
+        """Requires VIEW_AGENT; lists only the integrations the user may use."""
         await cls.has_perms(
             user, Operation.VIEW_AGENT, obj=agent.config if agent.is_runtime else None, agent=agent
         )
 
-        integration_names: list[str] = list(getattr(agent, "integrations", []) or [])
-        if not integration_names:
-            return []
-
-        from django_ai_sdk.integrations.registry import get_integrations
         from django_ai_sdk.integrations.schemas import AgentIntegrationStatus
-        from django_ai_sdk.integrations.services import _safe_status_and_tools
+        from django_ai_sdk.integrations.services import get_status_and_tools
 
-        async def _status_for(name: str, integration: Any) -> AgentIntegrationStatus:
-            status, tool_names = await _safe_status_and_tools(name, integration, user)
+        async def get_status_for(integration: Any) -> AgentIntegrationStatus:
+            status, tool_names = await get_status_and_tools(integration.name, integration, user)
             return AgentIntegrationStatus(
-                server_name=name,
+                server_name=integration.name,
                 label=integration.label,
                 type=integration.kind,
                 status=status,
                 tool_names=tool_names,
             )
 
-        integrations = await get_integrations(integration_names)
+        integrations = await agent.allowed_integrations(user)
         return list(
-            await asyncio.gather(*(_status_for(name, i) for name, i in integrations.items()))
+            await asyncio.gather(*(get_status_for(integration) for integration in integrations))
         )
 
     @classmethod

@@ -544,6 +544,7 @@ class IntegrationSerializer(serializers.Serializer):
     connect_kind = serializers.CharField(allow_null=True)
     detail = serializers.CharField(allow_null=True)
     connected = serializers.BooleanField(allow_null=True)
+    tool_names = serializers.ListField(child=serializers.CharField())
 
 
 class WorkflowSerializer(serializers.ModelSerializer):
