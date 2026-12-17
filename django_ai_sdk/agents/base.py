@@ -710,7 +710,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     #: Integration names (registry keys); every tool of each reaches this agent.
     integrations: list[str] = []
 
-    async def _allowed_integrations(
+    async def allowed_integrations(
         self, user: AbstractBaseUser | AnonymousUser | None = None
     ) -> list[Any]:
         if not self.integrations:
@@ -731,7 +731,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 return []
             return [_namespaced(integration.name, tool, integration.hint) for tool in tools]
 
-        allowed = await self._allowed_integrations(user)
+        allowed = await self.allowed_integrations(user)
         results = await asyncio.gather(*(_safe_get_tools(i) for i in allowed))
         return [tool for tools in results for tool in tools]
 
@@ -760,7 +760,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
                 return integration, _unavailable_part("integrations", integration.label)
             return integration, None
 
-        waiting = await self._allowed_integrations(user)
+        waiting = await self.allowed_integrations(user)
         loads = [asyncio.ensure_future(load(i)) for i in waiting]
         if waiting:
             named = True
