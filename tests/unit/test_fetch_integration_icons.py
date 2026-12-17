@@ -84,3 +84,19 @@ class TestFetchIntegrationIcons:
 )
 def test_is_safe_svg(content, expected):
     assert is_safe_svg(content) is expected
+
+
+def test_an_icon_fetched_after_collectstatic_is_served_without_a_manifest_entry(
+    monkeypatch, settings, static_root, simple_icons
+):
+    settings.DEBUG = False
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+    }
+    (static_root / "staticfiles.json").write_text('{"paths": {}, "version": "1.1"}')
+
+    fetch_icons(monkeypatch, {"stripe"})
+
+    assert get_icon_url("stripe") == "/static/django_ai_sdk/integrations/icons/stripe.svg"
+

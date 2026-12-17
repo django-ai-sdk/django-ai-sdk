@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import functools
 import re
+from urllib.parse import urljoin
 
+from django.conf import settings
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.core.exceptions import ImproperlyConfigured
 
@@ -36,6 +38,9 @@ def get_icon_url(slug: str) -> str:
     try:
         if not staticfiles_storage.exists(path):
             return ""
-        return staticfiles_storage.url(path)
-    except (ImproperlyConfigured, ValueError):
+    except ImproperlyConfigured:
         return ""
+    try:
+        return staticfiles_storage.url(path)
+    except ValueError:
+        return urljoin(settings.STATIC_URL or "/", path)
