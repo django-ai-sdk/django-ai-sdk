@@ -53,7 +53,6 @@ class UserOwnedRowService[R: UserOwnedModel]:
 
     model: type[R]
 
-    #: Write-only fields and the method that stores each; blank keeps the stored value.
     secrets: ClassVar[Mapping[str, str]] = {}
 
     @classmethod

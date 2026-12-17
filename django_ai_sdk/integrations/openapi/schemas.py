@@ -39,7 +39,6 @@ class OpenAPIIntegrationOut(BaseModel):
     shared: bool
     can_manage: bool
     has_key: bool
-    #: Every operation of the stored spec, to choose `operations` from.
     spec_operations: list[OpenAPIOperationOut]
     created_at: datetime
     updated_at: datetime

@@ -174,7 +174,6 @@ class TestSpec:
         assert schema["required"] == ["pageId"]
         body = ops["create_page"].input_schema()["properties"]["body"]
         assert body["properties"]["title"] == {"type": "string"}
-        # Vendor keys are dropped, and a recursive $ref stops somewhere.
         assert "x-internal" not in body
         assert json.dumps(body).count('"title"') < 10
 
@@ -227,7 +226,7 @@ class TestKeyPlacement:
             (
                 {"b": {"type": "http", "scheme": "basic"}},
                 None,
-                KeyPlacement("header", "Authorization", "Basic ", basic=True),
+                KeyPlacement("header", "Authorization", "Basic ", is_basic_auth=True),
             ),
             ({"o": {"type": "oauth2"}}, None, BEARER),
             (
@@ -379,7 +378,6 @@ class TestCalls:
         assert str(request.url) == "https://93.184.216.34/pages/a%2Fb?format=md"
         assert request.headers["Host"] == "api.wiki.example"
         assert request.extensions["sni_hostname"] == "api.wiki.example"
-        # The key wins over a header the model tried to set.
         assert request.headers["Authorization"] == "Bearer s3cret"
 
         await tools["create_page"].async_function(body={"title": "New"})

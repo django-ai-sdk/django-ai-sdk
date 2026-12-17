@@ -38,12 +38,11 @@ class OpenAPIIntegration(Integration):
         self.label = row.label or row.name.title()
         self.hint = row.hint
         self.key = row.get_key()
-        # A row saved around save() (update(), a fixture) may hold a bad spec.
         try:
-            server, self.ops = row.resolve()
-            self.placement = row.key_placement()
+            server, self.operations = row.resolve()
+            self.placement = row.get_key_placement()
         except UserError as exc:
-            server, self.ops, self.detail = "", [], str(exc)
+            server, self.operations, self.detail = "", [], str(exc)
             self.placement = BEARER
         self.base_url = server.rstrip("/")
 
@@ -55,13 +54,13 @@ class OpenAPIIntegration(Integration):
     ) -> list[Any]:
         if self.detail:
             return []
-        return [self._tool(op) for op in self.ops]
+        return [self._build_tool(op) for op in self.operations]
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None
     ) -> list[str]:
         """The operations, without a call: for display."""
-        return [] if self.detail else [op.tool_name for op in self.ops]
+        return [] if self.detail else [op.tool_name for op in self.operations]
 
     async def get_status(
         self,
@@ -70,7 +69,7 @@ class OpenAPIIntegration(Integration):
     ) -> IntegrationStatus:
         return IntegrationStatus.DISCONNECTED if self.detail else IntegrationStatus.ACTIVE
 
-    def _tool(self, op: Operation) -> Tool:
+    def _build_tool(self, op: Operation) -> Tool:
         from haystack.tools import Tool
 
         async def call(**arguments: Any) -> str:
@@ -102,7 +101,6 @@ class OpenAPIIntegration(Integration):
             else:
                 continue
             if param.location == "path":
-                # quote() keeps dots, so ".." could walk to another path on the host.
                 if str(value).strip(".") == "":
                     return _error(f"{param.name} can't be {value!r}.")
                 path = path.replace(f"{{{param.name}}}", quote(str(value), safe=""))
@@ -114,7 +112,11 @@ class OpenAPIIntegration(Integration):
             return _error(f"Missing a path parameter for {op.path}.")
         if self.key:
             placement = self.placement
-            key = base64.b64encode(self.key.encode()).decode() if placement.basic else self.key
+            key = (
+                base64.b64encode(self.key.encode()).decode()
+                if placement.is_basic_auth
+                else self.key
+            )
             if placement.location == "query":
                 query[placement.name] = key
             else:

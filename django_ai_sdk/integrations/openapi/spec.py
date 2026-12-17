@@ -12,12 +12,8 @@ import yaml
 from django_ai_sdk.errors import UserError
 
 METHODS = ("get", "post", "put", "patch", "delete")
-# A recursive schema is cut off here; deeper levels become a plain object.
 MAX_REF_DEPTH = 6
-# Longer descriptions only cost tokens on every request.
 MAX_DESCRIPTION = 600
-# JSON Schema's own formats. Others (OpenAPI's "int32", a vendor's "json") make
-# providers that compile tool schemas into a grammar, such as vLLM, refuse the call.
 FORMATS = {
     "date",
     "date-time",
@@ -35,7 +31,7 @@ FORMATS = {
 @dataclass
 class Parameter:
     name: str
-    location: str  # "path", "query" or "header"
+    location: str
     required: bool
     schema: dict[str, Any]
     description: str = ""
@@ -83,7 +79,7 @@ class KeyPlacement:
     location: str
     name: str
     prefix: str = ""
-    basic: bool = False
+    is_basic_auth: bool = False
 
 
 BEARER = KeyPlacement("header", "Authorization", "Bearer ")
@@ -105,7 +101,7 @@ def key_placement(spec: dict[str, Any]) -> KeyPlacement:
         if kind == "apiKey" and scheme.get("in") in ("header", "query") and scheme.get("name"):
             return KeyPlacement(scheme["in"], str(scheme["name"]))
         if kind == "http" and str(scheme.get("scheme", "")).lower() == "basic":
-            return KeyPlacement("header", "Authorization", "Basic ", basic=True)
+            return KeyPlacement("header", "Authorization", "Basic ", is_basic_auth=True)
         if kind in ("http", "oauth2", "openIdConnect"):
             return BEARER
     return BEARER
@@ -176,7 +172,7 @@ def _operation(
 ) -> Operation:
     params: dict[tuple[str, str], Parameter] = {}
     for raw in [*shared, *(op.get("parameters") or [])]:
-        param = _resolve(spec, raw, 0)
+        param = _resolve_refs(spec, raw, 0)
         if not isinstance(param, dict):
             continue
         location = param.get("in")
@@ -189,13 +185,13 @@ def _operation(
             name=name,
             location=location,
             required=bool(param.get("required")) or location == "path",
-            schema=_resolve(spec, param.get("schema") or {"type": "string"}, 0),
+            schema=_resolve_refs(spec, param.get("schema") or {"type": "string"}, 0),
             description=str(param.get("description") or ""),
         )
 
     body_schema = None
     body_required = False
-    body = _resolve(spec, op.get("requestBody") or {}, 0)
+    body = _resolve_refs(spec, op.get("requestBody") or {}, 0)
     content = body.get("content") if isinstance(body, dict) else None
     if isinstance(content, dict):
         json_body = next(
@@ -203,7 +199,7 @@ def _operation(
             None,
         )
         if json_body is not None:
-            body_schema = _resolve(spec, json_body.get("schema") or {"type": "object"}, 0)
+            body_schema = _resolve_refs(spec, json_body.get("schema") or {"type": "object"}, 0)
             body_required = bool(body.get("required"))
 
     description = (
@@ -221,10 +217,10 @@ def _operation(
     )
 
 
-def _resolve(spec: dict[str, Any], node: Any, depth: int) -> Any:
+def _resolve_refs(spec: dict[str, Any], node: Any, depth: int) -> Any:
     """A copy of node with local `$ref`s replaced by what they point at."""
     if isinstance(node, list):
-        return [_resolve(spec, item, depth) for item in node]
+        return [_resolve_refs(spec, item, depth) for item in node]
     if not isinstance(node, dict):
         return node
     ref = node.get("$ref")
@@ -237,14 +233,12 @@ def _resolve(spec: dict[str, Any], node: Any, depth: int) -> Any:
             target = target.get(part) if isinstance(target, dict) else None
         if not isinstance(target, dict):
             return {"type": "object"}
-        return _resolve(spec, target, depth + 1)
+        return _resolve_refs(spec, target, depth + 1)
     return {
-        key: _resolve(spec, value, depth)
+        key: _resolve_refs(spec, value, depth)
         for key, value in node.items()
-        # Examples and vendor keys only make the schema longer.
         if key not in ("example", "examples")
         and not key.startswith("x-")
-        # A property may be called "format": only the keyword is a string.
         and not (key == "format" and isinstance(value, str) and value not in FORMATS)
     }
 

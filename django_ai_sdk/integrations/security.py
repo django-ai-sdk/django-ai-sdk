@@ -20,7 +20,7 @@ def resolve_public_address(url: str) -> str:
     host = (urlparse(url).hostname or "").lower()
     if host in _BLOCKED_HOSTNAMES or host.endswith(_BLOCKED_HOSTNAME_SUFFIXES):
         raise UserError(f"{url!r} points at a local/internal hostname ({host!r})")
-    addresses = _resolve(host)
+    addresses = _resolve_addresses(host)
     if not addresses:
         raise UserError(f"{url!r} can't be resolved ({host!r})")
     for ip in addresses:
@@ -30,7 +30,7 @@ def resolve_public_address(url: str) -> str:
     return str((ipv4 or addresses)[0])
 
 
-def _resolve(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+def _resolve_addresses(host: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
     try:
         return [ipaddress.ip_address(host)]
     except ValueError:

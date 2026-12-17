@@ -343,7 +343,6 @@ class DetailOut(Schema):
 
 class ConnectIn(Schema):
     return_url: str = ""
-    #: The person's own key, for an integration with connect_kind="api_key".
     key: str | None = None
 
 

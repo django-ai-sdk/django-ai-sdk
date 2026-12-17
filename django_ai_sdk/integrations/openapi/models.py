@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from django.conf import settings
@@ -20,6 +20,9 @@ from django_ai_sdk.integrations.openapi.spec import (
 from django_ai_sdk.integrations.rows import UserOwnedModel
 from django_ai_sdk.integrations.secrets import decrypt, encrypt
 from django_ai_sdk.integrations.security import validate_public_url
+
+if TYPE_CHECKING:
+    from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 
 
 class OpenAPIIntegrationConfig(UserOwnedModel):
@@ -87,7 +90,7 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
         spec = parse(self.spec)
         return self.base_url or default_base_url(spec), operations(spec, self.operations)
 
-    def key_placement(self) -> KeyPlacement:
+    def get_key_placement(self) -> KeyPlacement:
         """Where calls carry the key, by the spec's security schemes."""
         return key_placement(parse(self.spec))
 
@@ -110,7 +113,7 @@ class OpenAPIIntegrationConfig(UserOwnedModel):
     def get_key(self) -> str:
         return decrypt(self.key, label=f"the key of {self.name!r}") if self.key else ""
 
-    def to_integration(self) -> Any:
+    def to_integration(self) -> OpenAPIIntegration:
         """This row as an integration; a bad spec needs setup."""
         from django_ai_sdk.integrations.openapi.loader import OpenAPIIntegration
 
