@@ -10,7 +10,7 @@ from django_ai_sdk.errors import NotFound, UserError
 from django_ai_sdk.integrations.base import UserOwned, is_superuser
 from django_ai_sdk.integrations.models import is_integration_name_taken
 from django_ai_sdk.permissions import PermissionDenied
-from django_ai_sdk.utils import is_signed_in
+from django_ai_sdk.utils import is_signed_in, resolve_setting
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -80,6 +80,8 @@ class UserOwnedRowService[R: UserOwnedModel]:
             raise PermissionDenied(
                 f"Only a signed-in user may add an {cls.model._meta.verbose_name}"
             )
+        if not resolve_setting("AI_SDK_USER_MCP_SERVERS", True) and not is_superuser(user):
+            raise PermissionDenied(f"Only a superuser may add an {cls.model._meta.verbose_name}")
         name = data["name"]
         if await sync_to_async(is_integration_name_taken)(name):
             raise UserError(f"{name!r} is already the name of another integration")
