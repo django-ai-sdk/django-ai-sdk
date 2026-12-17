@@ -298,7 +298,7 @@ class AgentService(PermissionsMixin):
                 tool_names=tool_names,
             )
 
-        integrations = await agent._allowed_integrations(user)
+        integrations = await agent.allowed_integrations(user)
         return list(
             await asyncio.gather(*(get_status_for(integration) for integration in integrations))
         )

@@ -136,7 +136,7 @@ def make_agent(integrations: list[_Integration], provider: _Provider | None = No
         async def get_pipeline_adapter(self, thread_id=None, user=None):
             raise NotImplementedError
 
-        async def _allowed_integrations(self, user=None):
+        async def allowed_integrations(self, user=None):
             return integrations
 
     return FakeAgent()
