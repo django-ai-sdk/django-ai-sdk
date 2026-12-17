@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Collection
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from django.apps import apps
 from django.http import HttpRequest
@@ -36,6 +37,10 @@ from django_ai_sdk.integrations.openapi.schemas import (
 from django_ai_sdk.integrations.openapi.services import OpenAPIIntegrationService
 from django_ai_sdk.integrations.schemas import IntegrationOut
 from django_ai_sdk.integrations.services import IntegrationService, get_oauth_callback_url
+
+if TYPE_CHECKING:
+    from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
+    from django_ai_sdk.types import UserType
 
 routes = ApiRouter()
 mcp_server_routes = ApiRouter()
@@ -142,7 +147,7 @@ async def delete_mcp_server(request: HttpRequest, name: str) -> Any:
 async def list_openapi_integrations(request: HttpRequest) -> Any:
     """The caller's APIs and the shared ones."""
     configs = await OpenAPIIntegrationService.list_for_user(request.user)
-    return [OpenAPIIntegrationOut.from_config(config, request.user) for config in configs]
+    return [await _get_openapi_integration_out(config, request.user) for config in configs]
 
 
 @openapi_routes.post("/apis/", response={201: OpenAPIIntegrationOut})
@@ -151,7 +156,7 @@ async def create_openapi_integration(
 ) -> Any:
     """Add an API owned by the caller; only a superuser may share it."""
     config = await OpenAPIIntegrationService.create(payload.model_dump(), request.user)
-    return 201, OpenAPIIntegrationOut.from_config(config, request.user)
+    return 201, await _get_openapi_integration_out(config, request.user)
 
 
 @openapi_routes.post("/apis/preview/", response=list[OpenAPIOperationOut])
@@ -164,7 +169,7 @@ async def preview_openapi_spec(request: HttpRequest, payload: OpenAPISpecIn) -> 
 async def get_openapi_integration(request: HttpRequest, name: str) -> Any:
     """One API the caller may use."""
     config = await OpenAPIIntegrationService.get(name, request.user)
-    return OpenAPIIntegrationOut.from_config(config, request.user)
+    return await _get_openapi_integration_out(config, request.user)
 
 
 @openapi_routes.patch("/apis/{name}/", response=OpenAPIIntegrationOut)
@@ -175,7 +180,7 @@ async def update_openapi_integration(
     config = await OpenAPIIntegrationService.update(
         name, payload.model_dump(exclude_unset=True), request.user
     )
-    return OpenAPIIntegrationOut.from_config(config, request.user)
+    return await _get_openapi_integration_out(config, request.user)
 
 
 @openapi_routes.delete("/apis/{name}/", response={204: None})
@@ -183,6 +188,13 @@ async def delete_openapi_integration(request: HttpRequest, name: str) -> Any:
     """Delete an API the caller owns, or any as a superuser."""
     await OpenAPIIntegrationService.delete(name, request.user)
     return 204, None
+
+
+async def _get_openapi_integration_out(
+    config: OpenAPIIntegrationConfig, user: UserType
+) -> OpenAPIIntegrationOut:
+    """The row as the API returns it; the spec is parsed in a thread."""
+    return await asyncio.to_thread(OpenAPIIntegrationOut.from_config, config, user)
 
 
 def get_integrations_router(*, exclude: Collection[str] = (), **router_kwargs: Any) -> Router:

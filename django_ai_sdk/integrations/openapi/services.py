@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
@@ -21,4 +22,4 @@ class OpenAPIIntegrationService(UserOwnedRowService[OpenAPIIntegrationConfig]):
         """The operations of spec, to choose from before saving it."""
         if not is_signed_in(user):
             raise PermissionDenied("Only a signed-in user may read a spec")
-        return OpenAPIOperationOut.from_spec(spec)
+        return await asyncio.to_thread(OpenAPIOperationOut.from_spec, spec)
