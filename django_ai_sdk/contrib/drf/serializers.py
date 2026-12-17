@@ -545,10 +545,16 @@ class IntegrationSerializer(serializers.Serializer):
     detail = serializers.CharField(allow_null=True)
     connected = serializers.BooleanField(allow_null=True)
     tool_names = serializers.ListField(child=serializers.CharField())
+    can_choose_tools = serializers.BooleanField()
+    available_tool_names = serializers.ListField(child=serializers.CharField())
     category = serializers.CharField(allow_blank=True)
     description = serializers.CharField(allow_blank=True)
     homepage = serializers.CharField(allow_blank=True)
     icon_url = serializers.CharField(allow_blank=True)
+
+
+class IntegrationToolsSerializer(serializers.Serializer):
+    tools = serializers.ListField(child=serializers.CharField(), allow_empty=True)
 
 
 class WorkflowSerializer(serializers.ModelSerializer):

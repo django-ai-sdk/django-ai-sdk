@@ -15,6 +15,8 @@ from django_ai_sdk.contrib.ninja.schemas import (
     ConnectOut,
     DetailOut,
     StatusOut,
+    ToolsIn,
+    ToolsOut,
 )
 from django_ai_sdk.errors import NotFound
 from django_ai_sdk.integrations.mcp.schemas import (
@@ -71,6 +73,15 @@ async def connect_integration(
     return ConnectOut(
         redirect_url=result.get("redirect_url"), connected=bool(result.get("connected"))
     )
+
+
+@routes.put("/{name}/tools", response=ToolsOut)
+async def set_integration_tools(request: HttpRequest, name: str, payload: ToolsIn) -> Any:
+    """Save the tools the caller chose; an empty list means every tool."""
+    tools = await IntegrationService.set_tools(name, request.user, payload.tools)
+    if tools is None:
+        raise NotFound("Unknown integration")
+    return ToolsOut(tools=tools)
 
 
 @routes.post("/{name}/complete", response=StatusOut)

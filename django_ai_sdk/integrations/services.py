@@ -53,6 +53,11 @@ class IntegrationService:
             if not await integration.has_perms(user, Operation.USE_INTEGRATION):
                 return None
             status, tool_names = await get_status_and_tools(name, integration, user)
+            available_tool_names = (
+                await integration.get_available_tool_names(user)
+                if integration.can_choose_tools and status == IntegrationStatus.ACTIVE
+                else []
+            )
             return IntegrationOut(
                 name=name,
                 label=integration.label,
@@ -65,6 +70,8 @@ class IntegrationService:
                 detail=integration.detail,
                 connected=status == IntegrationStatus.ACTIVE,
                 tool_names=tool_names,
+                can_choose_tools=integration.can_choose_tools,
+                available_tool_names=available_tool_names,
                 category=integration.category,
                 description=integration.description,
                 homepage=integration.homepage,
@@ -102,6 +109,17 @@ class IntegrationService:
             return_url=return_url,
             credential=credential,
         )
+
+    @classmethod
+    async def set_tools(
+        cls, name: str, user: AbstractBaseUser | AnonymousUser | None, tools: list[str]
+    ) -> list[str] | None:
+        integration = await cls.get(name)
+        if integration is None:
+            return None
+        if not await integration.has_perms(user, Operation.MANAGE_INTEGRATION):
+            raise PermissionDenied(f"Not permitted to manage {name!r}")
+        return await integration.set_tools(user, tools)
 
     @classmethod
     async def complete(
@@ -158,6 +176,7 @@ def get_oauth_callback_url(request: HttpRequest, name: str) -> str:
 
 list_integrations_for_user = async_to_sync(IntegrationService.list_for_user)
 connect_integration = async_to_sync(IntegrationService.connect)
+set_integration_tools = async_to_sync(IntegrationService.set_tools)
 complete_integration = async_to_sync(IntegrationService.complete)
 disconnect_integration = async_to_sync(IntegrationService.disconnect)
 reconnect_integration = async_to_sync(IntegrationService.reconnect)
