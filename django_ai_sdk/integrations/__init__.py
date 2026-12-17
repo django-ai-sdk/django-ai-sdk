@@ -6,6 +6,7 @@ from django_ai_sdk.integrations.base import (
     Integration,
     IntegrationNotConnectable,
     IntegrationStatus,
+    VendorRefusedConnection,
 )
 from django_ai_sdk.integrations.mcp.loader import MCPIntegration
 
@@ -16,4 +17,5 @@ __all__ = [
     "IntegrationNotConnectable",
     "IntegrationStatus",
     "MCPIntegration",
+    "VendorRefusedConnection",
 ]

@@ -212,7 +212,7 @@ A native app opens the provider in the system browser, which does not share the 
 AI_SDK_MCP_OAUTH_RETURN_URLS = ["studio://"]
 ```
 
-The app sends `POST /integrations/{name}/connect` with `{"return_url": "studio://connected"}` and opens the `redirect_url` it gets back. The flow stays in the app's session; the signed `state` carries the return URL. After approval the callback skips login and redirects to `studio://connected?server={name}&code=...&state=...`, or `?server={name}&error=...` when the provider refuses. The app then sends `POST /integrations/{name}/complete` with `{"code": ..., "state": ...}` in its own session; the SDK exchanges the code, stores the token for that user and returns `{"status": ...}`. A `return_url` that does not start with an allowed prefix is refused with a 400.
+The app sends `POST /integrations/{name}/connect` with `{"return_url": "studio://connected"}` and opens the `redirect_url` it gets back. The flow stays in the app's session; the signed `state` carries the return URL. After approval the callback skips login and redirects to `studio://connected?server={name}&code=...&state=...`, or `?server={name}&error=...` when the provider refuses. The app then sends `POST /integrations/{name}/complete` with `{"code": ..., "state": ...}` in its own session; the SDK exchanges the code, stores the token for that user and returns `{"status": ...}`. A `return_url` that does not start with an allowed prefix is refused with a 400. When the provider refuses to set up sign-in, connect answers 502 with code `vendor_refused` and the provider's reason in `message`.
 
 ### Declaring MCP servers in the database
 

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, TypeGuard
 
 from cashews import Cache, CircuitBreakerOpen
 
-from django_ai_sdk.errors import UserError
+from django_ai_sdk.errors import ErrorCode, UserError
 from django_ai_sdk.integrations.icons import get_icon_url
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied, PermissionDomain
@@ -27,6 +27,10 @@ logger = get_logger(__name__)
 
 class IntegrationNotConnectable(UserError):
     pass
+
+
+class VendorRefusedConnection(UserError):
+    code = ErrorCode.VENDOR_REFUSED
 
 
 class IntegrationStatus(StrEnum):

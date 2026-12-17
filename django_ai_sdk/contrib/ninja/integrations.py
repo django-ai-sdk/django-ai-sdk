@@ -39,6 +39,7 @@ from django_ai_sdk.integrations.openapi.schemas import (
 from django_ai_sdk.integrations.openapi.services import OpenAPIIntegrationService
 from django_ai_sdk.integrations.schemas import IntegrationOut
 from django_ai_sdk.integrations.services import IntegrationService, get_oauth_callback_url
+from django_ai_sdk.views.schemas import ErrorResponse
 
 if TYPE_CHECKING:
     from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
@@ -55,7 +56,7 @@ async def list_integrations(request: HttpRequest) -> Any:
     return await IntegrationService.list_for_user(request.user)
 
 
-@routes.post("/{name}/connect", response=ConnectOut)
+@routes.post("/{name}/connect", response={200: ConnectOut, 502: ErrorResponse})
 async def connect_integration(
     request: HttpRequest, name: str, payload: ConnectIn | None = None
 ) -> Any:

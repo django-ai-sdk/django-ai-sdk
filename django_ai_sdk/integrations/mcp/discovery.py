@@ -17,6 +17,7 @@ from mcp.client.auth.utils import (
 )
 from mcp.shared.auth_utils import check_resource_allowed
 
+from django_ai_sdk.integrations.base import VendorRefusedConnection
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.utils import resolve_setting
 
@@ -154,7 +155,9 @@ async def _fetch_protected_resource_metadata(
         prm = await handle_protected_resource_response(response)
         if prm is not None:
             return prm
-    raise ValueError(f"Cannot discover resource metadata for {mcp_url}")
+    raise VendorRefusedConnection(
+        f"Could not find the sign-in setup of {urlparse(mcp_url).hostname or mcp_url}"
+    )
 
 
 async def _fetch_authorization_server_metadata(
@@ -178,9 +181,9 @@ async def _fetch_authorization_server_metadata(
                 break
         failed_issuers.append(server_url)
 
-    raise ValueError(
-        f"No valid OAuth metadata found. Tried {len(auth_servers)} issuer(s). "
-        f"Failed: {failed_issuers}"
+    logger.warning("No valid OAuth metadata found for %s; tried %s", mcp_url, failed_issuers)
+    raise VendorRefusedConnection(
+        f"The sign-in server of {urlparse(mcp_url).hostname or mcp_url} did not share its settings"
     )
 
 
