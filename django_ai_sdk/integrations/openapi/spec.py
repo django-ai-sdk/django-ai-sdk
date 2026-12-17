@@ -141,7 +141,7 @@ def operations(spec: dict[str, Any], allowed: list[str] | None = None) -> list[O
             if (wanted and name not in wanted) or name in seen:
                 continue
             seen.add(name)
-            result.append(_operation(_RefResolver(spec, op_id), op_id, method, path, op, shared))
+            result.append(_operation(RefResolver(spec, op_id), op_id, method, path, op, shared))
     return result
 
 
@@ -153,7 +153,7 @@ def tool_name(operation_id: str) -> str:
 
 
 def _operation(
-    refs: _RefResolver,
+    refs: RefResolver,
     op_id: str,
     method: str,
     path: str,
@@ -175,7 +175,7 @@ def _operation(
             name=name,
             location=location,
             required=bool(param.get("required")) or location == "path",
-            schema=_get_schema(param.get("schema"), "string"),
+            schema=get_schema_or_default(param.get("schema"), "string"),
             description=str(param.get("description") or ""),
         )
 
@@ -189,7 +189,7 @@ def _operation(
             None,
         )
         if json_body is not None:
-            body_schema = _get_schema(json_body.get("schema"), "object")
+            body_schema = get_schema_or_default(json_body.get("schema"), "object")
             body_required = bool(body.get("required"))
 
     description = (
@@ -207,11 +207,11 @@ def _operation(
     )
 
 
-def _get_schema(schema: Any, default_type: str) -> dict[str, Any]:
+def get_schema_or_default(schema: Any, default_type: str) -> dict[str, Any]:
     return schema if isinstance(schema, dict) and schema else {"type": default_type}
 
 
-class _RefResolver:
+class RefResolver:
     """Copies an operation's nodes with local `$ref`s replaced, up to MAX_SCHEMA_NODES."""
 
     def __init__(self, spec: dict[str, Any], op_id: str) -> None:
