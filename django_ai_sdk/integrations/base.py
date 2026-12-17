@@ -6,6 +6,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from cashews import Cache, CircuitBreakerOpen
+from django.templatetags.static import static
 
 from django_ai_sdk.errors import UserError
 from django_ai_sdk.logger import get_logger
@@ -65,6 +66,13 @@ class Integration(UserOwned, ABC):
     #: Prepended to every tool's description.
     hint: str = ""
 
+    #: Shown to people in GET /integrations/, never to the model.
+    category: str = ""
+    description: str = ""
+    homepage: str = ""
+    #: A static file path, e.g. "myapp/integrations/crm.png".
+    icon: str = ""
+
     permissions: list[type[BasePermission] | BasePermission] = []
     domain: PermissionDomain = PermissionDomain.INTEGRATIONS
 
@@ -122,6 +130,10 @@ class Integration(UserOwned, ABC):
     @property
     def kind(self) -> str:
         return "api"
+
+    @property
+    def icon_url(self) -> str:
+        return static(self.icon) if self.icon else ""
 
     async def get_tool_names(
         self, user: AbstractBaseUser | AnonymousUser | None = None

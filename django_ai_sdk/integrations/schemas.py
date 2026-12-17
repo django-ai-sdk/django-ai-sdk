@@ -20,6 +20,10 @@ class IntegrationOut(BaseModel):
     detail: str | None = None
     connected: bool | None = None
     tool_names: list[str] = []
+    category: str = ""
+    description: str = ""
+    homepage: str = ""
+    icon_url: str = ""
 
 
 class AgentIntegrationStatus(BaseModel):

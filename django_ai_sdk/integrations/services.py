@@ -65,6 +65,10 @@ class IntegrationService:
                 detail=integration.detail,
                 connected=status == IntegrationStatus.ACTIVE,
                 tool_names=tool_names,
+                category=integration.category,
+                description=integration.description,
+                homepage=integration.homepage,
+                icon_url=integration.icon_url,
             )
 
         rows = await asyncio.gather(
