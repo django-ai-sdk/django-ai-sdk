@@ -12,4 +12,5 @@ class FigmaIntegration(MCPIntegration):
     simple_icon = "figma"
     url = "https://mcp.figma.com/mcp"
     auth = "oauth"
+    supports_client_registration = False
     default_tools = []

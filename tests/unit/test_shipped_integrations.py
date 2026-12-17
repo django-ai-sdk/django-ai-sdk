@@ -160,6 +160,21 @@ class TestCatalogueFieldsInTheList:
 
 
 class TestBootSafety:
+    async def test_a_vendor_without_client_registration_needs_a_client_id(self, settings):
+        settings.AI_SDK_INTEGRATIONS = {}
+        run_app_ready("django_ai_sdk.integrations.box.apps.BoxConfig")
+
+        integration = (await get_all_integrations())["box"]
+        assert "CLIENT_ID" in integration.detail
+
+    async def test_a_vendor_without_client_registration_works_with_a_client_id(self, settings):
+        settings.AI_SDK_INTEGRATIONS = {"box": {"CLIENT_ID": "id", "CLIENT_SECRET": "secret"}}
+        run_app_ready("django_ai_sdk.integrations.box.apps.BoxConfig")
+
+        integration = (await get_all_integrations())["box"]
+        assert not integration.detail
+        assert integration.connect_kind == "oauth"
+
     async def test_a_missing_token_registers_for_each_user_to_connect(self, settings):
         settings.AI_SDK_INTEGRATIONS = {}
         run_app_ready("django_ai_sdk.integrations.linear.apps.LinearConfig")

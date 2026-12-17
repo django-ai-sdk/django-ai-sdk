@@ -62,6 +62,12 @@ get_integrations(["linear", "weather"])   ← integrations registry
 
 `weather` needs no setup and works as soon as it is installed. The MCP-backed ones connect to an MCP server you configure (see below).
 
+Most OAuth vendors register your app with their server when a user first connects. Some need more:
+
+- `box`, `zoom` and `figma` don't let apps register themselves. Create an OAuth app in the vendor's developer portal and set `CLIENT_ID` and `CLIENT_SECRET` in `AI_SDK_INTEGRATIONS`. Until then they show as needing setup. Figma only gives access to clients it has approved.
+- `intercom` and `square` accept only callback URLs on their allowlist. `localhost` works for development; ask the vendor to allow your production domain.
+- `atlassian` needs an organization admin to allow your domain in Atlassian's Rovo MCP server settings.
+
 The `weather` tool, as the integration declares it (it reaches the model as `weather_get_current_weather`):
 
 :::tool

@@ -458,6 +458,7 @@ class MCPIntegration(DynamicMCPIntegration):
     default_tools: list[str] = []
     scope: str = ""
     hint: str = ""
+    supports_client_registration: bool = True
 
     KNOWN_CONFIG_KEYS = frozenset(
         {
@@ -483,6 +484,12 @@ class MCPIntegration(DynamicMCPIntegration):
         config, needs_setup = self._build_config()
         if not needs_setup:
             needs_setup = self._missing_mcp_app()
+        if not needs_setup and auth == "oauth" and not self.supports_client_registration:
+            if not self.get_config().get("CLIENT_ID"):
+                needs_setup = (
+                    f"{self.label or self.name} does not let apps register themselves; set "
+                    f"CLIENT_ID and CLIENT_SECRET in AI_SDK_INTEGRATIONS[{self.name!r}]"
+                )
         super().__init__(self.name, config, needs_setup=needs_setup, intended_kind=auth)
         if needs_setup:
             logger.warning("Integration %r needs setup: %s", self.name, needs_setup)
