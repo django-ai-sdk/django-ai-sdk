@@ -182,7 +182,7 @@ A request body takes `name` (on create only), `label`, `hint`, `url`, `auth`, `t
 
 - Only a superuser may send `shared: true` or change `shared`, and only on servers they own or shared ones. Anyone else gets a 403. A superuser who unshares a server becomes its owner.
 - Only the owner may change or delete their server; only a superuser may change or delete a shared one. A server the caller can't see is a 404.
-- A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address or whose host doesn't resolve.
+- A name already used by an installed integration, an [integration account](accounts.md), an OpenAPI integration or another MCP server is a 400, and so is a URL that points at a local or private address or whose host doesn't resolve. The host is checked again before each connect: a server whose host no longer resolves to a public address contributes no tools.
 
 `MCPServerService` in `django_ai_sdk.integrations.mcp.servers` does the same from your own views. The live status of a server isn't part of this object: read it from `GET /integrations/`.
 

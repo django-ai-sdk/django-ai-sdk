@@ -186,7 +186,11 @@ class MCPServerConfig(UserOwnedModel):
             token=self.get_token(),
         )
         integration = DynamicMCPIntegration(
-            self.name, config, needs_setup=needs_setup, intended_kind=self.auth
+            self.name,
+            config,
+            needs_setup=needs_setup,
+            intended_kind=self.auth,
+            requires_public_host=True,
         )
         integration.owner_id = self.owner_id
         return integration

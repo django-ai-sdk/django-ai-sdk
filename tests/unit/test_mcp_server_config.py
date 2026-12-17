@@ -3,6 +3,8 @@ from __future__ import annotations
 import socket
 
 import pytest
+from django_ai_sdk.errors import UserError
+from django_ai_sdk.integrations.mcp import loader as loader_module
 from django_ai_sdk.integrations.api.base import APIIntegration
 from django_ai_sdk.integrations.mcp.loader import DynamicMCPIntegration
 from django_ai_sdk.integrations.mcp.models import MCPServerConfig
@@ -66,9 +68,7 @@ class TestToIntegration:
 
 class TestRegistryMerge:
     async def test_enabled_db_row_is_returned(self):
-        await MCPServerConfig.objects.acreate(
-            name="zendesk-2", url="https://x", auth="static"
-        )
+        await MCPServerConfig.objects.acreate(name="zendesk-2", url="https://x", auth="static")
 
         integrations = await get_all_integrations()
 
@@ -83,9 +83,7 @@ class TestRegistryMerge:
         assert "zendesk-3" not in await get_all_integrations()
 
     async def test_get_integrations_resolves_db_declared_names_too(self):
-        await MCPServerConfig.objects.acreate(
-            name="zendesk-4", url="https://x", auth="static"
-        )
+        await MCPServerConfig.objects.acreate(name="zendesk-4", url="https://x", auth="static")
 
         assert list(await get_integrations(["zendesk-4", "nope"])) == ["zendesk-4"]
 
@@ -96,9 +94,7 @@ class TestRegistryMerge:
 
         code_instance = CodeZendesk()
         register(code_instance)
-        await MCPServerConfig.objects.acreate(
-            name="zendesk-5", url="https://x", auth="static"
-        )
+        await MCPServerConfig.objects.acreate(name="zendesk-5", url="https://x", auth="static")
 
         integrations = await get_all_integrations()
 
@@ -138,9 +134,7 @@ class TestRegistryMerge:
         assert not [r for r in caplog.records if "zendesk-5c" in r.message]
 
     async def test_built_integration_is_cached_across_calls(self):
-        await MCPServerConfig.objects.acreate(
-            name="zendesk-6", url="https://x", auth="static"
-        )
+        await MCPServerConfig.objects.acreate(name="zendesk-6", url="https://x", auth="static")
 
         first = (await get_all_integrations())["zendesk-6"]
         second = (await get_all_integrations())["zendesk-6"]
@@ -252,3 +246,46 @@ class TestUrlValidation:
             name="ssrf-5", url="https://zendesk.example.com/mcp", auth="static"
         )
         assert row.pk is not None
+
+
+class TestConnectCheck:
+    @pytest.fixture
+    def connects(self, monkeypatch):
+        urls = []
+
+        async def record(url, token, tools, timeout):
+            urls.append(url)
+            return []
+
+        monkeypatch.setattr(loader_module, "_connect", record)
+        return urls
+
+    @staticmethod
+    def resolve_privately(monkeypatch):
+        monkeypatch.setattr(
+            socket,
+            "getaddrinfo",
+            lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 0))],
+        )
+
+    async def test_a_row_whose_host_turned_private_does_not_connect(self, monkeypatch, connects):
+        row = await MCPServerConfig.objects.acreate(
+            name="turned", url="https://turned.example.com/mcp", auth="static"
+        )
+        self.resolve_privately(monkeypatch)
+
+        with pytest.raises(UserError, match="non-public"):
+            await row.to_integration()._fetch(None)
+
+        assert connects == []
+
+    async def test_a_server_from_settings_may_be_internal(self, monkeypatch, connects):
+        integration = DynamicMCPIntegration(
+            "internal",
+            StaticMCPIntegrationConfig(type="static", url="https://mcp.internal.example/mcp"),
+        )
+        self.resolve_privately(monkeypatch)
+
+        await integration._fetch(None)
+
+        assert connects == ["https://mcp.internal.example/mcp"]
