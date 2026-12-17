@@ -18,6 +18,8 @@ from django_ai_sdk.errors import NotFound
 from django_ai_sdk.integrations import services as integration_services
 from django_ai_sdk.integrations.mcp import servers as mcp_server_services
 from django_ai_sdk.integrations.mcp.schemas import MCPServerOut
+from django_ai_sdk.integrations.openapi import services as openapi_services
+from django_ai_sdk.integrations.openapi.schemas import OpenAPIIntegrationOut
 from django_ai_sdk.logger import get_logger
 from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from rest_framework.request import Request
 
     from django_ai_sdk.integrations.mcp.models import MCPServerConfig
+    from django_ai_sdk.integrations.openapi.models import OpenAPIIntegrationConfig
 
 logger = get_logger(__name__)
 
@@ -1009,3 +1012,61 @@ class MCPServerViewSet(ApiViewSet):
 
     def _out(self, request: Request, server: MCPServerConfig) -> dict[str, Any]:
         return MCPServerOut.from_server(server, request.user).model_dump(mode="json")
+
+
+class OpenAPIIntegrationViewSet(ApiViewSet):
+    """APIs the caller added by their OpenAPI spec, and the shared ones; a superuser shares them.
+
+    Live status comes from the integrations list, not from here.
+    """
+
+    lookup_field = "name"
+    lookup_value_regex = ID
+    serializer_classes = {
+        "create": s.OpenAPIIntegrationCreateSerializer,
+        "partial_update": s.OpenAPIIntegrationUpdateSerializer,
+        "preview": s.OpenAPISpecSerializer,
+    }
+
+    def list(self, request: Request) -> Response:
+        configs = openapi_services.list_openapi_integrations(request.user)
+        return Response([self._out(request, config) for config in configs])
+
+    def create(self, request: Request) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        config = openapi_services.create_openapi_integration(
+            cast("openapi_services.OpenAPIIntegrationCreateData", dict(serializer.validated_data)),
+            request.user,
+        )
+        return Response(self._out(request, config), status=201)
+
+    @action(detail=False, methods=["post"])
+    def preview(self, request: Request) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        operations = openapi_services.preview_openapi_spec(
+            serializer.validated_data["spec"], request.user
+        )
+        return Response([op.model_dump() for op in operations])
+
+    def retrieve(self, request: Request, name: str) -> Response:
+        config = openapi_services.get_openapi_integration(name, request.user)
+        return Response(self._out(request, config))
+
+    def partial_update(self, request: Request, name: str) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        config = openapi_services.update_openapi_integration(
+            name,
+            cast("openapi_services.OpenAPIIntegrationUpdateData", dict(serializer.validated_data)),
+            request.user,
+        )
+        return Response(self._out(request, config))
+
+    def destroy(self, request: Request, name: str) -> Response:
+        openapi_services.delete_openapi_integration(name, request.user)
+        return Response(status=NO_CONTENT)
+
+    def _out(self, request: Request, config: OpenAPIIntegrationConfig) -> dict[str, Any]:
+        return OpenAPIIntegrationOut.from_config(config, request.user).model_dump(mode="json")

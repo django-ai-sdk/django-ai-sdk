@@ -78,7 +78,7 @@ urlpatterns = [
 ]
 ```
 
-That registers `ThreadViewSet`, `MessageViewSet`, `AgentViewSet`, `RuntimeAgentViewSet`, `MemoryViewSet`, `WorkflowViewSet`, `IntegrationViewSet` and, with the MCP app installed, `MCPServerViewSet` at `integrations/mcp-servers/`, plus the streaming `ChatView` at `threads/<id>/chat/`. Authentication, permission and throttle classes come from your `REST_FRAMEWORK` settings. The viewsets answer errors with [error codes](errors.md) whatever your `EXCEPTION_HANDLER` is; set it to `django_ai_sdk.contrib.drf.exception_handler` to give your own views the same.
+That registers `ThreadViewSet`, `MessageViewSet`, `AgentViewSet`, `RuntimeAgentViewSet`, `MemoryViewSet`, `WorkflowViewSet`, `IntegrationViewSet` and, with the MCP app installed, `MCPServerViewSet` at `integrations/mcp-servers/`, with the OpenAPI app installed, `OpenAPIIntegrationViewSet` at `integrations/apis/`, plus the streaming `ChatView` at `threads/<id>/chat/`. Authentication, permission and throttle classes come from your `REST_FRAMEWORK` settings. The viewsets answer errors with [error codes](errors.md) whatever your `EXCEPTION_HANDLER` is; set it to `django_ai_sdk.contrib.drf.exception_handler` to give your own views the same.
 
 To change one resource, subclass its viewset and register it on your own router:
 

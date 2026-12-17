@@ -10,6 +10,7 @@ from django_ai_sdk.contrib.drf.views import (
     MCPServerViewSet,
     MemoryViewSet,
     MessageViewSet,
+    OpenAPIIntegrationViewSet,
     RuntimeAgentViewSet,
     ThreadViewSet,
     WorkflowViewSet,
@@ -26,6 +27,8 @@ if apps.is_installed("django_ai_sdk.workflows"):
     router.register("workflows", WorkflowViewSet, basename="ai-sdk-workflow")
 if apps.is_installed("django_ai_sdk.integrations.mcp"):
     router.register("integrations/mcp-servers", MCPServerViewSet, basename="ai-sdk-mcp-server")
+if apps.is_installed("django_ai_sdk.integrations.openapi"):
+    router.register("integrations/apis", OpenAPIIntegrationViewSet, basename="ai-sdk-openapi")
 router.register("integrations", IntegrationViewSet, basename="ai-sdk-integration")
 
 urlpatterns = [

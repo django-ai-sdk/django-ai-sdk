@@ -27,11 +27,24 @@ from django_ai_sdk.integrations.mcp.servers import (
     MCPServerService,
     MCPServerUpdateData,
 )
+from django_ai_sdk.integrations.openapi.schemas import (
+    OpenAPIIntegrationCreateIn,
+    OpenAPIIntegrationOut,
+    OpenAPIIntegrationUpdateIn,
+    OpenAPIOperationOut,
+    OpenAPISpecIn,
+)
+from django_ai_sdk.integrations.openapi.services import (
+    OpenAPIIntegrationCreateData,
+    OpenAPIIntegrationService,
+    OpenAPIIntegrationUpdateData,
+)
 from django_ai_sdk.integrations.schemas import IntegrationOut
 from django_ai_sdk.integrations.services import IntegrationService
 
 routes = ApiRouter()
 mcp_server_routes = ApiRouter()
+openapi_routes = ApiRouter()
 
 
 @routes.get("/", response=list[IntegrationOut])
@@ -130,10 +143,63 @@ async def delete_mcp_server(request: HttpRequest, name: str) -> Any:
     return 204, None
 
 
+@openapi_routes.get("/apis/", response=list[OpenAPIIntegrationOut])
+async def list_openapi_integrations(request: HttpRequest) -> Any:
+    """The caller's APIs and the shared ones."""
+    configs = await OpenAPIIntegrationService.list_for_user(request.user)
+    return [OpenAPIIntegrationOut.from_config(config, request.user) for config in configs]
+
+
+@openapi_routes.post("/apis/", response={201: OpenAPIIntegrationOut})
+async def create_openapi_integration(
+    request: HttpRequest, payload: OpenAPIIntegrationCreateIn
+) -> Any:
+    """Add an API owned by the caller; only a superuser may share it."""
+    config = await OpenAPIIntegrationService.create(
+        cast("OpenAPIIntegrationCreateData", payload.model_dump()), request.user
+    )
+    return 201, OpenAPIIntegrationOut.from_config(config, request.user)
+
+
+@openapi_routes.post("/apis/preview/", response=list[OpenAPIOperationOut])
+async def preview_openapi_spec(request: HttpRequest, payload: OpenAPISpecIn) -> Any:
+    """The operations of a spec, to choose from before saving it."""
+    return await OpenAPIIntegrationService.preview(payload.spec, request.user)
+
+
+@openapi_routes.get("/apis/{name}/", response=OpenAPIIntegrationOut)
+async def get_openapi_integration(request: HttpRequest, name: str) -> Any:
+    """One API the caller may use."""
+    config = await OpenAPIIntegrationService.get(name, request.user)
+    return OpenAPIIntegrationOut.from_config(config, request.user)
+
+
+@openapi_routes.patch("/apis/{name}/", response=OpenAPIIntegrationOut)
+async def update_openapi_integration(
+    request: HttpRequest, name: str, payload: OpenAPIIntegrationUpdateIn
+) -> Any:
+    """Change an API; a blank shared key keeps the stored one."""
+    config = await OpenAPIIntegrationService.update(
+        name,
+        cast("OpenAPIIntegrationUpdateData", payload.model_dump(exclude_unset=True)),
+        request.user,
+    )
+    return OpenAPIIntegrationOut.from_config(config, request.user)
+
+
+@openapi_routes.delete("/apis/{name}/", response={204: None})
+async def delete_openapi_integration(request: HttpRequest, name: str) -> Any:
+    """Delete an API the caller owns, or any as a superuser."""
+    await OpenAPIIntegrationService.delete(name, request.user)
+    return 204, None
+
+
 def get_integrations_router(*, exclude: Collection[str] = (), **router_kwargs: Any) -> Router:
     """A new Router with the integration endpoints; mount with
     ``api.add_router("/integrations", ...)``."""
-    table = routes
+    tables = [routes]
     if apps.is_installed("django_ai_sdk.integrations.mcp"):
-        table = ApiRouter(routes, mcp_server_routes)
-    return table.build(exclude=exclude, **router_kwargs)
+        tables.append(mcp_server_routes)
+    if apps.is_installed("django_ai_sdk.integrations.openapi"):
+        tables.append(openapi_routes)
+    return ApiRouter(*tables).build(exclude=exclude, **router_kwargs)
