@@ -121,7 +121,7 @@ class OpenAPIIntegration(Integration):
             address = await asyncio.to_thread(resolve_public_address, str(url))
         except UserError as exc:
             logger.warning("[%s] %s refused: %s", self.name, op.tool_name, exc)
-            return _error(f"{self.label} could not be reached.", detail=str(exc))
+            return _error(f"{self.label} could not be reached.")
         headers["Host"] = url.netloc.decode("ascii")
         try:
             async with httpx2.AsyncClient(timeout=TIMEOUT, follow_redirects=False) as client:

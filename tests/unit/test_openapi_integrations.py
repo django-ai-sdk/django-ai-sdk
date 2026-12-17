@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import socket
 
 import httpx2
@@ -366,17 +367,20 @@ class TestCalls:
 
         result = json.loads(await tool.async_function(pageId="1"))
 
-        assert "could not be reached" in result["error"]
-        assert "can't be resolved" in result["detail"]
+        assert result == {"error": "Wiki could not be reached."}
         assert requests == []
 
-    async def test_a_host_that_turns_private_is_not_called(self, requests, monkeypatch):
+    async def test_a_host_that_turns_private_is_not_called(self, requests, monkeypatch, caplog):
         tool = (await config().to_integration().get_tools())[0]
         answer_dns(monkeypatch, "10.0.0.5")
 
-        result = json.loads(await tool.async_function(pageId="1"))
+        with caplog.at_level(logging.WARNING, logger=loader_module.__name__):
+            result = await tool.async_function(pageId="1")
 
-        assert "non-public" in result["detail"]
+        assert json.loads(result) == {"error": "Wiki could not be reached."}
+        assert "10.0.0.5" not in result
+        assert "[wiki]" in caplog.text
+        assert "10.0.0.5" in caplog.text
         assert requests == []
 
     async def test_the_call_goes_to_the_checked_address(self, requests, monkeypatch):
