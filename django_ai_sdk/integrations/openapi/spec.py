@@ -161,7 +161,7 @@ def _operation(
 ) -> Operation:
     params: dict[tuple[str, str], Parameter] = {}
     for raw in [*shared, *(op.get("parameters") or [])]:
-        param = _resolve_refs(spec, raw, 0)
+        param = get_resolved_refs(spec, raw, 0)
         if not isinstance(param, dict):
             continue
         location = param.get("in")
@@ -174,13 +174,13 @@ def _operation(
             name=name,
             location=location,
             required=bool(param.get("required")) or location == "path",
-            schema=_resolve_refs(spec, param.get("schema") or {"type": "string"}, 0),
+            schema=get_resolved_refs(spec, param.get("schema") or {"type": "string"}, 0),
             description=str(param.get("description") or ""),
         )
 
     body_schema = None
     body_required = False
-    body = _resolve_refs(spec, op.get("requestBody") or {}, 0)
+    body = get_resolved_refs(spec, op.get("requestBody") or {}, 0)
     content = body.get("content") if isinstance(body, dict) else None
     if isinstance(content, dict):
         json_body = next(
@@ -188,7 +188,7 @@ def _operation(
             None,
         )
         if json_body is not None:
-            body_schema = _resolve_refs(spec, json_body.get("schema") or {"type": "object"}, 0)
+            body_schema = get_resolved_refs(spec, json_body.get("schema") or {"type": "object"}, 0)
             body_required = bool(body.get("required"))
 
     description = (
@@ -206,10 +206,10 @@ def _operation(
     )
 
 
-def _resolve_refs(spec: dict[str, Any], node: Any, depth: int) -> Any:
+def get_resolved_refs(spec: dict[str, Any], node: Any, depth: int) -> Any:
     """A copy of node with local `$ref`s replaced by what they point at."""
     if isinstance(node, list):
-        return [_resolve_refs(spec, item, depth) for item in node]
+        return [get_resolved_refs(spec, item, depth) for item in node]
     if not isinstance(node, dict):
         return node
     ref = node.get("$ref")
@@ -222,9 +222,9 @@ def _resolve_refs(spec: dict[str, Any], node: Any, depth: int) -> Any:
             target = target.get(part) if isinstance(target, dict) else None
         if not isinstance(target, dict):
             return {"type": "object"}
-        return _resolve_refs(spec, target, depth + 1)
+        return get_resolved_refs(spec, target, depth + 1)
     return {
-        key: _resolve_refs(spec, value, depth)
+        key: get_resolved_refs(spec, value, depth)
         for key, value in node.items()
         if key not in ("example", "examples")
         and not key.startswith("x-")
