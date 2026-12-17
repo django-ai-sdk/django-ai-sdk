@@ -162,6 +162,20 @@ class TestCreate:
         assert response.status_code == 400, response.content
         assert not OpenAPIIntegrationConfig.objects.exists()
 
+    def test_a_name_taken_while_it_was_checked_is_refused(
+        self, client, owner, monkeypatch, apis_url, integrations_url
+    ):
+        OpenAPIIntegrationConfig.objects.create(name="wiki", spec=SPEC)
+        monkeypatch.setattr(
+            "django_ai_sdk.integrations.rows.is_integration_name_taken", lambda name: False
+        )
+        client.force_login(owner)
+
+        response = send(client, "post", apis_url, {"name": "wiki", "spec": SPEC})
+
+        assert response.status_code == 400, response.content
+        assert OpenAPIIntegrationConfig.objects.count() == 1
+
     def test_a_spec_without_operations_is_refused(self, client, owner, apis_url, integrations_url):
         client.force_login(owner)
 
