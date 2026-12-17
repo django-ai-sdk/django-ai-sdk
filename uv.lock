@@ -917,6 +917,7 @@ dependencies = [
     { name = "openai" },
     { name = "puremagic" },
     { name = "pydantic" },
+    { name = "pyyaml" },
     { name = "tenacity" },
 ]
 
@@ -1120,6 +1121,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "python-docx", marker = "extra == 'files'", specifier = ">=1.2.0" },
     { name = "python-pptx", marker = "extra == 'files'", specifier = ">=1.0.2" },
+    { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "qdrant-haystack", marker = "extra == 'qdrant'", specifier = ">=13.2.0" },
     { name = "slack-sdk", marker = "extra == 'slack'", specifier = ">=3.50.0" },
     { name = "telegramify-markdown", marker = "extra == 'telegram'", specifier = ">=1.4.4" },

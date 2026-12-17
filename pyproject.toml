@@ -41,6 +41,7 @@ dependencies = [
   "openai>=3.26.0",
   "puremagic>=2.3.0",
   "pydantic>=2.14.4",
+  "pyyaml>=6.0.3",
   "tenacity>=9.2.1",
   "google-re2>=1.1.20261208",
 ]
