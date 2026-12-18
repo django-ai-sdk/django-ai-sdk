@@ -66,9 +66,7 @@ from django_ai_sdk.common import prompt
 class WorkspaceAssistant(Agent):
     name = "Workspace Assistant"
     model = "gpt-5-mini"
-    instructions = prompt(
-        "You answer the team's questions from the internal docs."
-    )
+    instructions = prompt("You answer the team's questions from the internal docs.")
 ```
 
 ### 3. Add RAG, when you need it
