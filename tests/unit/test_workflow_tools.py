@@ -225,6 +225,33 @@ class TestCheckWorkflowRun:
 
         assert await call(check_workflow_run_tool, user, run_id=str(run.id)) == "Done."
 
+    async def test_a_finished_run_gives_its_last_steps_output_not_its_last_key(self, user):
+        from django_ai_sdk.workflows.models import StepRun
+
+        # jsonb keeps keys shortest first, so the stored order is not the order they ran in.
+        names = ["draft", "a longer step name", "final", "approve"]
+        run = await a_run(
+            user,
+            await a_stored_workflow(user),
+            status="completed",
+            outputs={
+                "draft": "Draft.",
+                "a longer step name": "Notes.",
+                "final": "Done.",
+                "approve": {"approved": True},
+            },
+            workflow_definition={
+                "steps": [{"name": name} for name in names[:3]]
+                + [{"name": "approve", "type": "approval"}]
+            },
+        )
+        for sequence, name in enumerate(names, 1):
+            await StepRun.objects.acreate(
+                run=run, sequence=sequence, step_name=name, status="completed"
+            )
+
+        assert await call(check_workflow_run_tool, user, run_id=str(run.id)) == "Done."
+
     async def test_a_failed_run_says_why(self, user):
         run = await a_run(
             user, await a_stored_workflow(user), status="failed", error="provider 503"

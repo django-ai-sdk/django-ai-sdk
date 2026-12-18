@@ -75,9 +75,27 @@ async def summarize_run(run: WorkflowRun) -> str:
         reason = run.error or (failed.detail if failed else "") or "no reason given"
         return f"{run.workflow_key} failed: {reason}"
     outputs = run.outputs or {}
-    if not outputs:
+    # jsonb does not keep key order: the last step is the one that ran last.
+    approvals = {
+        step.get("name")
+        for step in (run.workflow_definition or {}).get("steps", [])
+        if step.get("type") == "approval"
+    }
+    ran = [
+        name
+        async for name in StepRun.objects.filter(run=run, status=StepRun.Status.COMPLETED)
+        .order_by("-sequence")
+        .values_list("step_name", flat=True)
+        if name in outputs
+    ]
+    last = (
+        next((name for name in ran if name not in approvals), None)
+        or next(iter(ran), None)
+        or next(reversed(outputs), None)
+    )
+    if last is None:
         return f"{run.workflow_key} finished."
-    return format_output(list(outputs.values())[-1])[:RUN_SUMMARY_LIMIT]
+    return format_output(outputs[last])[:RUN_SUMMARY_LIMIT]
 
 
 def parse_workflow_inputs(inputs: Any) -> dict[str, Any] | None:
