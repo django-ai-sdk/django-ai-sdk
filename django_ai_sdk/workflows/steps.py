@@ -222,6 +222,7 @@ class AgentStep(Step):
             result = await agent.run(
                 messages,
                 user=ctx.user,
+                tools=True,
                 channel=self.channel(ctx),
                 **response_format,
             )
