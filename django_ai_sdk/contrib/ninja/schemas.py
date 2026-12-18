@@ -200,6 +200,12 @@ class StoredSkillOut(Schema):
     # The paths of the files the skill reads once loaded.
     files: list[str]
     enabled: bool
+    # Everyone's; else the caller's own.
+    shared: bool
+
+    @staticmethod
+    def resolve_shared(obj: Any) -> bool:
+        return obj.owner_id is None
 
     @staticmethod
     def resolve_files(obj: Any) -> list[str]:
@@ -215,6 +221,7 @@ class StoredSkillIn(Schema):
     # Path to text, e.g. {"references/prompts.md": "…"}.
     files: dict[str, str] = {}
     enabled: bool = True
+    shared: bool = False
 
 
 class StoredSkillPatch(Schema):

@@ -53,6 +53,7 @@ def test_a_manager_writes_one(client, root, manager):
         "instructions": "",
         "files": [],
         "enabled": True,
+        "shared": False,
     }
 
 
@@ -89,16 +90,6 @@ def test_one_name_once(client, root, manager):
 
     assert response.status_code == 409
     assert response.json()["message"] == "A skill named tone already exists."
-
-
-def test_without_the_permission_nobody_lists_writes_or_changes_skills(client, root, user):
-    skill = StoredSkill.objects.create(name="tone", description="x")
-
-    assert client.get(root).status_code == 403
-    assert post(client, root, name="mine", description="x").status_code == 403
-    assert patch(client, root, skill, enabled=False).status_code == 404
-    assert client.delete(f"{root}{skill.id}/").status_code == 404
-    assert StoredSkill.objects.get().enabled
 
 
 def test_a_manager_lists_and_deletes(client, root, manager):
@@ -167,3 +158,76 @@ def test_a_form_patch_leaves_out_what_it_does_not_send(client, root, manager):
     assert response.status_code == 200
     skill.refresh_from_db()
     assert (skill.description, skill.enabled) == ("y", True)
+
+
+def test_a_user_writes_their_own(client, root, user):
+    response = post(client, root, name="My tone", description="Use for my mails.")
+
+    assert response.status_code == 201
+    assert response.json() | {"id": 0} == {
+        "id": 0,
+        "name": "my-tone",
+        "description": "Use for my mails.",
+        "instructions": "",
+        "files": [],
+        "enabled": True,
+        "shared": False,
+    }
+    assert StoredSkill.objects.get().owner == user
+
+
+def test_two_users_may_use_one_name(client, root, user, django_user_model):
+    StoredSkill.objects.create(
+        name="tone", description="x", owner=django_user_model.objects.create(email="o@example.com")
+    )
+
+    assert post(client, root, name="tone", description="y").status_code == 201
+
+
+def test_only_who_may_change_stored_skills_writes_everyones(client, root, user, django_user_model):
+    assert post(client, root, name="tone", description="x", shared=True).status_code == 403
+    assert not StoredSkill.objects.exists()
+
+    manager = django_user_model.objects.create_user(email="manager@example.com")
+    manager.user_permissions.add(Permission.objects.get(codename="change_storedskill"))
+    client.force_login(manager)
+    response = post(client, root, name="tone", description="x", shared=True)
+
+    assert response.status_code == 201
+    assert response.json()["shared"] is True
+    assert StoredSkill.objects.get().owner is None
+
+
+def test_nobody_sees_or_changes_the_skills_of_others(client, root, user, django_user_model):
+    theirs = StoredSkill.objects.create(
+        name="theirs", description="x", owner=django_user_model.objects.create(email="o@example.com")
+    )
+    everyones = StoredSkill.objects.create(name="everyones", description="x")
+
+    assert client.get(root).json() == []
+    for skill in (theirs, everyones):
+        assert patch(client, root, skill, enabled=False).status_code == 404
+        assert client.delete(f"{root}{skill.id}/").status_code == 404
+    assert StoredSkill.objects.filter(enabled=True).count() == 2
+
+
+def test_a_manager_lists_everyones_and_their_own(client, root, manager, django_user_model):
+    StoredSkill.objects.create(name="everyones", description="x")
+    StoredSkill.objects.create(name="mine", description="x", owner=manager)
+    StoredSkill.objects.create(
+        name="theirs", description="x", owner=django_user_model.objects.create(email="o@example.com")
+    )
+
+    items = client.get(root).json()
+
+    assert [(item["name"], item["shared"]) for item in items] == [
+        ("everyones", True),
+        ("mine", False),
+    ]
+
+
+def test_a_user_deletes_their_own(client, root, user):
+    skill = StoredSkill.objects.create(name="tone", description="x", owner=user)
+
+    assert client.delete(f"{root}{skill.id}/").status_code == 204
+    assert not StoredSkill.objects.exists()

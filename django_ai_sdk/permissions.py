@@ -464,10 +464,37 @@ class WorkflowDefaultPermission(BasePermission):
 
 
 class SkillDefaultPermission(BasePermission):
-    """Managing stored skills needs `django_ai_sdk_skills.change_storedskill`."""
+    """Users manage their own stored skills; everyone's need `change_storedskill`."""
+
+    SHARED_PERMISSION = "django_ai_sdk_skills.change_storedskill"
 
     async def has_permission(self, user: UserType, operation: Operation, **kwargs: Any) -> bool:
-        return await _ahas_perm(user, "django_ai_sdk_skills.change_storedskill")
+        return user is not None and bool(user.is_authenticated)
+
+    async def has_object_permission(
+        self,
+        user: UserType,
+        operation: Operation,
+        obj: Any,
+        **kwargs: Any,
+    ) -> bool:
+        if obj.owner_id is None:
+            return await _ahas_perm(user, self.SHARED_PERMISSION)
+        return _owned_by(obj.owner_id, user)
+
+    def get_queryset_perms(
+        self,
+        user: UserType,
+        operation: Operation,
+        queryset: QuerySet,
+    ) -> QuerySet:
+        """Return the user's own rows, plus everyone's with SHARED_PERMISSION; wrap in sync_to_async."""
+        if user is None or not bool(user.is_authenticated):
+            return queryset.none()
+        mine = Q(owner_id=user.pk)
+        if _has_perm(user, self.SHARED_PERMISSION):
+            return queryset.filter(mine | Q(owner__isnull=True))
+        return queryset.filter(mine)
 
 
 def _has_perm(user: UserType, perm: str) -> bool:

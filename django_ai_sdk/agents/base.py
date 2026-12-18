@@ -43,6 +43,7 @@ from django_ai_sdk.prompts import build_title_generation_prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.rags import queryset_to_rag_documents
 from django_ai_sdk.skills.definitions import Skill, SkillPack, unpack_skills
+from django_ai_sdk.skills.services import aget_owned_skills
 from django_ai_sdk.skills.tools import build_skill_tools
 from django_ai_sdk.storage.memory import MemoryStorageAdapter
 from django_ai_sdk.storage.schemas import ThreadDetail
@@ -149,6 +150,8 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
 
     tools: list[str] = []
     skills: list[Skill | SkillPack | SkillStore] = []
+    # Also give each user the stored skills they own.
+    owned_skills: bool = False
 
     artifacts: list[type[BaseModel]] = []
 
@@ -439,7 +442,7 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     ) -> list[Any]:
         """The tools the model gets in a turn: `get_tools()`, then the skill tools."""
         tools = await self.get_tools(thread_id=thread_id, user=user)
-        if skills := await self.get_skills(thread_id, user):
+        if skills := await self.get_turn_skills(thread_id, user):
             tools.extend(await build_skill_tools(skills))
         return tools
 
@@ -450,6 +453,17 @@ class Agent(ABC, AgentInfoMixin, InlineFileCapability):
     ) -> list[Skill | SkillStore]:
         """The skills this agent offers in this turn, packs unpacked, in order: first name wins."""
         return unpack_skills(self.skills)
+
+    async def get_turn_skills(
+        self,
+        thread_id: str = "",
+        user: AbstractBaseUser | AnonymousUser | None = None,
+    ) -> list[Skill | SkillStore]:
+        """Return `get_skills()`, then the user's own stored skills with `owned_skills`."""
+        skills = await self.get_skills(thread_id, user)
+        if self.owned_skills:
+            skills = [*skills, *await aget_owned_skills(user)]
+        return skills
 
     async def get_agent_tools(
         self,

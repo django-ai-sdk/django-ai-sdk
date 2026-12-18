@@ -770,7 +770,7 @@ class MemoryViewSet(ApiViewSet):
 
 
 class SkillViewSet(ApiViewSet):
-    """Stored skills, for whoever may manage them."""
+    """Stored skills: everyone's, for whoever may manage them, and the caller's own."""
 
     lookup_field = "skill_id"
     lookup_value_regex = r"\d+"

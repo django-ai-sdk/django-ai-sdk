@@ -520,6 +520,10 @@ class StoredSkillSerializer(serializers.Serializer):
     instructions = serializers.CharField()
     files = serializers.SerializerMethodField()
     enabled = serializers.BooleanField()
+    shared = serializers.SerializerMethodField()
+
+    def get_shared(self, obj: Any) -> bool:
+        return obj.owner_id is None
 
     def get_files(self, obj: Any) -> list[str]:
         return sorted(obj.files)
@@ -534,6 +538,7 @@ class StoredSkillCreateSerializer(serializers.Serializer):
         child=serializers.CharField(allow_blank=True, trim_whitespace=False), required=False
     )
     enabled = serializers.BooleanField(required=False, default=True)
+    shared = serializers.BooleanField(required=False, default=False)
 
 
 class StoredSkillUpdateSerializer(serializers.Serializer):
