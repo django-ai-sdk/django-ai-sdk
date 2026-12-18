@@ -1175,6 +1175,20 @@ class TestAgentDefaultPermissionUse:
         allowed = await AgentDefaultPermission().has_permission(member, Operation.CHAT, agent=agent)
         assert allowed is True
 
+    async def test_the_agent_service_lets_a_member_chat_with_a_private_agent(self):
+        from django_ai_sdk.agents.models import AgentUser
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.permissions import Operation
+
+        agent, config = await self._runtime_agent()
+        member = await self._user("service-member")
+        await AgentUser(agent=config, user=member).asave()
+
+        allowed = await AgentService.has_perms(
+            member, Operation.CHAT, agent=agent, raise_on_deny=False
+        )
+        assert allowed is True
+
     async def test_a_public_agent_admits_anyone(self):
         from django_ai_sdk.permissions import AgentDefaultPermission, Operation
 
