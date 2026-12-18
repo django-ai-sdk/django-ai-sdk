@@ -124,6 +124,7 @@ class AgentService(PermissionsMixin):
             obj,
             permissions=perms,
             raise_on_deny=raise_on_deny,
+            agent=agent,
             **kwargs,
         )
 
