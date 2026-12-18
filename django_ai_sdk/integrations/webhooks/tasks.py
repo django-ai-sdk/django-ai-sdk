@@ -8,6 +8,7 @@ from django.core.cache import cache
 from django_tasks import task
 
 from django_ai_sdk.common import ChatMessage
+from django_ai_sdk.conversation.models import Thread
 from django_ai_sdk.integrations.messaging import ButtonPress, MessengerIntegration, get_linked_user
 from django_ai_sdk.integrations.registry import get_integrations
 from django_ai_sdk.integrations.webhooks.base import (
@@ -47,6 +48,8 @@ async def run_inbound(payload: dict[str, Any]) -> None:
         logger.warning(
             "Dropping event for %r, which no longer receives webhooks", event.integration
         )
+        return
+    if event.is_followup and not await is_answered_thread(event):
         return
 
     key = f"ai_sdk:webhook:{event.integration}:{event.event_id}"
@@ -141,6 +144,15 @@ async def run_press(payload: dict[str, Any]) -> None:
                 exc_info=outcome,
             )
     await integration.acknowledge_press(press)
+
+
+async def is_answered_thread(event: InboundEvent) -> bool:
+    # ponytail: looks in the database threads; an agent on other storage gets no follow-ups.
+    return await Thread.objects.filter(
+        metadata__integration=event.integration,
+        metadata__conversation_id=event.conversation_id,
+        metadata__thread_ref=event.thread_ref,
+    ).aexists()
 
 
 def get_source(integration: Any) -> str:

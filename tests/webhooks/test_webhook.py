@@ -703,3 +703,34 @@ class TestThreadScope:
             GitHubEventsIntegration().thread_scope(event)
             == "ai-sdk:webhook:github_events:acme/widgets:42"
         )
+
+
+@pytest.mark.django_db(transaction=True)
+class TestFollowups:
+    @staticmethod
+    async def _answers(*, known_thread: bool) -> int:
+        from django_ai_sdk.conversation.models import Thread
+
+        if known_thread:
+            await Thread.objects.acreate(
+                metadata={"integration": "demo", "conversation_id": "C1", "thread_ref": "T.1"}
+            )
+        register(DemoWebhookIntegration())
+        agent = Mock(run=AsyncMock(return_value="ahoy"), storage_adapter=None)
+        payload = InboundEvent(
+            integration="demo",
+            event_id="",
+            text="and tomorrow?",
+            conversation_id="C1",
+            thread_ref="T.1",
+            is_followup=True,
+        ).model_dump()
+        with patch.object(DemoWebhookIntegration, "resolve_agent", return_value=agent):
+            await run_inbound(payload)
+        return agent.run.await_count
+
+    async def test_a_followup_in_an_answered_thread_is_answered(self):
+        assert await self._answers(known_thread=True) == 1
+
+    async def test_a_followup_in_another_thread_is_dropped(self):
+        assert await self._answers(known_thread=False) == 0

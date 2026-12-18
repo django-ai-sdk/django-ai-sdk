@@ -98,7 +98,8 @@ class SlackIntegration(WebhookIntegration, MessengerIntegration):
 
     def parse_event_payload(self, body: dict[str, Any]) -> InboundEvent | None:
         event = body.get("event") or {}
-        if not self.is_answerable(event):
+        is_followup = self.is_followup(event, get_bot_user_id(body))
+        if not is_followup and not self.is_answerable(event):
             return None
 
         text = MENTION_PATTERN.sub("", event.get("text", "")).strip()
@@ -110,6 +111,7 @@ class SlackIntegration(WebhookIntegration, MessengerIntegration):
             thread_ref=event.get("thread_ts") or event.get("ts", ""),
             external_user_id=event.get("user", ""),
             workspace_id=body.get("team_id", ""),
+            is_followup=is_followup,
         )
 
     def parse_press(self, request: HttpRequest) -> ButtonPress | None:
@@ -195,6 +197,22 @@ class SlackIntegration(WebhookIntegration, MessengerIntegration):
             return True
         return event.get("type") == "message" and event.get("channel_type") == "im"
 
+    @staticmethod
+    def is_followup(event: dict[str, Any], bot_user_id: str) -> bool:
+        """A reply in a channel thread that does not mention the bot (needs message.channels)."""
+        thread_ts = event.get("thread_ts")
+        return bool(
+            bot_user_id
+            and event.get("type") == "message"
+            and event.get("channel_type") in {"channel", "group"}
+            and thread_ts
+            and thread_ts != event.get("ts")
+            and not event.get("bot_id")
+            and not event.get("subtype")
+            # A mention also arrives as app_mention, which answers it.
+            and f"<@{bot_user_id}>" not in event.get("text", "")
+        )
+
     async def reply(self, event: InboundEvent, text: str) -> None:
         await self.send(self.get_recipient(event), text)
 
@@ -259,6 +277,14 @@ class SlackIntegration(WebhookIntegration, MessengerIntegration):
             return conversation_id
         response = await client.conversations_open(users=conversation_id)
         return str(response["channel"]["id"])
+
+
+def get_bot_user_id(body: dict[str, Any]) -> str:
+    """The app's own bot user, from the event's authorizations."""
+    for authorization in body.get("authorizations") or []:
+        if isinstance(authorization, dict) and authorization.get("is_bot"):
+            return str(authorization.get("user_id") or "")
+    return ""
 
 
 def get_buttons_block(choices: list[tuple[str, str]]) -> dict[str, Any]:

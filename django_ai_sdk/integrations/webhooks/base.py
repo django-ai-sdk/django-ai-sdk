@@ -38,6 +38,9 @@ class InboundEvent(BaseModel):
     external_user_id: str = ""
     workspace_id: str = ""
     reply_token: str = ""
+    # A reply in a thread that does not address the agent: answered only in a
+    # thread the agent already answered in.
+    is_followup: bool = False
 
 
 def json_body(response: Any) -> dict[str, Any]:
