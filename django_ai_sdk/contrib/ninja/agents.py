@@ -298,7 +298,7 @@ async def get_agent_skills(request: HttpRequest, agent_id: str) -> Any:
         obj=agent.config if agent.is_runtime else None,
         agent=agent,
     )
-    store = AgentSkillStore(await agent.get_skills(user=request.user))
+    store = AgentSkillStore(await agent.get_turn_skills(user=request.user))
     catalog = await asyncio.to_thread(store.all_skills)
     return SkillsResponse(
         skills=[SkillOut(name=info.name, description=info.description) for info in catalog.values()]

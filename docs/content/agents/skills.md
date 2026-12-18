@@ -82,7 +82,7 @@ The `skills` key of the runtime agent endpoints holds the keys it picks, stored 
 
 ## Skills written in the app
 
-A skill can also be a `StoredSkill` row, written in the app instead of in code: `name`, `description` and `instructions`, with the same limits (`full_clean()` checks them). A runtime agent picks it by its name, like an `AI_SDK_SKILLS` key, after the `AI_SDK_SKILLS` entries it picks. The catalog endpoints list it after them with `path: ""`. An `AI_SDK_SKILLS` key takes its name: the API refuses a row of that name. Renaming or deleting a row through `SkillService` renames or drops it in the agents that pick it. A disabled row is skipped, and so is a row that no longer passes `full_clean()`, with a warning in the log.
+A skill can also be a `StoredSkill` row, written in the app instead of in code: `name`, `description` and `instructions`, with the same limits (`full_clean()` checks them). A row without an `owner` is everyone's: a runtime agent picks it by its name, like an `AI_SDK_SKILLS` key, after the `AI_SDK_SKILLS` entries it picks. The catalog endpoints list it after them with `path: ""`. An `AI_SDK_SKILLS` key takes its name: the API refuses a row of that name. Renaming or deleting a row through `SkillService` renames or drops it in the agents that pick it. A disabled row is skipped, and so is a row that no longer passes `full_clean()`, with a warning in the log.
 
 ```python
 from django_ai_sdk.skills.models import StoredSkill
@@ -94,36 +94,43 @@ await StoredSkill.objects.acreate(
 )
 ```
 
+A row with an `owner` is that user's own: it is not in the catalog, and only that user has it, in every agent with `owned_skills = True`, after all the skills the agent declares or picks, so those win a name clash. Deleting the user deletes their skills.
+
+```python
+class AssistantAgent(Agent):
+    owned_skills = True
+```
+
 ## Managing stored skills
 
 `SkillService` (`django_ai_sdk.skills.services`) lists, creates, changes and deletes stored skills, and the routers expose it: `get_skills_router()` for Ninja (mount at `"/"`) and `SkillViewSet` for DRF, registered with the skills app.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /skills/` | The stored skills |
-| `POST /skills/` | A new skill |
+| `GET /skills/` | Everyone's skills, for whoever may manage them, and the caller's own |
+| `POST /skills/` | A new skill: the caller's own, or everyone's with `"shared": true` |
 | `PATCH /skills/{id}/` | Change the fields sent |
 | `DELETE /skills/{id}/` | Delete it |
 
-Each skill comes back as `id`, `name`, `description`, `instructions`, `files` (the paths only) and `enabled`. A typed `name` is slugified (`"My tone"` becomes `my-tone`). Send a SKILL.md file's text as `markdown` and its frontmatter and body fill the fields left empty; a PATCH with `markdown` replaces the fields not sent. A name already taken is a 409 that says so; the SKILL.md limits are a 400.
+Each skill comes back as `id`, `name`, `description`, `instructions`, `files` (the paths only), `enabled` and `shared`. A typed `name` is slugified (`"My tone"` becomes `my-tone`). Send a SKILL.md file's text as `markdown` and its frontmatter and body fill the fields left empty; a PATCH with `markdown` replaces the fields not sent. A name already taken by the caller, or by everyone's skills for a shared one, is a 409 that says so; the SKILL.md limits are a 400. A skill the caller may not manage is a 404.
 
 Send the files the skill reads once loaded as `files`, path to text (`{"references/template.md": "..."}`): at most 20, together at most 500,000 characters. The model reads them with `read_skill_file`, as with a skill from a folder. A PATCH without `files` keeps them; with `files` it replaces them.
 
-Who may do what is the `skill` [permission domain](../manual/permissions.md), one operation, `MANAGE_SKILL`. By default it needs the `django_ai_sdk_skills.change_storedskill` permission. To let staff write skills instead, override the domain:
+Who may do what is the `skill` [permission domain](../manual/permissions.md), one operation, `MANAGE_SKILL`, checked against the row. By default any signed-in user manages their own skills, and everyone's need the `django_ai_sdk_skills.change_storedskill` permission. To let only staff write skills, override the domain:
 
 ```python
 from django_ai_sdk.permissions import SkillDefaultPermission
 
 class StaffWritesSkills(SkillDefaultPermission):
-    async def has_permission(self, user, operation, **kwargs):
-        return user.is_staff
+    async def has_object_permission(self, user, operation, obj, **kwargs):
+        return user.is_staff and await super().has_object_permission(user, operation, obj, **kwargs)
 
 AI_SDK_PERMISSIONS = {"skill": ["myapp.permissions.StaffWritesSkills"]}
 ```
 
 ## Per user or per thread
 
-`get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. Override it to choose skills per user:
+`get_skills(thread_id, user)` returns the skills for one turn. By default it unpacks the agent's `skills`. The user's own stored skills (`owned_skills`) come after it, in `get_turn_skills()`, so they never win a name clash. Override it to choose skills per user:
 
 ```python
 class SupportAgent(Agent):

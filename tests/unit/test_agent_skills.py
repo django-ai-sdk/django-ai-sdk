@@ -376,6 +376,62 @@ class TestStoredSkills:
         with pytest.raises(UserError, match="Unknown skills: off"):
             await AgentService.create_runtime_agent({"name": "Writer", "skills": ["off"]}, user=user)
 
+    async def test_an_owned_skill_is_not_in_the_catalog(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.errors import UserError
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import aget_skill_catalog
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = {}
+        user = await UserFactory.acreate()
+        await StoredSkill.objects.acreate(name="mine", description="Mine.", owner=user)
+
+        assert await aget_skill_catalog() == {}
+        with pytest.raises(UserError, match="Unknown skills: mine"):
+            await AgentService.create_runtime_agent({"name": "Writer", "skills": ["mine"]}, user=user)
+
+    async def test_owned_skills_reach_only_their_owner(self):
+        from django_ai_sdk.skills.models import StoredSkill
+        from tests.factories.db import UserFactory
+
+        owner = await UserFactory.acreate()
+        other = await UserFactory.acreate()
+        await StoredSkill.objects.acreate(
+            name="my-tone", description="Use for my mails.", instructions="Short.", owner=owner
+        )
+
+        class Personal(WithSkills):
+            owned_skills = True
+
+        assert [s.name for s in await Personal().get_turn_skills(user=owner)] == [
+            "brand-tone",
+            "release-notes",
+            "my-tone",
+        ]
+        assert await Personal().get_turn_skills(user=other) == [tone, notes]
+        assert await WithSkills().get_turn_skills(user=owner) == [tone, notes]
+
+    async def test_a_runtime_agent_gives_its_picks_before_owned_skills(self, settings):
+        from django_ai_sdk.agents.runtime import RuntimeAgent
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.skills.models import StoredSkill
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        await StoredSkill.objects.acreate(name="my-tone", description="Mine.", owner=user)
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["release-notes"]}, user=user
+        )
+
+        class Personal(RuntimeAgent):
+            owned_skills = True
+
+        skills = await Personal(config).get_turn_skills(user=user)
+
+        assert [skill.name for skill in skills] == ["release-notes", "my-tone"]
+
     async def test_a_stored_skill_that_is_no_longer_valid_is_left_out(self):
         from django_ai_sdk.skills.models import StoredSkill
         from django_ai_sdk.skills.services import aget_stored_skills
@@ -434,7 +490,9 @@ class TestStoredSkills:
         admin = await UserFactory.acreate(is_superuser=True)
 
         with pytest.raises(UserError, match="already exists"):
-            await SkillService.create(user=admin, name="release-notes", description="Mine.")
+            await SkillService.create(
+                user=admin, name="release-notes", description="Mine.", shared=True
+            )
 
     async def test_agents_follow_a_stored_skill_to_its_new_name(self, settings):
         from django_ai_sdk.agents.services import AgentService
