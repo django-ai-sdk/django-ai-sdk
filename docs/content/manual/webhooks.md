@@ -178,6 +178,8 @@ Subscribe the app to `app_mention` and `message.im`, and point its Event Subscri
 
 Signatures are Slack's v0 HMAC. The integration refuses a signature older than 300 seconds and ignores bot messages and edits. Replies go into the Slack thread that asked, as a Block Kit `markdown` block.
 
+To keep answering in a channel thread without a new mention, also subscribe the app to `message.channels` and `message.groups`, with the bot scopes `channels:history` and `groups:history`. The agent then answers every reply in a thread it already answered in, and ignores the channel's other messages. This needs the agent's threads in the database (`DbStorageAdapter`).
+
 ## GitHub
 
 GitHub takes these keys:

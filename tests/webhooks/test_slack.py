@@ -141,6 +141,64 @@ class TestParse:
         assert slack.parse(request) is None
 
 
+def _thread_reply(**overrides):
+    event = {
+        "type": "message",
+        "channel_type": "channel",
+        "user": "U024BE7LH",
+        "text": "and tomorrow?",
+        "ts": "1700000050.000200",
+        "thread_ts": "1700000000.000100",
+        "channel": "C024BE91L",
+    }
+    event.update(overrides)
+    return {
+        "type": "event_callback",
+        "event_id": "Ev2",
+        "team_id": "T1",
+        "authorizations": [{"user_id": "U0LAN0Z89", "is_bot": True}],
+        "event": event,
+    }
+
+
+class TestFollowups:
+    def test_a_thread_reply_without_a_mention_is_a_followup(self, slack, rf):
+        event = slack.parse(_request(rf, _thread_reply()))
+        assert event.is_followup is True
+        assert event.text == "and tomorrow?"
+        assert event.thread_ref == "1700000000.000100"
+
+    def test_a_private_channel_thread_reply_is_a_followup(self, slack, rf):
+        assert slack.parse(_request(rf, _thread_reply(channel_type="group"))).is_followup
+
+    def test_a_reply_that_mentions_the_bot_is_left_to_app_mention(self, slack, rf):
+        payload = _thread_reply(text="<@U0LAN0Z89> and tomorrow?")
+        assert slack.parse(_request(rf, payload)) is None
+
+    def test_a_top_level_channel_message_is_ignored(self, slack, rf):
+        payload = _thread_reply(thread_ts=None)
+        assert slack.parse(_request(rf, payload)) is None
+
+    def test_a_thread_parent_is_ignored(self, slack, rf):
+        payload = _thread_reply(ts="1700000000.000100")
+        assert slack.parse(_request(rf, payload)) is None
+
+    def test_a_bot_reply_in_the_thread_is_ignored(self, slack, rf):
+        assert slack.parse(_request(rf, _thread_reply(bot_id="B024BE7LH"))) is None
+
+    def test_an_edit_in_the_thread_is_ignored(self, slack, rf):
+        payload = _thread_reply(subtype="message_changed")
+        assert slack.parse(_request(rf, payload)) is None
+
+    def test_without_the_bot_user_a_thread_reply_is_ignored(self, slack, rf):
+        payload = _thread_reply()
+        payload["authorizations"] = []
+        assert slack.parse(_request(rf, payload)) is None
+
+    def test_a_mention_is_not_a_followup(self, slack, rf):
+        assert slack.parse(_request(rf, _mention())).is_followup is False
+
+
 class TestReply:
     @staticmethod
     def _event():
