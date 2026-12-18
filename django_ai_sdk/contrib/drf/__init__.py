@@ -16,6 +16,7 @@ from django_ai_sdk.contrib.drf.views import (
     MemoryViewSet,
     MessageViewSet,
     RuntimeAgentViewSet,
+    SkillViewSet,
     ThreadViewSet,
     WorkflowViewSet,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "MemoryViewSet",
     "MessageViewSet",
     "RuntimeAgentViewSet",
+    "SkillViewSet",
     "ThreadViewSet",
     "WorkflowViewSet",
     "exception_handler",

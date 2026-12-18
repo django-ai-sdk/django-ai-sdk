@@ -78,7 +78,48 @@ AI_SDK_SKILLS = {
 }
 ```
 
-The `skills` key of the runtime agent endpoints holds the keys it picks, stored by the skills app. They come after any skills its class declares. Creating or updating an agent with a key that is not in `AI_SDK_SKILLS` is a 400 that names the unknown keys; a key later removed from `AI_SDK_SKILLS` is skipped. Without the app, picking a skill is refused, and setting `AI_SDK_SKILLS` fails the `ai_sdk.E030` check. `GET /agents/runtimes/skills/` (ninja) and `GET runtime-agents/skills/` (DRF) list the catalog for a form, as the tool endpoints do.
+The `skills` key of the runtime agent endpoints holds the keys it picks, stored by the skills app. They come after any skills its class declares. Creating or updating an agent with a key that is not in `AI_SDK_SKILLS` or a stored skill's name is a 400 that names the unknown keys; a key later removed from `AI_SDK_SKILLS` is skipped, and an update may keep it. Without the app, picking a skill is refused, and setting `AI_SDK_SKILLS` fails the `ai_sdk.E030` check. `GET /agents/runtimes/skills/` (ninja) and `GET runtime-agents/skills/` (DRF) list the catalog for a form, as the tool endpoints do.
+
+## Skills written in the app
+
+A skill can also be a `StoredSkill` row, written in the app instead of in code: `name`, `description` and `instructions`, with the same limits (`full_clean()` checks them). A runtime agent picks it by its name, like an `AI_SDK_SKILLS` key, after the `AI_SDK_SKILLS` entries it picks. The catalog endpoints list it after them with `path: ""`. An `AI_SDK_SKILLS` key takes its name: the API refuses a row of that name. Renaming or deleting a row through `SkillService` renames or drops it in the agents that pick it. A disabled row is skipped, and so is a row that no longer passes `full_clean()`, with a warning in the log.
+
+```python
+from django_ai_sdk.skills.models import StoredSkill
+
+await StoredSkill.objects.acreate(
+    name="meeting-minutes",
+    description="Use when the user asks for minutes of a meeting.",
+    instructions="Decisions first, then actions with an owner and a date.",
+)
+```
+
+## Managing stored skills
+
+`SkillService` (`django_ai_sdk.skills.services`) lists, creates, changes and deletes stored skills, and the routers expose it: `get_skills_router()` for Ninja (mount at `"/"`) and `SkillViewSet` for DRF, registered with the skills app.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /skills/` | The stored skills |
+| `POST /skills/` | A new skill |
+| `PATCH /skills/{id}/` | Change the fields sent |
+| `DELETE /skills/{id}/` | Delete it |
+
+Each skill comes back as `id`, `name`, `description`, `instructions`, `files` (the paths only) and `enabled`. A typed `name` is slugified (`"My tone"` becomes `my-tone`). Send a SKILL.md file's text as `markdown` and its frontmatter and body fill the fields left empty; a PATCH with `markdown` replaces the fields not sent. A name already taken is a 409 that says so; the SKILL.md limits are a 400.
+
+Send the files the skill reads once loaded as `files`, path to text (`{"references/template.md": "..."}`): at most 20, together at most 500,000 characters. The model reads them with `read_skill_file`, as with a skill from a folder. A PATCH without `files` keeps them; with `files` it replaces them.
+
+Who may do what is the `skill` [permission domain](../manual/permissions.md), one operation, `MANAGE_SKILL`. By default it needs the `django_ai_sdk_skills.change_storedskill` permission. To let staff write skills instead, override the domain:
+
+```python
+from django_ai_sdk.permissions import SkillDefaultPermission
+
+class StaffWritesSkills(SkillDefaultPermission):
+    async def has_permission(self, user, operation, **kwargs):
+        return user.is_staff
+
+AI_SDK_PERMISSIONS = {"skill": ["myapp.permissions.StaffWritesSkills"]}
+```
 
 ## Per user or per thread
 

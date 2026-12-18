@@ -18,6 +18,9 @@ if TYPE_CHECKING:
 MAX_NAME_LENGTH = 64
 MAX_DESCRIPTION_LENGTH = 1024
 MAX_INSTRUCTIONS_LENGTH = 40_000
+MAX_FILES = 20
+MAX_FILES_LENGTH = 500_000
+MAX_PATH_LENGTH = 255
 
 NAME_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
@@ -39,6 +42,20 @@ def check_skill(name: str, description: str, instructions: str = "") -> None:
         raise ValueError(
             f"Skill {name!r}: the instructions are over {MAX_INSTRUCTIONS_LENGTH} characters."
         )
+
+
+def check_skill_files(name: str, files: Any) -> None:
+    """Raises ValueError unless files maps paths to texts, within MAX_FILES and MAX_FILES_LENGTH."""
+    if not isinstance(files, dict) or not all(
+        isinstance(path, str) and isinstance(text, str) for path, text in files.items()
+    ):
+        raise ValueError(f"Skill {name!r}: the files must map paths to texts.")
+    if any(not path.strip() or len(path) > MAX_PATH_LENGTH for path in files):
+        raise ValueError(f"Skill {name!r}: file paths must be 1 to {MAX_PATH_LENGTH} characters.")
+    if len(files) > MAX_FILES:
+        raise ValueError(f"Skill {name!r}: more than {MAX_FILES} files.")
+    if sum(len(text) for text in files.values()) > MAX_FILES_LENGTH:
+        raise ValueError(f"Skill {name!r}: the files are over {MAX_FILES_LENGTH} characters.")
 
 
 @dataclass(frozen=True)
@@ -104,5 +121,6 @@ __all__ = [
     "Skill",
     "SkillPack",
     "check_skill",
+    "check_skill_files",
     "unpack_skills",
 ]

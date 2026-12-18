@@ -22,7 +22,11 @@ from django_ai_sdk.memories import services as memory_services
 from django_ai_sdk.permissions import Operation, PermissionDenied
 from django_ai_sdk.skills import AgentSkillStore
 from django_ai_sdk.skills import conf as skills_conf
-from django_ai_sdk.skills.services import get_skill_keys_by_agent
+from django_ai_sdk.skills.services import (
+    SkillService,
+    aget_skill_catalog,
+    get_skill_keys_by_agent,
+)
 from django_ai_sdk.storage import services as thread_services
 from django_ai_sdk.tracing import services as trace_services
 from django_ai_sdk.views import permissions as object_permissions
@@ -49,6 +53,11 @@ ID = r"[^/]+"
 get_agent = async_to_sync(AgentService.get)
 get_thread_agent = async_to_sync(AgentService.get_agent)
 check_agent_perms = async_to_sync(AgentService.has_perms)
+get_skill_catalog = async_to_sync(aget_skill_catalog)
+list_skills = async_to_sync(SkillService.list_skills)
+create_skill = async_to_sync(SkillService.create)
+update_skill = async_to_sync(SkillService.update)
+delete_skill = async_to_sync(SkillService.delete)
 
 
 def chat_messages(agent: Agent, validated: dict[str, Any]) -> list[Any]:
@@ -465,9 +474,7 @@ class RuntimeAgentViewSet(ApiViewSet):
     def available_skills(self, request: Request) -> Response:
         if not skills_conf.is_installed():
             raise Http404("Skills are not installed")
-        return Response(
-            [{"key": k, "path": p} for k, p in skills_conf.get_skill_registry().items()]
-        )
+        return Response([{"key": k, "path": p} for k, p in get_skill_catalog().items()])
 
     @action(detail=True, methods=["get"])
     def users(self, request: Request, runtime_id: str) -> Response:
@@ -760,6 +767,37 @@ class MemoryViewSet(ApiViewSet):
             "permissions": object_permissions.memory_permissions(request.user, memory.id),
         }
         return s.MemoryWithPermissionsSerializer(data).data
+
+
+class SkillViewSet(ApiViewSet):
+    """Stored skills, for whoever may manage them."""
+
+    lookup_field = "skill_id"
+    lookup_value_regex = r"\d+"
+    serializer_classes = {
+        "create": s.StoredSkillCreateSerializer,
+        "partial_update": s.StoredSkillUpdateSerializer,
+    }
+
+    def list(self, request: Request) -> Response:
+        rows = list_skills(user=request.user)
+        return Response(s.StoredSkillSerializer(rows, many=True).data)
+
+    def create(self, request: Request) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        row = create_skill(user=request.user, **serializer.validated_data)
+        return Response(s.StoredSkillSerializer(row).data, status=201)
+
+    def partial_update(self, request: Request, skill_id: str) -> Response:
+        serializer = self.get_serializer(data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        row = update_skill(int(skill_id), user=request.user, **serializer.validated_data)
+        return Response(s.StoredSkillSerializer(row).data)
+
+    def destroy(self, request: Request, skill_id: str) -> Response:
+        delete_skill(int(skill_id), user=request.user)
+        return Response(status=NO_CONTENT)
 
 
 class WorkflowViewSet(ApiViewSet):

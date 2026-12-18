@@ -25,6 +25,7 @@ PermissionDomain.MEMORY   # "memory"
 | `integrations` | `IntegrationDefaultPermission` |
 | `workflow` | `WorkflowDefaultPermission` |
 | `oversight` | `django_ai_sdk.oversight.permissions.OversightDefaultPermission` |
+| `skill` | `SkillDefaultPermission` |
 
 Override a domain globally with `AI_SDK_PERMISSIONS`:
 
@@ -58,6 +59,8 @@ USE_INTEGRATION, MANAGE_INTEGRATION
 VIEW_WORKFLOW, RUN_WORKFLOW, MANAGE_WORKFLOW, APPROVE_WORKFLOW
 # Oversight
 VIEW_OVERSIGHT_METRICS, VIEW_OVERSIGHT_CONTENT, REVIEW_OVERSIGHT
+# Skills
+MANAGE_SKILL
 # Misc
 CHAT, REINDEX
 ```
@@ -82,6 +85,7 @@ These are the domains' default classes. The first four expose `READ`, `WRITE` an
 - `MemoryDefaultPermission` gives `can_manage` members everything. `can_manage=False` members can read and write entries. `is_public` grants public read-only access. Anonymous users are always blocked.
 - `AgentDefaultPermission` lets `can_manage` members manage the agent. Other members view and use it. `is_public` lets anyone read and use it. Otherwise, anonymous users are blocked for agent operations and pass through everything else. Chat, thread and file operations have no object to check, so the class checks them against the agent passed as the `agent` keyword.
 - `WorkflowDefaultPermission` lets any authenticated user run an active workflow. Creating, editing and deleting stored definitions needs `change_workflow`. Whoever last changed a definition's steps becomes its `created_by`, the account its triggered runs act as. Only the principal a run ran as can read it, because its outputs are that person's content. Staff manage and read every definition and run. The class implements `get_queryset_perms`, so list endpoints filter in the database, not afterwards. See [Workflows](workflows.md#who-may-do-what).
+- `SkillDefaultPermission` lets a user with `django_ai_sdk_skills.change_storedskill` manage stored skills, never by `is_staff`. See [Skills](../agents/skills.md#managing-stored-skills).
 - `OversightDefaultPermission` (`django_ai_sdk.oversight.permissions`) requires one Django model permission per operation and never checks `is_staff`. The `scope_turns` and `scope_reviews` hooks narrow it. [Oversight](oversight.md#review-api) lists the operations and their permissions.
 
 `MemoryService.get_object_permissions_map()` and `agent_permissions()` discover these `READ`, `WRITE` and `MANAGE` tiers and return an `ObjectPermissions` (`can_read`, `can_write`, `can_manage`) for the frontend.

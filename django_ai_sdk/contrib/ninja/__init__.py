@@ -16,6 +16,7 @@ from django_ai_sdk.contrib.ninja.agents import get_agents_router
 from django_ai_sdk.contrib.ninja.integrations import get_integrations_router
 from django_ai_sdk.contrib.ninja.memories import get_memories_router
 from django_ai_sdk.contrib.ninja.routing import register_error_handlers
+from django_ai_sdk.contrib.ninja.skills import get_skills_router
 from django_ai_sdk.contrib.ninja.threads import get_threads_router
 
 _LAZY_ROUTERS = {"get_oversight_router": "oversight", "get_workflows_router": "workflows"}
@@ -32,6 +33,7 @@ __all__ = [
     "get_integrations_router",
     "get_memories_router",
     "get_oversight_router",
+    "get_skills_router",
     "get_threads_router",
     "get_workflows_router",
     "register_error_handlers",

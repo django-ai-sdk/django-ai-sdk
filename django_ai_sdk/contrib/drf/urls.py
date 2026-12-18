@@ -10,6 +10,7 @@ from django_ai_sdk.contrib.drf.views import (
     MemoryViewSet,
     MessageViewSet,
     RuntimeAgentViewSet,
+    SkillViewSet,
     ThreadViewSet,
     WorkflowViewSet,
 )
@@ -24,6 +25,8 @@ router.register("memories", MemoryViewSet, basename="ai-sdk-memory")
 if apps.is_installed("django_ai_sdk.workflows"):
     router.register("workflows", WorkflowViewSet, basename="ai-sdk-workflow")
 router.register("integrations", IntegrationViewSet, basename="ai-sdk-integration")
+if apps.is_installed("django_ai_sdk.skills"):
+    router.register("skills", SkillViewSet, basename="ai-sdk-skill")
 
 urlpatterns = [
     path("threads/<str:thread_id>/chat/", ChatView.as_view(), name="ai-sdk-chat"),

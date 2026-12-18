@@ -34,7 +34,11 @@ from django_ai_sdk.logger import get_logger
 from django_ai_sdk.permissions import Operation, PermissionDenied
 from django_ai_sdk.skills import AgentSkillStore
 from django_ai_sdk.skills import conf as skills_conf
-from django_ai_sdk.skills.services import aget_skill_keys, aget_skill_keys_by_agent
+from django_ai_sdk.skills.services import (
+    aget_skill_catalog,
+    aget_skill_keys,
+    aget_skill_keys_by_agent,
+)
 from django_ai_sdk.views.permissions import aagent_permissions
 from django_ai_sdk.views.schemas import (
     AddAgentGroupIn,
@@ -94,13 +98,13 @@ def list_runtime_agent_tools(request: HttpRequest) -> Any:
 
 
 @routes.get("/agents/runtimes/skills/", response=list[RuntimeAgentToolItem])
-def list_runtime_agent_skills(request: HttpRequest) -> Any:
-    """The AI_SDK_SKILLS entries a runtime agent can pick."""
+async def list_runtime_agent_skills(request: HttpRequest) -> Any:
+    """What a runtime agent can pick: AI_SDK_SKILLS entries, then stored skills (path "")."""
     if not skills_conf.is_installed():
         raise NotFound("Skills are not installed")
     return [
         RuntimeAgentToolItem(key=key, path=path)
-        for key, path in skills_conf.get_skill_registry().items()
+        for key, path in (await aget_skill_catalog()).items()
     ]
 
 

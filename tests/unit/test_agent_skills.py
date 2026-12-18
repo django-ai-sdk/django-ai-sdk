@@ -234,6 +234,23 @@ class TestRuntimeAgentSkills:
             )
         assert await aget_skill_keys(config) == []
 
+    async def test_a_key_gone_from_ai_sdk_skills_does_not_block_a_save(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["writing", "release-notes"]}, user=user
+        )
+        settings.AI_SDK_SKILLS = {"writing": CATALOG["writing"]}
+
+        await AgentService.update_runtime_agent(
+            str(config.id), {"name": "Writer 2", "skills": ["writing", "release-notes"]}, user=user
+        )
+
+        assert await aget_skill_keys(config) == ["writing", "release-notes"]
+
     async def test_updating_the_picks_changes_the_skills(self, settings):
         from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.services import AgentService
@@ -321,3 +338,146 @@ def test_without_the_app_the_catalog_is_not_found(client, django_user_model, url
 
     with modify_settings(INSTALLED_APPS={"remove": ["django_ai_sdk.skills"]}):
         assert client.get(url).status_code == 404
+
+
+@pytest.mark.django_db(transaction=True)
+class TestStoredSkills:
+    async def test_a_runtime_agent_picks_a_stored_skill_by_name(self, settings):
+        from django_ai_sdk.agents.config import get_runtime_agent_class
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.skills.models import StoredSkill
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        await StoredSkill.objects.acreate(
+            name="minutes", description="Use for meeting minutes.", instructions="Decisions first."
+        )
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["minutes", "release-notes"]}, user=user
+        )
+
+        skills = await get_runtime_agent_class(config.agent)(config).get_skills()
+
+        assert [skill.name for skill in skills] == ["release-notes", "minutes"]
+
+    async def test_a_disabled_skill_is_not_in_the_catalog(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.errors import UserError
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import aget_skill_catalog
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = {}
+        user = await UserFactory.acreate()
+        await StoredSkill.objects.acreate(name="off", description="Off.", enabled=False)
+
+        assert await aget_skill_catalog() == {}
+        with pytest.raises(UserError, match="Unknown skills: off"):
+            await AgentService.create_runtime_agent({"name": "Writer", "skills": ["off"]}, user=user)
+
+    async def test_a_stored_skill_that_is_no_longer_valid_is_left_out(self):
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import aget_stored_skills
+
+        await StoredSkill.objects.acreate(name="Not Valid", description="x")
+        await StoredSkill.objects.acreate(name="bad-files", description="x", files={"a.md": 1})
+        await StoredSkill.objects.acreate(name="fine", description="Fine.")
+
+        names = ["Not Valid", "bad-files", "fine"]
+        assert [skill.name for skill in await aget_stored_skills(names)] == ["fine"]
+
+    async def test_agents_drop_a_deleted_skill(self):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import SkillService, aget_skill_keys
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate(is_superuser=True)
+        skill = await StoredSkill.objects.acreate(name="tone", description="x")
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["tone"]}, user=user
+        )
+
+        await SkillService.delete(skill.id, user=user)
+
+        assert await aget_skill_keys(config) == []
+
+    async def test_a_skill_named_after_a_new_catalog_key_can_be_switched_off(self, settings):
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import SkillService
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate(is_superuser=True)
+        skill = await StoredSkill.objects.acreate(name="writing", description="x")
+        settings.AI_SDK_SKILLS = CATALOG
+
+        assert not (await SkillService.update(skill.id, user=user, enabled=False)).enabled
+
+    async def test_an_edit_keeps_the_instructions_as_written(self):
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import SkillService
+        from tests.factories.db import UserFactory
+
+        user = await UserFactory.acreate(is_superuser=True)
+        text = "    indented code\nthen text\n"
+        skill = await StoredSkill.objects.acreate(name="code", description="x", instructions=text)
+
+        assert (await SkillService.update(skill.id, user=user, enabled=False)).instructions == text
+
+    async def test_a_stored_skill_cannot_take_an_ai_sdk_skills_name(self, settings):
+        from django_ai_sdk.errors import UserError
+        from django_ai_sdk.skills.services import SkillService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        admin = await UserFactory.acreate(is_superuser=True)
+
+        with pytest.raises(UserError, match="already exists"):
+            await SkillService.create(user=admin, name="release-notes", description="Mine.")
+
+    async def test_agents_follow_a_stored_skill_to_its_new_name(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from django_ai_sdk.skills.models import StoredSkill
+        from django_ai_sdk.skills.services import SkillService, aget_skill_keys
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        admin = await UserFactory.acreate(is_superuser=True)
+        row = await StoredSkill.objects.acreate(name="minutes", description="Minutes.")
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["release-notes", "minutes"]}, user=admin
+        )
+
+        await SkillService.update(row.pk, user=admin, name="meeting-minutes")
+
+        assert await aget_skill_keys(config) == ["release-notes", "meeting-minutes"]
+
+    def test_a_stored_skill_keeps_the_skill_md_limits(self):
+        from django.core.exceptions import ValidationError
+
+        from django_ai_sdk.skills.models import StoredSkill
+
+        with pytest.raises(ValidationError):
+            StoredSkill(name="Not Valid", description="x").clean()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("url", ["/api/agents/runtimes/skills/", "/drf/runtime-agents/skills/"])
+def test_the_catalog_lists_stored_skills_after_ai_sdk_skills(
+    client, django_user_model, settings, url
+):
+    from django_ai_sdk.skills.models import StoredSkill
+
+    settings.AI_SDK_SKILLS = CATALOG
+    StoredSkill.objects.create(name="minutes", description="Use for meeting minutes.")
+    StoredSkill.objects.create(name="writing", description="Loses to AI_SDK_SKILLS.")
+    client.force_login(django_user_model.objects.create_user(email="u@example.com"))
+
+    items = client.get(url).json()
+
+    assert items == [
+        {"key": "writing", "path": CATALOG["writing"]},
+        {"key": "release-notes", "path": CATALOG["release-notes"]},
+        {"key": "minutes", "path": ""},
+    ]

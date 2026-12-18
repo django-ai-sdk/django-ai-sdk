@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+from django.core.exceptions import ValidationError
 from django.db import models
+
+from django_ai_sdk.skills.definitions import (
+    MAX_DESCRIPTION_LENGTH,
+    MAX_NAME_LENGTH,
+    Skill,
+    check_skill_files,
+)
 
 
 class AgentSkills(models.Model):
-    """The AI_SDK_SKILLS keys a runtime agent picks."""
+    """The skill keys a runtime agent picks: AI_SDK_SKILLS keys or stored skill names."""
 
     agent = models.OneToOneField(
         "django_ai_sdk.AgentSettings", on_delete=models.CASCADE, related_name="agent_skills"
@@ -17,3 +25,41 @@ class AgentSkills(models.Model):
 
     def __str__(self) -> str:
         return f"Skills of {self.agent_id}"
+
+
+class StoredSkill(models.Model):
+    """A skill written in the app, which runtime agents pick by name."""
+
+    name = models.CharField(
+        max_length=MAX_NAME_LENGTH, unique=True, help_text="Lowercase letters, digits and dashes."
+    )
+    description = models.TextField(max_length=MAX_DESCRIPTION_LENGTH, help_text="When to use it.")
+    instructions = models.TextField(blank=True)
+    files = models.JSONField(
+        default=dict, blank=True, help_text="Files the skill reads once loaded: path to text."
+    )
+    enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+    def clean(self) -> None:
+        super().clean()
+        try:
+            self.to_skill()
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+
+    def to_skill(self) -> Skill:
+        check_skill_files(self.name, self.files)
+        return Skill(
+            name=self.name,
+            description=self.description,
+            instructions=self.instructions,
+            files=self.files,
+        )

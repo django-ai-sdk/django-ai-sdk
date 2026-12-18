@@ -21,7 +21,7 @@ from django_ai_sdk.permissions import (
     get_domain_permissions,
     has_perms,
 )
-from django_ai_sdk.skills.services import aset_skill_keys, check_skill_keys
+from django_ai_sdk.skills.services import acheck_skill_keys, aget_skill_keys, aset_skill_keys
 from django_ai_sdk.utils import resolve_setting
 
 _logger = get_logger(__name__)
@@ -501,7 +501,7 @@ class AgentService(PermissionsMixin):
 
         await cls.has_perms(user, Operation.CREATE_AGENT)
         _check_model_allowed(data.get("model", "gpt-4o"))
-        check_skill_keys(data.get("skills", []))
+        await acheck_skill_keys(data.get("skills", []))
         await check_oversight_policy_change(data.get("oversight_policy"), current="", user=user)
         _check_step_reminder(data.get("agent", ""), data.get("remind_within_steps"))
 
@@ -557,7 +557,9 @@ class AgentService(PermissionsMixin):
             _check_model_allowed(data["model"])
 
         skill_keys = data.get("skills")
-        check_skill_keys(skill_keys or [])
+        if skill_keys:
+            current = await aget_skill_keys(config)
+            await acheck_skill_keys([key for key in skill_keys if key not in current])
         settings_data = {field: value for field, value in data.items() if field != "skills"}
         await check_oversight_policy_change(
             data.get("oversight_policy"), current=config.oversight_policy, user=user
