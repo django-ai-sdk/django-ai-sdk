@@ -64,7 +64,7 @@ def check_skill_keys(keys: Sequence[str]) -> None:
 
 
 async def aset_skill_keys(agent: AgentSettings, keys: Sequence[str]) -> None:
-    check_skill_keys(keys)
+    """Stores the keys as they are: check them first with check_skill_keys."""
     if not is_installed():
         return
     from django_ai_sdk.skills.models import AgentSkills

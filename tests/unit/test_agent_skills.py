@@ -234,6 +234,23 @@ class TestRuntimeAgentSkills:
             )
         assert await aget_skill_keys(config) == []
 
+    async def test_a_key_gone_from_ai_sdk_skills_does_not_block_a_save(self, settings):
+        from django_ai_sdk.agents.services import AgentService
+        from tests.factories.db import UserFactory
+
+        settings.AI_SDK_SKILLS = CATALOG
+        user = await UserFactory.acreate()
+        config = await AgentService.create_runtime_agent(
+            {"name": "Writer", "skills": ["writing", "release-notes"]}, user=user
+        )
+        settings.AI_SDK_SKILLS = {"writing": CATALOG["writing"]}
+
+        await AgentService.update_runtime_agent(
+            str(config.id), {"name": "Writer 2", "skills": ["writing", "release-notes"]}, user=user
+        )
+
+        assert await aget_skill_keys(config) == ["writing", "release-notes"]
+
     async def test_updating_the_picks_changes_the_skills(self, settings):
         from django_ai_sdk.agents.config import get_runtime_agent_class
         from django_ai_sdk.agents.services import AgentService
