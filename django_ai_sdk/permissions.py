@@ -77,6 +77,7 @@ class Operation(StrEnum):
     REVIEW_OVERSIGHT = "review_oversight"
     VIEW_OVERSIGHT_AUTHORING = "view_oversight_authoring"
     AUTHOR_OVERSIGHT = "author_oversight"
+    MANAGE_SKILL = "manage_skill"
 
 
 class PermissionDomain(StrEnum):
@@ -86,6 +87,7 @@ class PermissionDomain(StrEnum):
     INTEGRATIONS = "integrations"
     WORKFLOW = "workflow"
     OVERSIGHT = "oversight"
+    SKILL = "skill"
 
 
 class BasePermission(ABC):
@@ -461,6 +463,13 @@ class WorkflowDefaultPermission(BasePermission):
         return queryset
 
 
+class SkillDefaultPermission(BasePermission):
+    """Managing stored skills needs `django_ai_sdk_skills.change_storedskill`."""
+
+    async def has_permission(self, user: UserType, operation: Operation, **kwargs: Any) -> bool:
+        return await _ahas_perm(user, "django_ai_sdk_skills.change_storedskill")
+
+
 def _has_perm(user: UserType, perm: str) -> bool:
     has_perm = getattr(user, "has_perm", None)
     return has_perm is not None and bool(has_perm(perm))
@@ -490,6 +499,7 @@ DOMAIN_PERMISSION_DEFAULTS: dict[PermissionDomain, list[str]] = {
     PermissionDomain.INTEGRATIONS: ["django_ai_sdk.permissions.IntegrationDefaultPermission"],
     PermissionDomain.WORKFLOW: ["django_ai_sdk.permissions.WorkflowDefaultPermission"],
     PermissionDomain.OVERSIGHT: ["django_ai_sdk.oversight.permissions.OversightDefaultPermission"],
+    PermissionDomain.SKILL: ["django_ai_sdk.permissions.SkillDefaultPermission"],
 }
 
 

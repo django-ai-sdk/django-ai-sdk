@@ -10,6 +10,7 @@ ai_sdk_routers.register_error_handlers(api)
 api.add_router("/", ai_sdk_routers.get_threads_router())
 api.add_router("/", ai_sdk_routers.get_agents_router())
 api.add_router("/", ai_sdk_routers.get_workflows_router())
+api.add_router("/", ai_sdk_routers.get_skills_router())
 api.add_router("/memories", ai_sdk_routers.get_memories_router())
 api.add_router("/integrations", ai_sdk_routers.get_integrations_router())
 

@@ -11,7 +11,7 @@ from django_ai_sdk.common import prompt
 from django_ai_sdk.protocols.vercel import VercelProtocolHandler
 from django_ai_sdk.skills.conf import get_skill_registry
 from django_ai_sdk.skills.definitions import unpack_skills
-from django_ai_sdk.skills.services import aget_skill_keys
+from django_ai_sdk.skills.services import aget_skill_keys, aget_stored_skills
 from django_ai_sdk.storage.db import DbStorageAdapter
 
 if TYPE_CHECKING:
@@ -112,15 +112,13 @@ class RuntimeAgent(Agent):
         thread_id: str = "",
         user: AbstractBaseUser | AnonymousUser | None = None,
     ) -> list[Skill | SkillStore]:
-        """The declared skills, then the AI_SDK_SKILLS entries this agent's settings pick."""
+        """The declared skills, then the AI_SDK_SKILLS entries and stored skills the settings pick."""
         skills = await super().get_skills(thread_id, user)
         skill_registry = get_skill_registry()
-        picked = [
-            import_string(path)
-            for key in await aget_skill_keys(self._config)
-            if (path := skill_registry.get(key))
-        ]
-        return [*skills, *unpack_skills(picked)]
+        keys = await aget_skill_keys(self._config)
+        picked = [import_string(path) for key in keys if (path := skill_registry.get(key))]
+        stored = await aget_stored_skills([key for key in keys if key not in skill_registry])
+        return [*skills, *unpack_skills(picked), *stored]
 
     def __repr__(self) -> str:
         return f"<RuntimeAgent id={self.agent_id!r} name={self.name!r}>"

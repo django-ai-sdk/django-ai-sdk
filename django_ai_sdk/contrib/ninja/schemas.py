@@ -192,6 +192,41 @@ class RuntimeAgentToolItem(Schema):
     path: str
 
 
+class StoredSkillOut(Schema):
+    id: int
+    name: str
+    description: str
+    instructions: str
+    # The paths of the files the skill reads once loaded.
+    files: list[str]
+    enabled: bool
+
+    @staticmethod
+    def resolve_files(obj: Any) -> list[str]:
+        return sorted(obj.files)
+
+
+class StoredSkillIn(Schema):
+    name: str = ""
+    description: str = ""
+    instructions: str = ""
+    # SKILL.md text: its frontmatter and body fill the fields left empty.
+    markdown: str = ""
+    # Path to text, e.g. {"references/prompts.md": "…"}.
+    files: dict[str, str] = {}
+    enabled: bool = True
+
+
+class StoredSkillPatch(Schema):
+    name: str | None = None
+    description: str | None = None
+    instructions: str | None = None
+    markdown: str = ""
+    # Replaces the stored files; leave out to keep them.
+    files: dict[str, str] | None = None
+    enabled: bool | None = None
+
+
 class AgentUserOut(Schema):
     user_id: str
     email: str = ""

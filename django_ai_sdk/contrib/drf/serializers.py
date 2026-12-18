@@ -513,6 +513,40 @@ class IntegrationSerializer(serializers.Serializer):
     connected = serializers.BooleanField(allow_null=True)
 
 
+class StoredSkillSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    description = serializers.CharField()
+    instructions = serializers.CharField()
+    files = serializers.SerializerMethodField()
+    enabled = serializers.BooleanField()
+
+    def get_files(self, obj: Any) -> list[str]:
+        return sorted(obj.files)
+
+
+class StoredSkillCreateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, default="", allow_blank=True)
+    description = serializers.CharField(required=False, default="", allow_blank=True)
+    instructions = serializers.CharField(required=False, default="", allow_blank=True)
+    markdown = serializers.CharField(required=False, default="", allow_blank=True)
+    files = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False), required=False
+    )
+    enabled = serializers.BooleanField(required=False, default=True)
+
+
+class StoredSkillUpdateSerializer(serializers.Serializer):
+    name = serializers.CharField(required=False, allow_blank=True)
+    description = serializers.CharField(required=False, allow_blank=True)
+    instructions = serializers.CharField(required=False, allow_blank=True)
+    markdown = serializers.CharField(required=False, default="", allow_blank=True)
+    files = serializers.DictField(
+        child=serializers.CharField(allow_blank=True, trim_whitespace=False), required=False
+    )
+    enabled = serializers.BooleanField(required=False)
+
+
 class WorkflowSerializer(serializers.ModelSerializer):
     title = serializers.SerializerMethodField()
     ready = serializers.SerializerMethodField()

@@ -14,7 +14,7 @@ This page covers exposing agents over HTTP: ready-made endpoints for django-ninj
 | Django REST framework :badge[beta]{variant="secondary"} | `pip install django-ai-sdk[drf]` | `include("django_ai_sdk.contrib.drf.urls")` |
 | Neither / your own style | nothing extra | `ChatView` plus the services below |
 
-The SDK never imports Ninja or DRF itself; the `contrib` layers are optional. Both are thin. Every endpoint calls a service (`ThreadService`, `AgentService`, `MemoryService`, `WorkflowService`, `IntegrationService`, `TraceService`), and the services do the permission checks. So behaviour is the same whichever you choose.
+The SDK never imports Ninja or DRF itself; the `contrib` layers are optional. Both are thin. Every endpoint calls a service (`ThreadService`, `AgentService`, `MemoryService`, `WorkflowService`, `IntegrationService`, `SkillService`, `TraceService`), and the services do the permission checks. So behaviour is the same whichever you choose.
 
 :::caution
 The contrib layers are **beta**: URLs and response shapes may still change between minor releases. Pin your version if a frontend client is generated from them.
@@ -36,6 +36,7 @@ ai_sdk_routers.register_error_handlers(api)  # every error answers with a code, 
 api.add_router("/", ai_sdk_routers.get_threads_router())
 api.add_router("/", ai_sdk_routers.get_agents_router())
 api.add_router("/", ai_sdk_routers.get_workflows_router())
+api.add_router("/", ai_sdk_routers.get_skills_router())  # needs django_ai_sdk.skills
 api.add_router("/memories", ai_sdk_routers.get_memories_router())
 api.add_router("/integrations", ai_sdk_routers.get_integrations_router())
 api.add_router("/", ai_sdk_routers.get_oversight_router())  # opt-in review API
@@ -78,7 +79,7 @@ urlpatterns = [
 ]
 ```
 
-That registers `ThreadViewSet`, `MessageViewSet`, `AgentViewSet`, `RuntimeAgentViewSet`, `MemoryViewSet`, `WorkflowViewSet` and `IntegrationViewSet`, plus the streaming `ChatView` at `threads/<id>/chat/`. Authentication, permission and throttle classes come from your `REST_FRAMEWORK` settings. The viewsets answer errors with [error codes](errors.md) whatever your `EXCEPTION_HANDLER` is; set it to `django_ai_sdk.contrib.drf.exception_handler` to give your own views the same.
+That registers `ThreadViewSet`, `MessageViewSet`, `AgentViewSet`, `RuntimeAgentViewSet`, `MemoryViewSet`, `WorkflowViewSet`, `IntegrationViewSet` and, with the skills app installed, `SkillViewSet`, plus the streaming `ChatView` at `threads/<id>/chat/`. Authentication, permission and throttle classes come from your `REST_FRAMEWORK` settings. The viewsets answer errors with [error codes](errors.md) whatever your `EXCEPTION_HANDLER` is; set it to `django_ai_sdk.contrib.drf.exception_handler` to give your own views the same.
 
 To change one resource, subclass its viewset and register it on your own router:
 
