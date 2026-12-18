@@ -71,7 +71,9 @@ def test_start_workflow_takes_a_strict_schema(django_user_model):
     assert tool.parameters["properties"]["inputs"]["items"]["additionalProperties"] is False
 
 
-@pytest.mark.parametrize("factory", [find_workflows_tool, start_workflow_tool, check_workflow_run_tool])
+@pytest.mark.parametrize(
+    "factory", [find_workflows_tool, start_workflow_tool, check_workflow_run_tool]
+)
 def test_an_anonymous_user_gets_no_tools(factory):
     from django.contrib.auth.models import AnonymousUser
 
@@ -93,7 +95,9 @@ class TestFindWorkflows:
         assert await call(find_workflows_tool, user) == "No workflows are available."
 
     async def test_a_user_who_may_not_run_workflows_is_told_so(self, user):
-        with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
+        with patch.object(
+            WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)
+        ):
             assert await call(find_workflows_tool, user) == "You may not run workflows."
 
 
@@ -121,7 +125,10 @@ class TestStartWorkflow:
 
         definition = WorkflowDefinition(
             title="Counted",
-            input_fields={"count": FieldDefinition(type="int"), "loud": FieldDefinition(type="bool")},
+            input_fields={
+                "count": FieldDefinition(type="int"),
+                "loud": FieldDefinition(type="bool"),
+            },
             steps=[StepDefinition(name="result", agent_id="asst-1")],
         )
         slug = (await WorkflowService.create("Count", definition, user=user)).slug
@@ -176,10 +183,14 @@ class TestCheckWorkflowStart:
         slug = await a_stored_workflow(user)
 
         assert await check_workflow_start(slug, {"topic": "tea"}, user=user) is None
-        assert await check_workflow_start(slug, [{"name": "topic", "value": "t"}], user=user) is None
+        assert (
+            await check_workflow_start(slug, [{"name": "topic", "value": "t"}], user=user) is None
+        )
 
     async def test_a_user_who_may_not_run_workflows_is_refused(self, user):
-        with patch.object(WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)):
+        with patch.object(
+            WorkflowService, "list_runnable", AsyncMock(side_effect=PermissionDenied)
+        ):
             refusal = await check_workflow_start("x", {}, user=user)
 
         assert refusal == "You may not run workflows."
