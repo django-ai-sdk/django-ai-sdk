@@ -100,7 +100,7 @@ There is no workflow-level `output_fields`. A run's `outputs` is the map of step
 
 ### Step semantics
 
-An agent step runs its `agent_id` with `agent.run()`, without streaming. Its result is filed under the step's `name`.
+An agent step runs its `agent_id` with `agent.run()`, without streaming, and with the agent's own tools. Its result is filed under the step's `name`.
 
 | Field | Purpose |
 | --- | --- |

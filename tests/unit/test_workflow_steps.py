@@ -25,6 +25,7 @@ class StubAgent(Agent):
                 "system_prompt": system_prompt,
                 "response_format": response_format,
                 "user": kwargs.get("user"),
+                "tools": kwargs.get("tools"),
             }
         )
         if isinstance(StubAgent.result, Exception):
@@ -74,6 +75,14 @@ async def test_an_agent_step_passes_prompt_and_user_to_the_agent():
     seen = StubAgent.seen[-1]
     assert seen["user"] is user
     assert seen["messages"][0].content == "the document's text"
+
+
+async def test_an_agent_step_gives_the_agent_its_tools():
+    StubAgent.result = "the answer"
+
+    await StubStep().run(WorkflowContext())
+
+    assert StubAgent.seen[-1]["tools"] is True
 
 
 class TestTheSystemPrompt:
